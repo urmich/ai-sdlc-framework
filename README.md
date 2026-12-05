@@ -1,6 +1,6 @@
 # AI SDLC Framework
 
-**Help your AI coding agent build the right thing, not just the first plausible thing.**
+**Catch shaky assumptions and missing context before your agent turns them into code.**
 
 AI coding agents can anchor on an early solution, fill knowledge gaps with
 guesses, or miss constraints your team takes for granted. AI SDLC Framework
