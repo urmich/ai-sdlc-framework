@@ -1,11 +1,17 @@
 # AI SDLC Framework
 
-**Give your AI coding workflow a plan, a memory, and a definition of done.**
+**Catch shaky assumptions and missing context before your agent turns them into code.**
 
-Turn a development request into clear requirements, a test plan, working code,
-and reviewable evidence - with you in control of delivery decisions.
-AI SDLC Framework adds a structured engineering workflow to **GitHub Copilot CLI**,
-with integration support for **GitHub** and **Azure DevOps**.
+AI coding agents can anchor on an early solution, fill knowledge gaps with
+guesses, or miss constraints your team takes for granted. AI SDLC Framework
+gives **GitHub Copilot CLI** a spec-driven development workflow: agent skills
+and hooks help surface assumptions, ask for missing context, and agree on what
+"done" means before coding. Those decisions carry into the test plan and code
+review, so you can check whether the result solves the right problem and keep
+control of delivery decisions.
+
+Keep your existing CI/CD workflow, with integration support for
+**GitHub Actions** and **Azure Pipelines**.
 
 [Get started](#runtime-and-installation) · [Explore the docs](docs/README.md) ·
 [View releases](https://github.com/urmich/ai-sdlc-framework/releases) ·
@@ -135,6 +141,10 @@ For source-candidate installation, follow the
 - **Contribute a focused improvement** to the docs, examples, or implementation.
   Start with [Contributing](CONTRIBUTING.md) and the
   [testing guide](docs/contributing/README.md) for local checks and PR requirements.
+- **Help bring this workflow to another AI coding tool.** GitHub Copilot CLI is
+  the supported runtime today. If you use Claude Code, Cursor, Gemini CLI, or
+  Codex, [open an issue](https://github.com/urmich/ai-sdlc-framework/issues) to
+  discuss what support would require.
 
 ## Documentation and support
 
