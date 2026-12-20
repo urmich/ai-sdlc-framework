@@ -1,7 +1,11 @@
 export const validationDeclarations = {
   "schemaVersion": 1,
-  "surfaces": [{"coverage": "direct", "paths": ["src/claude-settings.mjs"]}, {"coverage": "process", "paths": ["src/claude-settings.mjs", "src/hosts.mjs"]}],
-  "plannedCases": [{"id": "T-CCS02", "selectors": [{"name": "T-CCS02 single-host lifecycle and boundaries", "parents": []}]}]
+  "surfaces": [{"coverage": "direct", "paths": ["src/claude-settings.mjs", "src/install.mjs"]}, {"coverage": "process", "paths": ["src/claude-settings.mjs", "src/hosts.mjs"]}],
+  "plannedCases": [{"id": "T-CCS02", "selectors": [
+    {"name": "T-CCS02 single-host lifecycle and boundaries", "parents": []},
+    {"name": "T-CCS02 clean replacement preserves Copilot runtime when shared modules are missing", "parents": []},
+    {"name": "T-CCS02 clean replacement recovers a stale lock without following a Copilot runtime redirect", "parents": []}
+  ]}]
 };
 
 import test from 'node:test';
@@ -116,4 +120,45 @@ test('T-CCS02 single-host lifecycle and boundaries', async t => {
   assert.equal(await fs.readFile(nativeSession, 'utf8'), 'Native session placeholder\n');
   await assert.rejects(fs.lstat(store.runtime), { code: 'ENOENT' });
   await assert.rejects(fs.lstat(path.join(home, 'hooks', 'sdlc.json')), { code: 'ENOENT' });
+});
+
+test('T-CCS02 clean replacement preserves Copilot runtime when shared modules are missing', async t => {
+  const f = await fixture(t, { initialize: false });
+  await install(f.store);
+  const oldRuntime = path.join(f.store.runtime, 'work-items', 'old', 'private-state.json');
+  await fs.mkdir(path.dirname(oldRuntime), { recursive: true });
+  await fs.writeFile(oldRuntime, '{"old":true}\n');
+  const sourceRoot = path.join(f.root, 'incomplete-package');
+  await fs.mkdir(sourceRoot);
+  for (const relative of ['assets', 'bin', 'docs', 'src', 'package.json', 'README.md',
+    'CONTRIBUTING.md', 'SUPPORT.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md',
+    'OWNERSHIP.md', 'RELEASING.md', 'CHANGELOG.md', 'LICENSE']) {
+    await fs.cp(path.resolve(relative), path.join(sourceRoot, relative), { recursive: true });
+  }
+  for (const moduleName of ['claude-review.mjs', 'plan-ownership.mjs']) {
+    const missing = path.join(sourceRoot, 'src', moduleName);
+    await fs.unlink(missing);
+    await assert.rejects(cleanInstall(f.store, { sourceRoot }),
+      error => error.code === 'INSTALL' && error.message.includes(`sdlc/src/${moduleName}`));
+    assert.equal(await fs.readFile(oldRuntime, 'utf8'), '{"old":true}\n');
+    await fs.copyFile(path.resolve('src', moduleName), missing);
+  }
+});
+
+test('T-CCS02 clean replacement recovers a stale lock without following a Copilot runtime redirect', async t => {
+  const f = await fixture(t, { initialize: false });
+  await install(f.store);
+  const unrelatedRuntime = path.join(f.root, 'unrelated-runtime');
+  await fs.mkdir(unrelatedRuntime);
+  await fs.writeFile(path.join(unrelatedRuntime, 'keep.json'), '{"keep":true}\n');
+  await fs.rm(f.store.runtime, { recursive: true });
+  await fs.symlink(unrelatedRuntime, f.store.runtime);
+  const externalLock = path.join(f.home, '.ai-sdlc-framework.install.lock');
+  await fs.writeFile(externalLock, 'x'.repeat(4096));
+  const stale = new Date(Date.now() - 5000);
+  await fs.utimes(externalLock, stale, stale);
+
+  assert.equal((await cleanInstall(f.store)).purgedExisting, true);
+  assert.equal((await fs.lstat(f.store.runtime)).isSymbolicLink(), false);
+  assert.equal(await fs.readFile(path.join(unrelatedRuntime, 'keep.json'), 'utf8'), '{"keep":true}\n');
 });

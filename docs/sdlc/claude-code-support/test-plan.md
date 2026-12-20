@@ -277,7 +277,7 @@ in PR CI on all 4 OSes):
 
 Implement in `test/claude-install-lifecycle.test.mjs` with literal
 `validationDeclarations` mapping `src/claude-settings.mjs` (`direct`, `process`)
-and `src/hosts.mjs` (`process`):
+and `src/hosts.mjs` (`process`), plus direct installer coverage:
 
 1. For Claude alone (and a matching Copilot-only smoke check reusing existing
    installer helpers), create an isolated profile with spaces in its path and
@@ -380,7 +380,10 @@ and `src/hosts.mjs` (`process`):
      the single `.ai-sdlc-framework.install.lock` **and leaves a healthy fresh
      installation** that passes `doctor --host claude`; in a fault-injected
      post-purge replacement failure fixture, verify `INSTALL_FAILED` reports
-     `purgedExisting: true` truthfully.
+     `purgedExisting: true` truthfully. In separate Copilot fixtures, verify
+     replacement preflight preserves old runtime bytes when required shared
+     modules are missing, and that replacement recovers a stale malformed
+     installation lock without following the old runtime symlink.
    Across all four operations (`update`, `uninstall`, `uninstall --purge`,
    `install --purge-existing`), verify unrelated settings, pre-existing empty
    containers, unrelated same-event and sibling user hooks, unrelated entries
