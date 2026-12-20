@@ -22,8 +22,8 @@ const REQUIRED_INSTALLED_FILES = [
   'sdlc/bin/sdlc.mjs',
   ...['artifacts', 'audit', 'authority', 'checks', 'cli', 'cli-arguments', 'core', 'decisions',
     'coverage', 'coverage-cli', 'current-evidence', 'evidence', 'external-results', 'files', 'gate', 'git', 'hooks',
-    'documentation-links', 'host-invocations', 'hosts', 'claude-settings', 'install', 'install-progress', 'monitor-evidence', 'monitors',
-    'observation-retention', 'operations',
+    'documentation-links', 'host-invocations', 'hosts', 'claude-settings', 'claude-review', 'install',
+    'install-progress', 'monitor-evidence', 'monitors', 'observation-retention', 'operations', 'plan-ownership',
     'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
     'validation', 'validation-catalog', 'validation-evidence', 'validation-readiness',
@@ -293,8 +293,10 @@ async function distributionOperation(home, sourceRoot, cliHost) {
     HOSTS[cliHost].instructionsFile]);
   const render = (content, target, paths = false) => {
     let text = canonicalInstalledText(content).toString('utf8');
+    if (proseFiles.has(target)) text = renderHostProse(text, cliHost, home, {
+      instructions: target === HOSTS[cliHost].instructionsFile,
+    });
     if (paths) text = renderPathTokens(text);
-    if (proseFiles.has(target)) text = renderHostProse(text, cliHost, home);
     return Buffer.from(text);
   };
   for (const directory of ['bin', 'src']) {
@@ -540,7 +542,7 @@ async function cleanInstallOperation(store, {
         fault,
         prepared,
         preparedVersion,
-      }, { purge: true });
+      });
       return {
         ...installed,
         purgedExisting: true,
@@ -551,7 +553,7 @@ async function cleanInstallOperation(store, {
         `The previous framework was purged, but replacement installation failed: ${error.message}`,
         { purgedExisting: true, purge, causeCode: error.code });
     }
-  });
+  }, { purge: true });
   installPhase('lock-release', 'end');
   return result;
 }

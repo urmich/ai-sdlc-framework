@@ -27,7 +27,7 @@ Give every test an explicit checkpoint: `pre-review`, `review`, `post-review`,
 `DEV`, or `STAGING`. Identify the full pre-Review local unit-first sequence after
 every fix, other required local/integration/emulator checks, and separately
 authorized DEV and STAGING checkpoints. Review and later workflow observations do
-not become prerequisites for invoking {{REVIEW_COMMAND_SHORT}}.
+not become prerequisites for invoking `/review`.
 Every test visibly has exactly NotRun, Passed or Failed. Keep implementation
 references, activity, blockers, result provenance and readiness separate.
 Add necessary new scenarios whenever discovered, without writing their code yet.

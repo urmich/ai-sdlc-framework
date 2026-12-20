@@ -804,6 +804,19 @@ test('T-46 clean install purges the previous framework and installs the new pack
     sourceRoot: incompleteSource,
   }), { code: 'INSTALL', message: /missing docs\/integrations\/github-adapters\.md/u });
   assert.equal(await fs.readFile(oldRuntime, 'utf8'), '{"old":true}\n');
+  for (const relative of ['assets', 'bin', 'docs', 'src', 'package.json', 'README.md',
+    'CONTRIBUTING.md', 'SUPPORT.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md',
+    'OWNERSHIP.md', 'RELEASING.md', 'CHANGELOG.md', 'LICENSE']) {
+    await fs.cp(path.resolve(relative), path.join(incompleteSource, relative), { recursive: true });
+  }
+  for (const moduleName of ['claude-review.mjs', 'plan-ownership.mjs']) {
+    const missing = path.join(incompleteSource, 'src', moduleName);
+    await fs.unlink(missing);
+    await assert.rejects(cleanInstall(f.store, { sourceRoot: incompleteSource }),
+      error => error.code === 'INSTALL' && error.message.includes(`sdlc/src/${moduleName}`));
+    assert.equal(await fs.readFile(oldRuntime, 'utf8'), '{"old":true}\n');
+    await fs.copyFile(path.resolve('src', moduleName), missing);
+  }
   await assert.rejects(execute(process.execPath, [
     path.join(f.home, 'sdlc/bin/sdlc.mjs'),
     'install',
@@ -901,6 +914,15 @@ test('T-46 purge recovers invalid locks and unlinks runtime redirects without fo
   await fs.rm(path.join(f.home, 'sdlc/runtime'), { recursive: true });
   await fs.symlink(unrelatedRuntime, path.join(f.home, 'sdlc/runtime'));
   assert.equal((await uninstall(f.store, { purge: true })).purged, true);
+  assert.equal(await fs.readFile(path.join(unrelatedRuntime, 'keep.json'), 'utf8'),
+    '{"keep":true}\n');
+  await install(f.store);
+  await fs.rm(path.join(f.home, 'sdlc/runtime'), { recursive: true });
+  await fs.symlink(unrelatedRuntime, path.join(f.home, 'sdlc/runtime'));
+  await fs.writeFile(externalLock, 'x'.repeat(4096));
+  await fs.utimes(externalLock, stale, stale);
+  assert.equal((await cleanInstall(f.store)).purgedExisting, true);
+  assert.equal((await fs.lstat(path.join(f.home, 'sdlc/runtime'))).isSymbolicLink(), false);
   assert.equal(await fs.readFile(path.join(unrelatedRuntime, 'keep.json'), 'utf8'),
     '{"keep":true}\n');
 });

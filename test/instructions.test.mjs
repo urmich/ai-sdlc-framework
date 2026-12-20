@@ -158,8 +158,20 @@ test('T-37 bounded recovery and evidence rules require explicit reset without er
 test('T-43 installed instructions keep framework guardrails advisory', async () => {
   const template = await fs.readFile('assets/instructions.md', 'utf8');
   const global = renderHostProse(template, 'copilot', path.resolve('.test-data', 'copilot'));
-  const claude = renderHostProse(template, 'claude', path.resolve('.test-data', 'claude'));
+  const claude = renderHostProse(template, 'claude', path.resolve('.test-data', 'claude'), { instructions: true });
+  assert.equal(global, template);
+  for (const file of ['instructions.md', 'lifecycle-intent.md', 'skills/sdlc/SKILL.md',
+    'skills/sdlc-coding/SKILL.md', 'skills/sdlc-test-design/SKILL.md', 'templates/test-plan.md']) {
+    const source = await fs.readFile(`assets/${file}`, 'utf8');
+    const markers = source.matchAll(/\{\{([A-Z_]+)\}\}/gu);
+    for (const [, marker] of markers) {
+      assert.match(marker, /^(?:NODE_EXECUTABLE|SDLC_ENTRY|SDLC_HOME|[A-Z_]+_INSTRUCTIONS)$/u,
+        `A pre-Claude installer cannot substitute ${marker} in ${file}`);
+    }
+  }
   assert.match(claude, /restart Claude Code/u);
+  assert.match(claude, /--host claude --home/u);
+  assert.match(claude, /direct user prompt \(`UserPromptSubmit`\)/u);
   assert.doesNotMatch(claude, /restart Copilot/u);
   for (const phrase of [
     'Framework lifecycle stages are advisory',

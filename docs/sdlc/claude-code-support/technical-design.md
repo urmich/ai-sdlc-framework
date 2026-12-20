@@ -501,27 +501,22 @@ mandatory strict `'copilot'` default whenever `--host` is omitted:
 
 ### 4.2 Host-scoped asset rendering (`src/install.mjs`)
 
-Keep **path substitution** and **prose substitution** strictly separate so path
-JSON-quoting (`JSON.stringify`) is never applied to prose tokens:
+Keep **path substitution** and **prose substitution** separate. Shared source
+assets contain usable Copilot wording, not host placeholders: a pre-Claude
+installed CLI can update from the new source without knowing the Claude renderer.
 
 - `renderPathTokens(text, pathMap)` — replaces path markers (`{{NODE_EXECUTABLE}}`,
   `{{SDLC_ENTRY}}`, `{{SDLC_HOME}}`, `{{*_INSTRUCTIONS}}`,
   `{{LIFECYCLE_INTENT_INSTRUCTIONS}}`) using `JSON.stringify(value).replaceAll('`', '\\u0060')`
   (unchanged from current `src/install.mjs:253-260`).
-- `renderHostProse(text, proseMap)` — replaces host prose tokens with plain
-  UTF-8 strings supplied by `src/hosts.mjs`:
-
-| Token | `copilot` value | `claude` value |
-| --- | --- | --- |
-| `{{HOST_NAME}}` | `Copilot` | `Claude Code` |
-| `{{HOST_CLI_FULL}}` | `GitHub Copilot CLI` | `Claude Code CLI` |
-| `{{HOST_HOME_LABEL}}` | `Copilot home` | `Claude config home` |
-| `{{REVIEW_COMMAND}}` | `` `/review` `` | `` `/code-review` (alias `/review`) `` |
-| `{{REVIEW_COMMAND_SHORT}}` | `` `/review` `` | `` `/code-review` `` |
-| `{{REVIEW_CLI_COMMAND}}` | `` GitHub Copilot CLI `/review` `` | `` Claude Code `/code-review` (alias `/review`) `` |
-| `{{HOST_CLI_FLAGS}}` | `""` (empty) | `--host claude --home "<claude-home>"` |
-| `{{DOCTOR_COMMAND}}` | `` `sdlc doctor` `` | Shell-valid installed-entry command: POSIX/Git Bash `'<node-executable>' '<claude-home>/sdlc/bin/sdlc.mjs' doctor --host claude --home '<claude-home>'`; Windows PowerShell `& '<node-executable>' '<claude-home>\sdlc\bin\sdlc.mjs' doctor --host claude --home '<claude-home>'`. |
-| `{{HOST_INPUT_GUIDANCE}}` | `""` | Concise note directing approvals/overrides through a direct user prompt (`UserPromptSubmit`, not `AskUserQuestion`) and instructing `/code-review` users to explicitly target `<comparisonBase>..HEAD` plus uncommitted working-tree and untracked candidate files whenever default `/code-review` scoping may differ (e.g., pushed branches on Opus 5, stacked branches on v2.1.347+, or untracked files; `--include-nits --include-pre-existing` on Claude Code `>=2.1.339`). |
+- `renderHostProse(text, cliHost, home)` leaves Copilot prose unchanged. For
+  Claude only, it replaces the known CLI names, `/review` references, home
+  label and Doctor command in the six selected assets before expanding paths.
+  The root instructions additionally include the selected home and literal
+  `--host claude --home` flags, direct prompt receipt guidance
+  (`UserPromptSubmit`, not `AskUserQuestion`), and explicit native Review scope.
+  Doctor uses the installed entry, with POSIX single-quoted arguments or
+  Windows PowerShell's `&` call operator and literal arguments.
 
 **Exact rendering scope (6 files only):**
 
@@ -2664,8 +2659,8 @@ against branch upstream on Opus 5 at medium/high effort and thereby omitting
 already-pushed branch commits, using the parent branch on recognized stacked
 branches from `v2.1.347`, and omitting untracked files unless explicitly
 targeted), and produces **no** independently authenticated reviewed-path
-inventory or candidate digest. Rendered Claude guidance (`{{HOST_INPUT_GUIDANCE}}`
-and `sdlc-coding`) therefore directs users to explicitly target the framework's
+inventory or candidate digest. Rendered Claude guidance therefore directs
+users to explicitly target the framework's
 comparison range (`<comparisonBase>..HEAD` plus uncommitted working-tree and
 untracked candidate files) whenever default `/code-review` scope may differ,
 while matching GitHub Copilot CLI's `/review` under core `FR-041`: the offline

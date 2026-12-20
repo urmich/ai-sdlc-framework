@@ -7,7 +7,7 @@ import { aggregate, boundedCheck, check } from '../src/checks.mjs';
 import { status, resume } from '../src/recovery.mjs';
 import { humanOutput, runCli } from '../src/cli.mjs';
 import { registerArtifact } from '../src/artifacts.mjs';
-import { fixture } from './helpers.mjs';
+import { fixture, withFixtureStoreLoad } from './helpers.mjs';
 
 const outputBytes = result => Buffer.byteLength(JSON.stringify(result) + '\n');
 
@@ -52,7 +52,7 @@ test('T-112 encoded signing URLs and mixed checker diagnostics redact only unsaf
     'https://example.invalid/safe-check; ' +
     '{"rawProviderResponse":"fixture-sensitive-body"}');
   error.code = 'PROVIDER';
-  const store = { home: f.home, load: async () => { throw error; } };
+  const store = withFixtureStoreLoad(f.store, async () => { throw error; });
   const checked = await check(store, f.workItemId, 'all');
   assert.equal(checked.exitCode, 4);
   assert.equal(checked.verdict, 'error');
@@ -100,18 +100,15 @@ test('T-112 sensitive assignments enclosing JSON do not expose a payload or hide
   state.records.push({ type: 'conflict', id: 'synthetic-conflict',
     workItemId: f.workItemId, status: 'open', reason: message,
     scope: {}, references: ['provider-result', 'fixture-repository'] });
-  const visible = await status({ home: f.home, clock: f.clock,
-    load: async () => state }, f.workItemId);
+  const visible = await status(withFixtureStoreLoad(f.store, async () => state), f.workItemId);
   assert.doesNotMatch(JSON.stringify(visible), /fixture-sensitive-marker/u);
   assert.match(JSON.stringify(visible), /Repository primary; run 42; HTTP 403/u);
   const error = Object.assign(new Error(message), { code: 'PROVIDER' });
-  const checked = await check({ home: f.home,
-    load: async () => { throw error; } }, f.workItemId, 'state');
+  const store = withFixtureStoreLoad(f.store, async () => { throw error; });
+  const checked = await check(store, f.workItemId, 'state');
   assert.equal(checked.exitCode, 4);
   assert.doesNotMatch(JSON.stringify(checked), /fixture-sensitive-marker/u);
-  const detailed = await check({ home: f.home,
-    load: async () => { throw error; } }, f.workItemId, 'state',
-  { finding: 0 });
+  const detailed = await check(store, f.workItemId, 'state', { finding: 0 });
   assert.match(detailed.detail, /Repository primary; run 42; HTTP 403/u);
   assert.doesNotMatch(detailed.detail, /fixture-sensitive-marker/u);
   await registerArtifact(f.store, { workItemId: f.workItemId,
@@ -198,7 +195,7 @@ test('T-112 repeated query pairs, URL components and quoted values keep safe con
     reason: `確認 π: ${inputs[1].input}; repository primary; run 42`,
     scope: { repositoryIds: ['primary'] },
     references: ['FR-065'] });
-  const projected = await status({ ...f.store, load: async () => state }, f.workItemId);
+  const projected = await status(withFixtureStoreLoad(f.store, async () => state), f.workItemId);
   const serialized = JSON.stringify(projected);
   assert.equal(serialized.includes('RAW_SECRET'), false);
   assert.equal(serialized.includes('ENCODED_KEY_SECRET'), false);
@@ -211,9 +208,9 @@ test('T-112 embedded JSON in checker diagnostics preserves Unicode and safe text
   const suffix = '; Repository primary; run 42; HTTP 403; https://example.invalid/safe-check; 確認 π';
   const diagnostic = `${prefix}{"rawProviderResponse":"${secret}","safe":"visible"}${suffix}`;
   const f = await fixture(t);
-  const store = { home: f.home, load: async () => {
+  const store = withFixtureStoreLoad(f.store, async () => {
     throw Object.assign(new Error(diagnostic), { code: 'PROVIDER' });
-  } };
+  });
   const checked = await check(store, f.workItemId, 'state');
   assert.equal(checked.verdict, 'error');
   assert.equal(checked.exitCode, 4);
@@ -269,7 +266,7 @@ test('T-112 status detail preserves identities without exposing decision effects
     kind: 'approval', effect: { rawPrompt: privateText } });
   state.records.push({ type: 'operation', id: 'operation-1', status: 'uncertain',
     target: { rawProviderResponse: privateText } });
-  const store = { ...f.store, clock: f.clock, load: async () => state };
+  const store = withFixtureStoreLoad(f.store, async () => state);
   const seen = [];
   let offset = 0;
   do {
@@ -297,7 +294,7 @@ test('T-112 status detail preserves identities without exposing decision effects
 test('T-112 status keeps legacy PR history and pages every current hosted PR by exact URL and sequence', async t => {
   const f = await fixture(t);
   const state = await f.store.load(f.workItemId);
-  const store = { ...f.store, load: async () => state };
+  const store = withFixtureStoreLoad(f.store, async () => state);
   const firstURL = 'https://example.invalid/first.git';
   const secondURL = 'https://example.invalid/second.git';
   const observation = (id, remoteRepositoryURL, sequence, sourceRevision) => ({
@@ -361,7 +358,7 @@ test('T-112 unsafe small legacy details are digest-only without changing safe re
   const privateText = 'fixture-private-marker-not-for-output';
   state.records.push({ type: 'pending-decision', id: 'private-decision',
     kind: 'approval', effect: { fullPrompt: privateText } });
-  const result = await status({ clock: f.clock, load: async () => state }, f.workItemId);
+  const result = await status(withFixtureStoreLoad(f.store, async () => state), f.workItemId);
   assert.equal(result.total > 0, true);
   assert.equal(JSON.stringify(result).includes(privateText), false);
   assert.ok(result.items.some(item => item.id === 'private-decision'));
@@ -428,7 +425,7 @@ test('T-112 credential URLs and serialized provider/prompt text never appear in 
     target: { url, rawProviderResponse: payload } });
   state.records.push({ type: 'conflict', id: 'unsafe-conflict', status: 'open',
     reason: `Check ${url}`, scope: { rawPrompt: payload }, references: ['FR-001', 'FR-002'] });
-  const projected = await status({ ...f.store, load: async () => state }, f.workItemId);
+  const projected = await status(withFixtureStoreLoad(f.store, async () => state), f.workItemId);
   assert.equal(JSON.stringify(projected).includes(secret), false);
   assert.equal(JSON.stringify(projected).includes('sig=[redacted]'), true);
   assert.deepEqual(projected.items.find(item => item.id === 'unsafe-conflict').references,
@@ -446,15 +443,14 @@ test('T-112 credential URLs and serialized provider/prompt text never appear in 
     sessionId: f.sessionId, workItemId: f.workItemId });
   assert.equal(JSON.stringify(recovered).includes(secret), false);
   assert.equal(recovered.artifacts[0].artifactId, 'unsafe-planned');
-  const checked = await check({ home: f.home, load: async () => {
+  const store = withFixtureStoreLoad(f.store, async () => {
     throw Object.assign(new Error(`${payload}; ${url}`), { code: 'PROVIDER' });
-  } }, f.workItemId, 'state');
+  });
+  const checked = await check(store, f.workItemId, 'state');
   assert.equal(checked.verdict, 'error');
   assert.equal(checked.exitCode, 4);
   assert.equal(JSON.stringify(checked).includes(secret), false);
-  const detail = await check({ home: f.home, load: async () => {
-    throw Object.assign(new Error(`${payload}; ${url}`), { code: 'PROVIDER' });
-  } }, f.workItemId, 'state', { finding: 0 });
+  const detail = await check(store, f.workItemId, 'state', { finding: 0 });
   assert.equal(detail.verdict, 'error');
   assert.equal(detail.exitCode, 4);
   assert.match(JSON.parse(detail.detail).reason, /PROVIDER: request failed: /u);
@@ -473,7 +469,7 @@ test('T-112 overflow preserves safe conflict detail and loads status state once'
     reason: 'Different destination branches', scope: { repositoryIds: ['primary'] },
     references: ['FR-001', 'FR-002'] });
   let loads = 0;
-  const store = { ...f.store, load: async () => { loads++; return state; } };
+  const store = withFixtureStoreLoad(f.store, async () => { loads++; return state; });
   const first = await status(store, f.workItemId);
   assert.equal(loads, 1);
   let page = first;
@@ -493,7 +489,7 @@ test('T-112 repository notice overflow paginates without reloading the snapshot'
   const state = await f.store.load(f.workItemId);
   state.metadata.members = Array.from({ length: 6 }, () => state.metadata.members[0]);
   let loads = 0;
-  const store = { ...f.store, load: async () => { loads++; return state; } };
+  const store = withFixtureStoreLoad(f.store, async () => { loads++; return state; });
   const baseline = await status(store, f.workItemId);
   assert.equal(baseline.items, undefined);
   const available = LIMITS.workingSet - outputBytes(baseline);
@@ -588,12 +584,12 @@ test('T-112 large valid FR rule retains violation exit and is retrievable via ch
 
 test('T-112 generated home commands select fixture store and finding inputs reject invalid indices', async t => {
   const f = await fixture(t);
-  const store = { ...f.store, load: async () => {
+  const store = withFixtureStoreLoad(f.store, async () => {
     const state = await f.store.load(f.workItemId);
     state.records.push({ type: 'operation', id: 'op-1', status: 'uncertain',
       target: { rawPrompt: 'private' } });
     return state;
-  } };
+  });
   const page = await status(store, f.workItemId);
   assert.match(page.items.find(item => item.id === 'op-1').detailCommand,
     /--home '.*isolated copilot home' --operation op-1$/u);

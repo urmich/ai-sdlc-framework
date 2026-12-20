@@ -225,6 +225,9 @@ export async function fixture(t, { initialize = true, compactPath = false, cliHo
     providerRequests, providerResults, providerExecutions, artifactVerifications,
     workItemId: 'wi-test', sessionId: 'session-a' };
 }
+export function withFixtureStoreLoad(store, load) {
+  return Object.assign(Object.create(store), { load });
+}
 export async function observeFixtureRepository(f, { remoteName = 'origin',
   provider = 'fixture', connection = 'fixture-connection',
   repositoryRef, revision, defaultBranchRef = 'refs/heads/main',

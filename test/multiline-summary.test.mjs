@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { safeSummary, unsafeSummaryContent } from '../src/core.mjs';
 import { check } from '../src/checks.mjs';
 import { status, resume } from '../src/recovery.mjs';
-import { fixture } from './helpers.mjs';
+import { fixture, withFixtureStoreLoad } from './helpers.mjs';
 
 const marker = 'fixture-only-sensitive-marker';
 const continuation = 'fixture-only-continuation-marker';
@@ -45,9 +45,9 @@ test('multiline sensitive assignments redact next-line and continuation values t
 test('check result and finding detail redact multiline provider errors but retain safe diagnostics', async t => {
   const f = await fixture(t);
   for (const message of [diagnostic, nextLineDiagnostic]) {
-    const store = { home: f.home, load: async () => {
+    const store = withFixtureStoreLoad(f.store, async () => {
       throw Object.assign(new Error(message), { code: 'PROVIDER' });
-    } };
+    });
     const checked = await check(store, f.workItemId, 'state');
     assert.equal(checked.verdict, 'error');
     assert.equal(checked.exitCode, 4);

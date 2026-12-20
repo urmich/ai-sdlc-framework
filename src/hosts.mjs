@@ -70,24 +70,29 @@ export function assertWorkItemEvent(event, binding) {
     'Effective event belongs to a different work-item instance');
 }
 
-export function renderHostProse(text, cliHost, home) {
-  const { displayName, shortName } = HOSTS[cliHost];
-  const claude = cliHost === 'claude';
-  const review = claude ? '`/code-review`' : '`/review`';
-  const values = {
-    HOST_NAME: shortName,
-    HOST_CLI_FULL: displayName,
-    HOST_CLI_SHORT: claude ? displayName : 'Copilot CLI',
-    HOST_HOME_LABEL: claude ? 'Claude config home' : 'Copilot home',
-    REVIEW_COMMAND: claude ? `${review} (alias \`/review\`)` : review,
-    REVIEW_COMMAND_SHORT: review,
-    REVIEW_COMMAND_ID: claude ? '/code-review' : '/review',
-    REVIEW_CLI_COMMAND: `${displayName} ${review}${claude ? ' (alias `/review`)' : ''}`,
-    HOST_CLI_FLAGS: claude ? ` Append the literal arguments \`--host claude --home ${JSON.stringify(home).replaceAll('`', '\\u0060')}\` to every invocation; do not use a bare \`sdlc\` launcher.` : '',
-    DOCTOR_COMMAND: claude ? `\`${installedClaudeCommand('doctor', home).replaceAll('`', '\\u0060')}\`` : '`sdlc doctor`',
-    HOST_INPUT_GUIDANCE: claude ? '\n\nCapture approvals and overrides only from a direct user prompt (`UserPromptSubmit`), never from `AskUserQuestion`. The offline ledger cannot establish human origin for unmarked host-initiated turns. For native Review, explicitly target `<comparisonBase>..HEAD` plus the uncommitted working tree and untracked candidate files. Include nits and pre-existing findings; Claude Code >=2.1.339 provides `--include-nits --include-pre-existing`. Record the result as user-attested, not vendor-authenticated.' : '',
-  };
-  return text.replace(/\{\{([A-Z_]+)\}\}/gu, (marker, key) => values[key] ?? marker);
+export function renderHostProse(text, cliHost, home, { instructions = false } = {}) {
+  if (cliHost !== 'claude') return text;
+  // Older Copilot installers render these same assets without host substitutions.
+  const terms = new Map([
+    ['GitHub Copilot CLI `/review`', 'Claude Code CLI `/code-review` (alias `/review`)'],
+    ['Copilot CLI\n   `/review`', 'Claude Code CLI\n   `/code-review` (alias `/review`)'],
+    ['Copilot home', 'Claude config home'],
+    ['Copilot', 'Claude Code'],
+    ['built-in /review', 'built-in /code-review'],
+    ['`/review`', '`/code-review`'],
+    ['`sdlc doctor`', `\`${installedClaudeCommand('doctor', home).replaceAll('`', '\\u0060')}\``],
+  ]);
+  const rendered = text.replace(
+    /GitHub Copilot CLI `\/review`|Copilot CLI\n {3}`\/review`|Copilot home|\bCopilot\b|built-in \/review|`\/review`|`sdlc doctor`/gu,
+    term => terms.get(term),
+  );
+  if (!instructions) return rendered;
+  const invocation = 'argument arrays when available; otherwise quote literal paths for the host shell.';
+  const flags = `--host claude --home ${JSON.stringify(home).replaceAll('`', '\\u0060')}`;
+  return rendered.replace(invocation, () =>
+    `${invocation} Append the literal arguments \`${flags}\` to every invocation; do not use a bare \`sdlc\` launcher.`)
+    .trimEnd() +
+    '\n\nCapture approvals and overrides only from a direct user prompt (`UserPromptSubmit`), never from `AskUserQuestion`. The offline ledger cannot establish human origin for unmarked host-initiated turns. For native Review, explicitly target `<comparisonBase>..HEAD` plus the uncommitted working tree and untracked candidate files. Include nits and pre-existing findings; Claude Code >=2.1.339 provides `--include-nits --include-pre-existing`. Record the result as user-attested, not vendor-authenticated.\n';
 }
 
 export function formatHookOutput(cliHost, command, event, result) {

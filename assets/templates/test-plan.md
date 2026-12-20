@@ -10,7 +10,7 @@ This is one living document. Execution status is not implementation readiness.
 
 For each test, define prerequisites, level/environment/checkpoint, actionable steps,
 expected outcomes, evidence and exact resource cleanup.
-Use `pre-review` for tests required before {{REVIEW_COMMAND_SHORT}}, `review` for the Review
+Use `pre-review` for tests required before `/review`, `review` for the Review
 checkpoint itself, `post-review` for later local workflow observations, and
 `DEV`/`STAGING` for environment-bound tests. After every fix: full required
 pre-Review local unit suite, then all other required pre-Review local tests.
