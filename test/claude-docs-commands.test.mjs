@@ -11,6 +11,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { checkDocumentation } from '../scripts/check-docs.mjs';
+import { installedClaudeCommand } from '../src/core.mjs';
 import { checkPackagedDocumentation } from '../src/documentation-links.mjs';
 import { distribution } from '../src/install.mjs';
 import { fixture } from './helpers.mjs';
@@ -39,12 +40,18 @@ test('T-CCS05 CLI guides and documented commands', async t => {
     assert.equal(stderr, '');
     return JSON.parse(stdout);
   };
-  const copilot = path.join(root, 'Copilot config'), claude = path.join(root, 'Claude config');
+  const copilot = path.join(root, 'Copilot config');
+  const claude = path.join(root, 'Copilot {{NODE_EXECUTABLE}} Claude config');
   const env = { ...process.env, COPILOT_HOME: copilot, CLAUDE_CONFIG_DIR: claude };
   for (const [host, home] of [['copilot', copilot], ['claude', claude]]) {
     const flags = host === 'claude' ? ['--host', 'claude', '--home', home] : [];
     const payload = await distribution(home, undefined, { cliHost: host });
     assert.match(payload.block, host === 'claude' ? /--host claude/u : /restart Copilot/u);
+    if (host === 'claude') {
+      assert.ok(payload.block.includes(`--host claude --home ${JSON.stringify(home)}`),
+        'A literal marker and host name in the config path must survive rendering');
+      assert.ok(payload.block.includes(`\`${installedClaudeCommand('doctor', home)}\``));
+    }
     const instructionsFile = host === 'claude' ? 'CLAUDE.md' : 'copilot-instructions.md';
     const packaged = await checkPackagedDocumentation(payload.files, {
       managedInstructions: payload.block, instructionsFile,

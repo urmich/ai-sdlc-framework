@@ -70,7 +70,7 @@ export function assertWorkItemEvent(event, binding) {
     'Effective event belongs to a different work-item instance');
 }
 
-export function renderHostProse(text, cliHost, home, { instructions = false } = {}) {
+export function renderHostProse(text, cliHost, home, { instructions = false, renderPaths = part => part } = {}) {
   if (cliHost !== 'claude') return text;
   // Older Copilot installers render these same assets without host substitutions.
   const terms = new Map([
@@ -82,10 +82,10 @@ export function renderHostProse(text, cliHost, home, { instructions = false } = 
     ['`/review`', '`/code-review`'],
     ['`sdlc doctor`', `\`${installedClaudeCommand('doctor', home).replaceAll('`', '\\u0060')}\``],
   ]);
-  const rendered = text.replace(
-    /GitHub Copilot CLI `\/review`|Copilot CLI\n {3}`\/review`|Copilot home|\bCopilot\b|built-in \/review|`\/review`|`sdlc doctor`/gu,
-    term => terms.get(term),
-  );
+  // Transform only original template fragments, never a path or command inserted by the other renderer.
+  const rendered = text.split(
+    /(GitHub Copilot CLI `\/review`|Copilot CLI\n {3}`\/review`|Copilot home|\bCopilot\b|built-in \/review|`\/review`|`sdlc doctor`)/gu,
+  ).map((part, index) => index % 2 ? terms.get(part) : renderPaths(part)).join('');
   if (!instructions) return rendered;
   const flags = `--host claude --home ${JSON.stringify(home).replaceAll('`', '\\u0060')}`;
   return rendered.trimEnd() +

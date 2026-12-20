@@ -511,7 +511,9 @@ installed CLI can update from the new source without knowing the Claude renderer
   (unchanged from current `src/install.mjs:253-260`).
 - `renderHostProse(text, cliHost, home)` leaves Copilot prose unchanged. For
   Claude only, it replaces the known CLI names, `/review` references, home
-  label and Doctor command in the six selected assets before expanding paths.
+  label and Doctor command in the six selected assets. Expand path markers and
+  replace prose only in the original template fragments, never in generated
+  text or inserted paths that contain a host name or literal path marker.
   The root instructions additionally include the selected home and literal
   `--host claude --home` flags, direct prompt receipt guidance
   (`UserPromptSubmit`, not `AskUserQuestion`), and explicit native Review scope.

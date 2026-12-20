@@ -288,15 +288,18 @@ async function distributionOperation(home, sourceRoot, cliHost) {
     }
     return text;
   };
+  const renderClaudePathTokens = text => text.replace(/\{\{([A-Z_]+)\}\}/gu, (token, key) =>
+    Object.hasOwn(substitutions, key) ? JSON.stringify(substitutions[key]).replaceAll('`', '\\u0060') : token);
   const proseFiles = new Set(['skills/sdlc/SKILL.md', 'skills/sdlc-coding/SKILL.md',
     'skills/sdlc-test-design/SKILL.md', 'sdlc/templates/test-plan.md', 'sdlc/lifecycle-intent.md',
     HOSTS[cliHost].instructionsFile]);
   const render = (content, target, paths = false) => {
     let text = canonicalInstalledText(content).toString('utf8');
-    if (proseFiles.has(target)) text = renderHostProse(text, cliHost, home, {
+    if (cliHost === 'claude' && proseFiles.has(target)) text = renderHostProse(text, cliHost, home, {
       instructions: target === HOSTS[cliHost].instructionsFile,
+      renderPaths: paths ? renderClaudePathTokens : undefined,
     });
-    if (paths) text = renderPathTokens(text);
+    else if (paths) text = cliHost === 'claude' ? renderClaudePathTokens(text) : renderPathTokens(text);
     return Buffer.from(text);
   };
   for (const directory of ['bin', 'src']) {
