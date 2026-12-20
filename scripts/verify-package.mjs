@@ -350,6 +350,27 @@ export async function verifyPackage({ artifact, environment = process.env } = {}
     if (await fs.readFile(runtimeFile, 'utf8') !== runtimeContents) {
       throw new Error('Package uninstall changed isolated runtime state');
     }
+    const claudeHome = path.join(root, 'isolated Claude home');
+    const claudeFlags = ['--host', 'claude', '--home', claudeHome];
+    const runClaude = (launcher, action, ...args) => jsonCommand(process.execPath,
+      [launcher, action, ...claudeFlags, ...args], { cwd: packageRoot, env: environment });
+    const claudeInstall = await runClaude(entry, 'install');
+    if (!claudeInstall.installed || !claudeInstall.changedFiles.includes('CLAUDE.md')) {
+      throw new Error('Isolated npm package did not install the Claude integration');
+    }
+    const claudeEntry = path.join(claudeHome, 'sdlc', 'bin', 'sdlc.mjs');
+    const claudeDoctor = await runClaude(claudeEntry, 'doctor');
+    if (!claudeDoctor.installed || claudeDoctor.frameworkVersion !== pkg.version || claudeDoctor.findings.length) {
+      throw new Error('Claude installation from the npm package failed Doctor');
+    }
+    const claudeUpdate = await runClaude(entry, 'update', '--source-root', packageRoot);
+    if (claudeUpdate.changedFiles.length !== 0) {
+      throw new Error('Updating Claude from the same npm package must be idempotent');
+    }
+    const claudeRemove = await runClaude(claudeEntry, 'uninstall');
+    if (!claudeRemove.uninstalled || claudeRemove.preserved.length) {
+      throw new Error('Uninstalling Claude from the npm package left owned content behind');
+    }
     return { verified: true, filename, sha256: digest,
       packageFiles: expected.files.length, isolatedHome: true, github: publicGitHub,
       evidence: publicSmoke.evidence };

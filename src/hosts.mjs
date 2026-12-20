@@ -87,11 +87,9 @@ export function renderHostProse(text, cliHost, home, { instructions = false } = 
     term => terms.get(term),
   );
   if (!instructions) return rendered;
-  const invocation = 'argument arrays when available; otherwise quote literal paths for the host shell.';
   const flags = `--host claude --home ${JSON.stringify(home).replaceAll('`', '\\u0060')}`;
-  return rendered.replace(invocation, () =>
-    `${invocation} Append the literal arguments \`${flags}\` to every invocation; do not use a bare \`sdlc\` launcher.`)
-    .trimEnd() +
+  return rendered.trimEnd() +
+    `\n\nAppend the literal arguments \`${flags}\` to every installed CLI invocation; do not use a bare \`sdlc\` launcher.` +
     '\n\nCapture approvals and overrides only from a direct user prompt (`UserPromptSubmit`), never from `AskUserQuestion`. The offline ledger cannot establish human origin for unmarked host-initiated turns. For native Review, explicitly target `<comparisonBase>..HEAD` plus the uncommitted working tree and untracked candidate files. Include nits and pre-existing findings; Claude Code >=2.1.339 provides `--include-nits --include-pre-existing`. Record the result as user-attested, not vendor-authenticated.\n';
 }
 

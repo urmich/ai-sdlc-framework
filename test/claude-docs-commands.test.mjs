@@ -11,6 +11,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { checkDocumentation } from '../scripts/check-docs.mjs';
+import { checkPackagedDocumentation } from '../src/documentation-links.mjs';
 import { distribution } from '../src/install.mjs';
 import { fixture } from './helpers.mjs';
 
@@ -44,6 +45,12 @@ test('T-CCS05 CLI guides and documented commands', async t => {
     const flags = host === 'claude' ? ['--host', 'claude', '--home', home] : [];
     const payload = await distribution(home, undefined, { cliHost: host });
     assert.match(payload.block, host === 'claude' ? /--host claude/u : /restart Copilot/u);
+    const instructionsFile = host === 'claude' ? 'CLAUDE.md' : 'copilot-instructions.md';
+    const packaged = await checkPackagedDocumentation(payload.files, {
+      managedInstructions: payload.block, instructionsFile,
+    });
+    assert.deepEqual(packaged.diagnostics, [], `${host} installed documentation`);
+    assert.ok(packaged.edges.has(instructionsFile));
     assert.equal((await run(checkout, ['install', ...flags], env)).installed, true);
     const installed = path.join(home, 'sdlc', 'bin', 'sdlc.mjs');
     const inspection = await run(installed, ['doctor', ...flags], env);

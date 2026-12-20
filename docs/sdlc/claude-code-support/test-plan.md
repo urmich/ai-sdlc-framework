@@ -74,9 +74,9 @@ covering all three new executable modules (`src/hosts.mjs`,
   - `T-CCS01` (`pre-review`, `agent / local`): repository-supported Node (`>=22`)
     and Git only (runnable on protected hosts without `npm`).
   - `T-CCS02`–`T-CCS05` (`post-review`, `provider / github-pr-matrix`): Node
-    (`>=22`), Git, `npm` (for candidate archive install and documented command
-    execution), and the PR runner's existing supported-platform native channel
-    fixtures for `T-CCS03`.
+    (`>=22`), Git, and the PR runner's existing supported-platform native
+    channel fixtures for `T-CCS03`. The separate existing `T-36` archive
+    verification uses npm on capable runners.
 - **Isolation:** Every independent automated test root runs in its own process
   with a fresh disposable temp directory, isolated config home, and disposable
   Git repository. Never read or mutate live Copilot or Claude homes, ambient
@@ -952,18 +952,19 @@ native OSes:
    uninstall, Claude Code `>=2.1.295` prerequisite, honest trust-boundary
    disclosures, **first-use instructions, and official vendor documentation
    links** for both Copilot CLI and Claude Code CLI.
-2. Execute the OS-appropriate documented install, `doctor`, update, and
-   uninstall commands (Windows PowerShell commands on Windows; POSIX commands on
-   macOS/Linux) for both CLIs against the **local candidate package archive /
-   checkout** (never public GitHub downloads or `npm @latest`) in isolated
-   homes and verify expected exits and installed state.
+2. Check the OS-appropriate examples (PowerShell on Windows and POSIX on
+   macOS/Linux) and execute their install, `doctor`, update, and uninstall
+   operations via argument arrays for both CLIs against the **local candidate
+   checkout** (never public GitHub downloads or `npm @latest`) in isolated homes.
+   Verify expected exits and installed state. The existing `T-36` package verification
+   independently exercises installation, Doctor, idempotent update, and
+   uninstall for both hosts from the actual local npm archive.
 
 ## Validation and status
 
-All five required automated cases (`T-CCS01`–`T-CCS05`) are `NotRun` (draft
-plan, not yet approved for Coding). Keep execution status (`NotRun`, `Passed`,
-`Failed`) separate from implementation readiness, blockers, and historical
-evidence; reset current statuses after candidate-changing fixes.
+The table does not project a managed execution result. Keep execution status
+(`NotRun`, `Passed`, `Failed`) separate from implementation readiness, blockers,
+and historical evidence; reset current statuses after candidate-changing fixes.
 Built-in Copilot `/review` remains a separate development step after local
 validation, not a test case in this table. No DEV or STAGING checkpoints apply
 to this local CLI integration.
