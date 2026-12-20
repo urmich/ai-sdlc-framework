@@ -148,11 +148,14 @@ test('T-CCS02 clean replacement preserves Copilot runtime when shared modules ar
 test('T-CCS02 clean replacement recovers a stale lock without following a Copilot runtime redirect', async t => {
   const f = await fixture(t, { initialize: false });
   await install(f.store);
-  const unrelatedRuntime = path.join(f.root, 'unrelated-runtime');
-  await fs.mkdir(unrelatedRuntime);
-  await fs.writeFile(path.join(unrelatedRuntime, 'keep.json'), '{"keep":true}\n');
+  const claude = new Store(path.join(f.root, 'separate Claude home'), { cliHost: 'claude' });
+  await install(claude);
+  const owner = path.join(claude.runtime, 'host.json');
+  const ownerBytes = await fs.readFile(owner);
+  assert.equal(JSON.parse(ownerBytes).host, 'claude');
+  await fs.writeFile(path.join(claude.runtime, 'keep.json'), '{"keep":true}\n');
   await fs.rm(f.store.runtime, { recursive: true });
-  await fs.symlink(unrelatedRuntime, f.store.runtime);
+  await fs.symlink(claude.runtime, f.store.runtime);
   const externalLock = path.join(f.home, '.ai-sdlc-framework.install.lock');
   await fs.writeFile(externalLock, 'x'.repeat(4096));
   const stale = new Date(Date.now() - 5000);
@@ -160,5 +163,6 @@ test('T-CCS02 clean replacement recovers a stale lock without following a Copilo
 
   assert.equal((await cleanInstall(f.store)).purgedExisting, true);
   assert.equal((await fs.lstat(f.store.runtime)).isSymbolicLink(), false);
-  assert.equal(await fs.readFile(path.join(unrelatedRuntime, 'keep.json'), 'utf8'), '{"keep":true}\n');
+  assert.deepEqual(await fs.readFile(owner), ownerBytes);
+  assert.equal(await fs.readFile(path.join(claude.runtime, 'keep.json'), 'utf8'), '{"keep":true}\n');
 });

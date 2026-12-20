@@ -383,7 +383,8 @@ and `src/hosts.mjs` (`process`), plus direct installer coverage:
      `purgedExisting: true` truthfully. In separate Copilot fixtures, verify
      replacement preflight preserves old runtime bytes when required shared
      modules are missing, and that replacement recovers a stale malformed
-     installation lock without following the old runtime symlink.
+     installation lock without following the old runtime symlink, leaving its
+     Claude-owned target and owner record untouched.
    Across all four operations (`update`, `uninstall`, `uninstall --purge`,
    `install --purge-existing`), verify unrelated settings, pre-existing empty
    containers, unrelated same-event and sibling user hooks, unrelated entries
