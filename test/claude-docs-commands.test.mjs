@@ -41,16 +41,19 @@ test('T-CCS05 CLI guides and documented commands', async t => {
     return JSON.parse(stdout);
   };
   const copilot = path.join(root, 'Copilot config');
-  const claude = path.join(root, 'Copilot {{NODE_EXECUTABLE}} Claude config');
+  const claude = path.join(root, 'Copilot {{NODE_EXECUTABLE}} {{SDLC_HOME}}');
   const env = { ...process.env, COPILOT_HOME: copilot, CLAUDE_CONFIG_DIR: claude };
   for (const [host, home] of [['copilot', copilot], ['claude', claude]]) {
     const flags = host === 'claude' ? ['--host', 'claude', '--home', home] : [];
+    const installed = path.join(home, 'sdlc', 'bin', 'sdlc.mjs');
     const payload = await distribution(home, undefined, { cliHost: host });
     assert.match(payload.block, host === 'claude' ? /--host claude/u : /restart Copilot/u);
     if (host === 'claude') {
       assert.ok(payload.block.includes(`--host claude --home ${JSON.stringify(home)}`),
         'A literal marker and host name in the config path must survive rendering');
       assert.ok(payload.block.includes(`\`${installedClaudeCommand('doctor', home)}\``));
+      assert.ok(payload.block.includes(`- CLI entry: \`${JSON.stringify(installed)}\``),
+        'A substituted entry path must not be scanned for another marker');
     }
     const instructionsFile = host === 'claude' ? 'CLAUDE.md' : 'copilot-instructions.md';
     const packaged = await checkPackagedDocumentation(payload.files, {
@@ -59,7 +62,6 @@ test('T-CCS05 CLI guides and documented commands', async t => {
     assert.deepEqual(packaged.diagnostics, [], `${host} installed documentation`);
     assert.ok(packaged.edges.has(instructionsFile));
     assert.equal((await run(checkout, ['install', ...flags], env)).installed, true);
-    const installed = path.join(home, 'sdlc', 'bin', 'sdlc.mjs');
     const inspection = await run(installed, ['doctor', ...flags], env);
     assert.equal(inspection.home, home);
     assert.deepEqual(inspection.findings, []);
