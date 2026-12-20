@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fixture } from './helpers.mjs';
 import { loadConfig } from '../src/artifacts.mjs';
 import { distribution } from '../src/install.mjs';
+import { renderHostProse } from '../src/hosts.mjs';
 
 const guideNames = ['knowledge-retrieval', 'coding', 'testing', 'building', 'reviewing'];
 const readGuide = name => fs.readFile(`assets/instructions/${name}.md`, 'utf8');
@@ -155,7 +156,11 @@ test('T-37 bounded recovery and evidence rules require explicit reset without er
 });
 
 test('T-43 installed instructions keep framework guardrails advisory', async () => {
-  const global = await fs.readFile('assets/instructions.md', 'utf8');
+  const template = await fs.readFile('assets/instructions.md', 'utf8');
+  const global = renderHostProse(template, 'copilot', path.resolve('.test-data', 'copilot'));
+  const claude = renderHostProse(template, 'claude', path.resolve('.test-data', 'claude'));
+  assert.match(claude, /restart Claude Code/u);
+  assert.doesNotMatch(claude, /restart Copilot/u);
   for (const phrase of [
     'Framework lifecycle stages are advisory',
     'explicit user instruction to skip',

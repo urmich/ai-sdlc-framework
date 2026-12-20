@@ -12,6 +12,7 @@ import { resume, acknowledgeContext } from '../src/recovery.mjs';
 import { classifyTool } from '../src/gate.mjs';
 import { loadConfig } from '../src/artifacts.mjs';
 import { canonical, digest } from '../src/core.mjs';
+import { writeJson } from '../src/files.mjs';
 import { recordArtifact, recordReadiness, recordTest } from '../src/validation.mjs';
 import { currentCycle, testCheckpoint } from '../src/authority.mjs';
 import { cycleTests, readValidationObject } from '../src/validation-catalog.mjs';
@@ -147,9 +148,13 @@ export async function recordFixtureTest(store, input) {
 
 export async function captureUserInput(store, { sessionId, input,
   source = 'userPromptSubmitted', timestamp } = {}, { hook = handleHook } = {}) {
-  await hook(store, source === 'ask_user' ? 'postToolUse' : source, {
+  const ask = source === 'ask_user';
+  await hook(store, ask ? 'postToolUse' : source, store.cliHost === 'claude' ? {
+    session_id: sessionId, timestamp, hook_event_name: ask ? 'PostToolUse' : 'UserPromptSubmit',
+    ...(ask ? { tool_name: 'AskUserQuestion', tool_response: { answers: { question: input } } } : { prompt: input }),
+  } : {
     sessionId, timestamp,
-    ...(source === 'ask_user' ?
+    ...(ask ?
       { toolName: 'ask_user', toolResult: { textResultForLlm: input } } :
       { prompt: input }),
   });
@@ -157,7 +162,7 @@ export async function captureUserInput(store, { sessionId, input,
   return JSON.parse(await fs.readFile(path.join(store.runtime, 'sessions',
     sessionId, 'receipts', `${session.lastReceiptId}.json`), 'utf8'));
 }
-export async function fixture(t, { initialize = true, compactPath = false } = {}) {
+export async function fixture(t, { initialize = true, compactPath = false, cliHost = 'copilot', legacyCopilot = false } = {}) {
   const parent = path.resolve('.test-data');
   await fs.mkdir(parent, { recursive: true });
   const root = compactPath ? await fs.mkdtemp(path.join(parent, 'b')) : path.join(parent, randomUUID());
@@ -182,7 +187,7 @@ export async function fixture(t, { initialize = true, compactPath = false } = {}
   const providerResults = new Map();
   const providerExecutions = new Map();
   const artifactVerifications = new Map();
-  const store = await new Store(home, { clock,
+  const store = await new Store(home, { cliHost, clock,
     verifyRepository: ({ provider, localRepositoryPath, remoteRepositoryURL }) => {
       const verification = repositoryVerifications.get(remoteRepositoryURL);
       assert.ok(verification, 'The fixture must register this hosted repository before observation');
@@ -208,6 +213,13 @@ export async function fixture(t, { initialize = true, compactPath = false } = {}
   if (initialize) {
     await captureUserInput(store, { sessionId: 'session-a', input: 'Create the isolated component fixture work item.' });
     await store.init({ workItemId: 'wi-test', repositoryId: 'primary', cwd: repo, sessionId: 'session-a' });
+    if (legacyCopilot) {
+      assert.equal(cliHost, 'copilot');
+      const { file, manifest, metadata } = await store.manifest('wi-test');
+      const withoutHostIdentity = ({ host, workItemInstanceId, ...document }) => document;
+      await writeJson(file, withoutHostIdentity(manifest));
+      await writeJson(path.join(store.workPath('wi-test'), 'binding.json'), withoutHostIdentity(metadata));
+    }
   }
   return { root, repo, home, store, clock, runGit, repositoryVerifications,
     providerRequests, providerResults, providerExecutions, artifactVerifications,

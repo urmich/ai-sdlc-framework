@@ -155,6 +155,7 @@ test('T-PRD076 multi-test captured results retain their event budget across evid
       const event = {
         type: 'event', schemaVersion: 1, id: `event-${randomUUID()}`,
         workItemId: f.workItemId,
+        cliHost: tx.metadata.host, workItemInstanceId: tx.metadata.workItemInstanceId,
         sequence: Math.max(tx.checkpoint.policyGeneration ?? 0,
           ...tx.all().filter(record => record.type === 'event').map(record => record.sequence)) + 1,
         kind: 'staging-result',

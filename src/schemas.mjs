@@ -8,6 +8,8 @@ import { validateArtifactResultIdentity } from './external-results.mjs';
 import { validateObjectReference } from './validation-catalog.mjs';
 import { validateResetBarrier } from './validation-evidence.mjs';
 import { PR_DESCRIPTION_FIELDS, validatePrDescriptionBinding } from './pr-description.mjs';
+import { eventHost, validateCliHost } from './hosts.mjs';
+import { validatePlanSyncConflict } from './plan-ownership.mjs';
 
 const FIELDS = {
   event: ['schemaVersion', 'sequence', 'kind', 'effect', 'sourceReceiptId', 'sourceReceiptDigest', 'inputDigest', 'sessionId', 'repositoryIds', 'snapshots', 'occurredAt', 'digest'],
@@ -21,7 +23,7 @@ const FIELDS = {
     'testResetBarrier', 'executionSourceRef'],
   reservation: ['eventId', 'operationId'],
   cycle: ['generation', 'candidateDigest', 'sources', 'configDigest', 'testSpecDigest', 'tests', 'results', 'artifacts',
-    'deployments', 'reviewRef', 'step', 'pendingPlanSync', 'cause', 'createdAt', 'lastEvidenceSequence',
+    'deployments', 'reviewRef', 'step', 'pendingPlanSync', 'planSyncConflicts', 'planSyncConflictOverflowCount', 'cause', 'createdAt', 'lastEvidenceSequence',
     'assuranceInvalidated', 'invalidatedEnvironments',
     'environmentInvalidationSequences', 'lastDeploymentSequence', 'storageVersion',
     'testCatalogRef', 'testOutcomeRef', 'resultBarriers'],
@@ -56,9 +58,11 @@ const FIELDS = {
     'sourceBranchRef', 'targetBranchRef', 'sourceRevision', 'targetRevision',
     'state', 'sequence', 'previousObservationKey', 'observedAt', 'evidenceRef'],
 };
+const OPTIONAL_EVENT_FIELDS = ['cliHost', 'workItemInstanceId'];
 export function validateRecord(record) {
   requireThat(FIELDS[record?.type], 'SCHEMA', 'Unknown local record type');
-  object(record, ['type', 'id', 'workItemId', ...FIELDS[record.type]], ['type', 'id', 'workItemId']);
+  object(record, ['type', 'id', 'workItemId', ...FIELDS[record.type],
+    ...(record.type === 'event' ? OPTIONAL_EVENT_FIELDS : [])], ['type', 'id', 'workItemId']);
   id(record.id); id(record.workItemId);
   if (record.type === 'pr-intent' &&
       PR_DESCRIPTION_FIELDS.some(field => record[field] !== undefined)) {
@@ -102,7 +106,10 @@ export function validateRecord(record) {
     }
   }
   if (['event', 'pending-decision'].includes(record.type)) {
-    validateEffect(record.kind, record.effect);
+    validateEffect(record.kind, record.effect, {
+      cliHost: record.type === 'event' ? eventHost(record) : record.effect?.reviewScope?.cliHost ??
+        record.effect?.newOwner?.host ?? (record.effect?.action === 'sync-non-git-external' ? 'claude' : 'copilot'),
+    });
     requireThat(Array.isArray(record.snapshots), 'SCHEMA', 'Decision snapshots must be an array');
     for (const snapshot of record.snapshots) {
       object(snapshot, ['role', 'repositoryId', 'artifactId', 'locator', 'digest', 'bindingDigest', 'git'],
@@ -119,6 +126,8 @@ export function validateRecord(record) {
   if (record.type === 'event') {
     for (const field of FIELDS.event) requireThat(record[field] !== undefined, 'SCHEMA', `Effective event missing ${field}`);
     requireThat(record.schemaVersion === 1 && Number.isSafeInteger(record.sequence) && record.sequence > 0, 'SCHEMA', 'Invalid event version or sequence');
+    if (record.cliHost !== undefined) validateCliHost(record.cliHost);
+    if (record.workItemInstanceId !== undefined) id(record.workItemInstanceId, 'work-item instance ID');
     const { digest: expected, ...content } = record;
     requireThat(expected === digest(content), 'DIGEST', 'Effective event content digest mismatch');
   }
@@ -233,6 +242,13 @@ export function validateRecord(record) {
   }
   if (record.type === 'cycle') {
     requireThat(Number.isSafeInteger(record.generation) && record.generation > 0 && Array.isArray(record.sources), 'SCHEMA', 'Invalid validation-cycle schema');
+    if (record.planSyncConflicts !== undefined) {
+      requireThat(Array.isArray(record.planSyncConflicts) && record.planSyncConflicts.length > 0 &&
+        record.planSyncConflicts.length <= 16, 'SCHEMA', 'Invalid Test Plan conflict count');
+      for (const conflict of record.planSyncConflicts) validatePlanSyncConflict(conflict);
+    }
+    if (record.planSyncConflictOverflowCount !== undefined) requireThat(Number.isSafeInteger(record.planSyncConflictOverflowCount) &&
+      record.planSyncConflictOverflowCount > 0, 'SCHEMA', 'Invalid Test Plan conflict overflow');
     for (const field of ['candidateDigest', 'configDigest', 'testSpecDigest']) text(record[field], field);
     if (record.storageVersion === 2) {
       requireThat(record.tests === undefined && record.results === undefined &&
@@ -328,16 +344,23 @@ export function validateRecord(record) {
   return record;
 }
 export function validateManifest(manifest) {
-  object(manifest, ['schemaVersion', 'revision', 'workItemId', 'coordinatorId', 'repositoryIds', 'artifacts', 'historyStartsAt'],
+  object(manifest, ['schemaVersion', 'revision', 'workItemId', 'coordinatorId', 'repositoryIds', 'artifacts', 'historyStartsAt',
+    'host', 'workItemInstanceId'],
     ['schemaVersion', 'revision', 'workItemId', 'coordinatorId', 'repositoryIds', 'artifacts', 'historyStartsAt']);
   requireThat(manifest.schemaVersion === 1 && Number.isSafeInteger(manifest.revision), 'SCHEMA', 'Unsupported work-item manifest');
   id(manifest.workItemId); id(manifest.coordinatorId); strings(manifest.repositoryIds, 'repository IDs', 100);
+  if (manifest.host !== undefined) validateCliHost(manifest.host);
+  if (manifest.workItemInstanceId !== undefined) id(manifest.workItemInstanceId, 'work-item instance ID');
+  requireThat(manifest.host !== 'claude' || manifest.workItemInstanceId, 'SCHEMA',
+    'Claude manifests require an instance ID');
   requireThat(manifest.repositoryIds.includes(manifest.coordinatorId) && Array.isArray(manifest.artifacts), 'SCHEMA', 'Manifest coordinator/artifact mapping is invalid');
   for (const artifact of manifest.artifacts) {
-    object(artifact, ['role', 'kind', 'repositoryId', 'artifactId', 'path', 'digest', 'locatorId', 'planned'], ['role', 'kind', 'digest']);
+    object(artifact, ['role', 'kind', 'repositoryId', 'artifactId', 'path', 'digest', 'locatorId', 'planned', 'destinationDigest'], ['role', 'kind', 'digest']);
     choice(artifact.role, ['requirements', 'test-plan', 'technical-design'], 'artifact role');
     choice(artifact.kind, ['git', 'external-file'], 'artifact kind');
     if (artifact.artifactId) id(artifact.artifactId, 'artifact ID');
+    if (artifact.destinationDigest !== undefined) requireThat(artifact.role === 'test-plan' && artifact.kind === 'git' &&
+      artifact.planned === true && /^[a-f0-9]{64}$/u.test(artifact.destinationDigest), 'SCHEMA', 'Invalid planned Test Plan destination');
     if (artifact.kind === 'git') {
       requireThat(manifest.repositoryIds.includes(artifact.repositoryId) && typeof artifact.path === 'string' &&
         !path.isAbsolute(artifact.path) && !/^[A-Za-z]:[\\/]/u.test(artifact.path) && !artifact.path.split(/[\\/]/u).includes('..'), 'PATH', 'Portable artifact path must stay within its logical repository');

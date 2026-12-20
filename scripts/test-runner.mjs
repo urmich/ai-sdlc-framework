@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { lstat, mkdir, open, readFile, readdir, realpath, stat } from 'node:fs/promises';
-import { availableParallelism, constants, totalmem } from 'node:os';
+import { availableParallelism, constants, tmpdir, totalmem } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -15,6 +15,7 @@ import { captureLocalExecution, recordLocalExecution, finalizeLocalExecution,
 import { parseTestPlan } from '../src/artifacts.mjs';
 import { canonical, digest, LIMITS, requireThat, SdlcError } from '../src/core.mjs';
 import { exactPattern } from './test-profiles.mjs';
+import { planDestination } from '../src/plan-ownership.mjs';
 
 export const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const unitFiles = canonicalUnitFiles;
@@ -441,6 +442,10 @@ async function runProducer(plan, { reportPath, budget }) {
   console.log(`[test-runner:start] ${JSON.stringify(metadata)}`);
   const env = { ...process.env, ...plan.environment, ...budget.environment };
   if (plan.testOptions.coverage) {
+    const outside = await planDestination(path.join(process.env.SDLC_TEST_OUTSIDE_GIT_TMPDIR || tmpdir(), '.sdlc-fixture-probe'));
+    if (!outside.gitDir && !within(repositoryRoot, outside.canonicalPath)) {
+      env.SDLC_TEST_OUTSIDE_GIT_TMPDIR = path.dirname(outside.canonicalPath);
+    } else delete env.SDLC_TEST_OUTSIDE_GIT_TMPDIR;
     const coverageWorkspace = path.join(path.dirname(path.resolve(selectedReport)), 'coverage-work');
     await mkdir(coverageWorkspace, { recursive: true });
     Object.assign(env, { TMPDIR: coverageWorkspace, TMP: coverageWorkspace, TEMP: coverageWorkspace });

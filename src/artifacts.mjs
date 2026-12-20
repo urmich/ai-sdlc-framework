@@ -1,7 +1,7 @@
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
-import { LIMITS, budget, canonical, choice, digest, id, object, requireThat, safeRecord, strings, text } from './core.mjs';
-import { atomicWrite, canonicalPath, exists, listJson, readBytes, readJson, safePath, withLock, writeJson } from './files.mjs';
+import { LIMITS, budget, byteSize, canonical, choice, digest, id, object, persistedJsonBudget, requireThat, safeRecord, strings, text } from './core.mjs';
+import { atomicWrite, canonicalPath, exists, listJson, readBytes, readJson, safePath, withLock, within, writeJson } from './files.mjs';
 import { git, validateRemoteName } from './git.mjs';
 import { activeEvents, currentTestEvidence, permissionMatches } from './authority.mjs';
 import { validateManifest } from './schemas.mjs';
@@ -9,6 +9,10 @@ import { HOST_PLATFORMS, SHELL_FAMILIES, sameNativePath } from './platform.mjs';
 import { STAGING_OWNERS } from './staging.mjs';
 import { validateToolAdapter } from './tool-arguments.mjs';
 import { cycleTests, objectReference } from './validation-catalog.mjs';
+import { evaluateLiveReviewCurrentness } from './claude-review.mjs';
+import { cleanupUnboundMarkers, createPlanClaim, inspectOwnershipMutations, ownsPlan, planDestination, planSyncMarker,
+  planLocationGrant, readPlanClaim, refreshLegacyPlanClaim, stageOwnershipCleanup,
+  withPlanDestinationLock } from './plan-ownership.mjs';
 
 export const ROLES = ['requirements', 'test-plan', 'technical-design'];
 export function artifactRepositoryId(locator, manifest) {
@@ -43,7 +47,31 @@ export async function artifactPath(store, workItemId, locator, metadata) {
   requireThat(member, 'BINDING', `No local mapping for repository ${locator.repositoryId}`);
   return safePath(member.root, locator.path);
 }
+export async function resolveMemberRegisteredDocumentPaths(store, workItemId, metadata, manifest) {
+  const paths = new Map(metadata.members.map(member => [member.repositoryId, new Set()]));
+  for (const locator of manifest.artifacts) {
+    if (locator.kind === 'git') {
+      paths.get(artifactRepositoryId(locator, manifest))?.add(locator.path);
+      continue;
+    }
+    const file = await artifactPath(store, workItemId, locator, metadata);
+    for (const member of metadata.members) {
+      const relative = path.relative(member.root, file);
+      if (relative && within(member.root, file)) paths.get(member.repositoryId).add(relative.split(path.sep).join('/'));
+    }
+  }
+  return paths;
+}
+export function candidatePathFilter(member, manifest, paths) {
+  const documents = paths?.get(member.repositoryId) ?? new Set(manifest.artifacts
+    .filter(locator => locator.kind === 'git' && artifactRepositoryId(locator, manifest) === member.repositoryId)
+    .map(locator => locator.path));
+  return name => !documents.has(name) && (!name.startsWith('.sdlc/') || name === '.sdlc/config.json');
+}
 export async function registerArtifact(store, input, { fault = async () => {} } = {}) {
+  return store.withRuntimeLease({ mutate: true }, () => registerArtifactLeased(store, input, fault));
+}
+async function registerArtifactLeased(store, input, fault) {
   object(input, ['workItemId', 'role', 'repositoryId', 'artifactId', 'path', 'externalPath', 'authorizationId', 'planned'], ['workItemId', 'role']);
   choice(input.role, ROLES, 'artifact role');
   const artifactId = input.artifactId ? id(input.artifactId, 'artifact ID') : 'default';
@@ -97,6 +125,7 @@ export async function registerArtifact(store, input, { fault = async () => {} } 
         ...(artifactId === 'default' ? {} : { artifactId }),
         path: relative, planned: input.planned === true };
     }
+    let contents;
     if (input.planned) {
       requireThat(!input.externalPath, 'INPUT', 'Only repository artifacts can be planned before creation');
       const checkpoint = await readJson(path.join(store.workPath(input.workItemId), 'checkpoint.json'), { limit: LIMITS.checkpoint });
@@ -107,7 +136,8 @@ export async function registerArtifact(store, input, { fault = async () => {} } 
       requireThat(!(await exists(resolved)), 'ARTIFACT', 'The planned artifact already exists; register its actual content instead');
       locator.digest = 'pending';
     } else {
-      locator.digest = digest(await readBytes(resolved, LIMITS.artifact));
+      contents = await readBytes(resolved, LIMITS.artifact);
+      locator.digest = digest(contents);
       if (locator.kind === 'git') locator.planned = false;
     }
     let externalMapping;
@@ -146,6 +176,15 @@ export async function registerArtifact(store, input, { fault = async () => {} } 
       }
     }
     requireThat(!other, 'ARTIFACT', 'One file cannot serve two distinct artifact roles');
+    const destination = input.role === 'test-plan' ? await planDestination(resolved) : null;
+    if (destination) {
+      const previousPlan = manifest.artifacts.find(artifact => artifactIdentity(artifact, manifest) === identity);
+      requireThat(!previousPlan?.destinationDigest || !previousPlan.planned || locator.planned ||
+        previousPlan.destinationDigest === destination.keyDigest, 'PATH',
+      'Materialized Test Plan differs from the registered physical destination');
+      if (locator.planned) locator.destinationDigest = destination.keyDigest;
+      if (contents) validateRenderedTestPlanBudget(input.workItemId, artifactLocator(locator, manifest), contents.toString('utf8'));
+    }
     const nextManifest = {
       ...manifest,
       artifacts: [...manifest.artifacts.filter(artifact =>
@@ -154,31 +193,64 @@ export async function registerArtifact(store, input, { fault = async () => {} } 
       revision: manifest.revision + 1,
     };
     validateManifest(nextManifest);
-    budget(nextManifest, LIMITS.checkpoint, 'Manifest');
-    if (externalMapping) await writeJson(
-      store.recordPath(input.workItemId, locator.locatorId), externalMapping);
-    try {
-      await fault('before-manifest');
-      await writeJson(file, nextManifest);
-      await fault('after-manifest');
-    } catch (error) {
-      if (externalMapping) {
-        let persisted;
-        try { persisted = await readJson(file, { optional: true }); }
-        catch { persisted = null; }
-        const wasReferenced = manifest.artifacts.some(artifact =>
-          artifact.kind === 'external-file' &&
-          artifact.locatorId === locator.locatorId);
-        const isReferenced = persisted?.artifacts?.some(artifact =>
-          artifact.kind === 'external-file' &&
-          artifact.locatorId === locator.locatorId);
-        if (persisted && !wasReferenced && !isReferenced) {
-          await fs.rm(store.recordPath(input.workItemId, locator.locatorId),
-            { force: true });
+    persistedJsonBudget(nextManifest, LIMITS.checkpoint, 'Manifest');
+    if (externalMapping) persistedJsonBudget(externalMapping, LIMITS.record, 'External locator');
+    const publish = async () => {
+      if (externalMapping) await writeJson(
+        store.recordPath(input.workItemId, locator.locatorId), externalMapping, { limit: LIMITS.record });
+      try {
+        await fault('before-manifest');
+        await writeJson(file, nextManifest, { limit: LIMITS.checkpoint });
+        await fault('after-manifest');
+      } catch (error) {
+        if (externalMapping) {
+          let persisted;
+          try { persisted = await readJson(file, { optional: true }); }
+          catch { persisted = null; }
+          const wasReferenced = manifest.artifacts.some(artifact =>
+            artifact.kind === 'external-file' &&
+            artifact.locatorId === locator.locatorId);
+          const isReferenced = persisted?.artifacts?.some(artifact =>
+            artifact.kind === 'external-file' &&
+            artifact.locatorId === locator.locatorId);
+          if (persisted && !wasReferenced && !isReferenced) {
+            await fs.rm(store.recordPath(input.workItemId, locator.locatorId),
+              { force: true });
+          }
         }
+        throw error;
       }
-      throw error;
-    }
+    };
+    if (destination?.gitDir) await withPlanDestinationLock(destination, async locked => {
+      const records = await store.records(input.workItemId);
+      const checkpoint = await readJson(path.join(store.workPath(input.workItemId), 'checkpoint.json'),
+        { limit: LIMITS.checkpoint });
+      if (externalMapping) planLocationGrant(records, checkpoint.validationCycleRef, store.clock,
+        externalMapping.authorizationId, repositoryId, locked.canonicalPath);
+      const inspection = await inspectOwnershipMutations(store, metadata, records, checkpoint.policyGeneration);
+      const claim = await readPlanClaim(locked);
+      requireThat(!inspection.unresolved.some(marker => marker.canonicalPathDigest === locked.keyDigest),
+        'CONFLICT', 'Test Plan ownership is interrupted; retry the exact receipt or prepare a superseding decision');
+      requireThat(!claim || ownsPlan(claim, store, metadata, artifactId), 'CONFLICT',
+        'Another work item owns this Test Plan; use a prepared reclaim-owner decision');
+      if (contents) requireThat(digest(await readBytes(locked.canonicalPath, LIMITS.artifact)) === locator.digest,
+        'STALE', 'Test Plan changed during registration');
+      else requireThat(!await exists(locked.canonicalPath), 'STALE', 'Test Plan materialized during registration');
+      const created = claim ? null : await createPlanClaim(store, metadata, artifactId, locked);
+      try { await publish(); }
+      catch (error) {
+        let persisted;
+        try { persisted = validateManifest(await readJson(file, { limit: LIMITS.checkpoint })); }
+        catch { /* Keep the claim when the registration result is uncertain. */ }
+        if (created && persisted && !persisted.artifacts.some(artifact =>
+          artifactIdentity(artifact, persisted) === identity && artifactLocator(artifact, persisted) === artifactLocator(locator, manifest)) &&
+          digest(await readPlanClaim(locked)) === digest(created)) await fs.rm(locked.claim, { force: true });
+        throw error;
+      }
+      if (claim) await refreshLegacyPlanClaim(claim, store, metadata, artifactId, locked);
+      if (inspection.stale.length) await cleanupUnboundMarkers(store, metadata, inspection);
+    });
+    else await publish();
     const activeLocatorIds = new Set(nextManifest.artifacts
       .filter(artifact => artifact.kind === 'external-file')
       .map(artifact => artifact.locatorId));
@@ -435,55 +507,147 @@ export async function resolveTestSpecification(store, workItemId, suppliedTests)
 export async function currentTestSpecification(store, workItemId, tests) {
   return (await resolveTestSpecification(store, workItemId, tests)).digest;
 }
-export async function synchronizeTestPlan(store, workItemId, transactionOptions = {}) {
+export function validateRenderedTestPlanBudget(workItemId, locatorKey, contents) {
+  requireThat(Buffer.byteLength(contents, 'utf8') <= LIMITS.artifact, 'CAPACITY', 'Rendered Test Plan exceeds its file byte limit');
+  objectReference({ schemaVersion: 1, kind: 'specification-snapshot', workItemId, locator: locatorKey, contents });
+}
+export async function livePlanStatuses(store, tx, cycle) {
+  const reviewCurrentness = await evaluateLiveReviewCurrentness(store, tx);
+  const records = tx.all();
+  return new Map(cycleTests(cycle).map(test =>
+    [test.id, currentTestEvidence(cycle, records, test, store.clock, reviewCurrentness)?.status ?? 'NotRun']));
+}
+export function renderTestPlan(original, statuses) {
+  const parsed = parseTestPlan(original);
+  if (!parsed.some(test => statuses.has(test.id) && test.status !== statuses.get(test.id))) return original;
+  let updated;
+  if (original.trimStart().startsWith('{')) {
+    const document = JSON.parse(original);
+    for (const test of document.tests) if (statuses.has(test.id)) test.status = statuses.get(test.id);
+    updated = `${JSON.stringify(document, null, 2)}\n`;
+  } else {
+    let statusColumn = -1;
+    updated = original.split('\n').map(line => {
+      if (!line.trimStart().startsWith('|')) return line;
+      const cells = splitMarkdownTableRow(line, { preserveEscapes: true });
+      const normalized = cells.map(cell => cell.trim().replace(/`/gu, ''));
+      if (normalized.some(cell => /^ID$/iu.test(cell)) && normalized.some(cell => /^Status$/iu.test(cell))) {
+        statusColumn = normalized.findIndex(cell => /^Status$/iu.test(cell));
+        return line;
+      }
+      const testId = normalized[1];
+      if (statusColumn > 0 && statuses.has(testId)) cells[statusColumn] = ` ${statuses.get(testId)} `;
+      return cells.join('|');
+    }).join('\n');
+  }
+  const synchronized = new Map(parseTestPlan(updated).map(test => [test.id, test.status]));
+  requireThat(parsed.every(({ id }) => !statuses.has(id) || synchronized.get(id) === statuses.get(id)),
+    'ARTIFACT_SYNC', 'Unable to update every current-cycle Test Plan status; durable result evidence is retained');
+  return updated;
+}
+
+function planConflict(definition, tx, code, extra = {}) {
+  return { repositoryId: artifactRepositoryId(definition.locator, tx.manifest),
+    artifactId: artifactDocumentId(definition.locator), targetKind: definition.locator.kind, code, ...extra };
+}
+function ownershipConflict(definition, tx, store, dest, claim) {
+  if (!dest.gitDir && store.cliHost === 'claude') return planConflict(definition, tx, 'NON_GIT_EXTERNAL_SYNC_REQUIRED');
+  if (claim && !ownsPlan(claim, store, tx.metadata, artifactDocumentId(definition.locator))) {
+    return planConflict(definition, tx, 'TEST_PLAN_OWNERSHIP_CONFLICT', {
+      ownerHost: claim.host, ownerWorkItemId: claim.workItemId,
+      ...(claim.workItemInstanceId ? { ownerWorkItemInstanceId: claim.workItemInstanceId } : {}),
+    });
+  }
+  return null;
+}
+function conflictFields(conflicts, count) {
+  const overflow = conflicts.length - count;
+  return { ...(count ? { planSyncConflicts: conflicts.slice(0, count) } : {}),
+    ...(overflow ? { planSyncConflictOverflowCount: overflow } : {}) };
+}
+async function planSyncDraft(tx, cycle, conflicts, retire) {
+  const draft = { ...cycle, pendingPlanSync: conflicts.length > 0 };
+  delete draft.planSyncConflicts;
+  delete draft.planSyncConflictOverflowCount;
+  if (!conflicts.length) {
+    requireThat(await tx.canCommitWith([draft], retire), 'CAPACITY', 'Test Plan synchronization cannot fit; run sdlc prune before retrying');
+    return draft;
+  }
+  for (let count = Math.min(conflicts.length, 16); count >= 0; count--) {
+    const fields = conflictFields(conflicts, count);
+    const candidate = { ...draft, ...fields };
+    if (byteSize(fields) <= 2048 && await tx.canCommitWith([candidate], retire)) return candidate;
+  }
+  return await tx.canCommitWith([draft], retire) ? draft : null;
+}
+export async function synchronizeTestPlan(store, workItemId, {
+  deferOnOwnershipConflict = true, ...transactionOptions
+} = {}) {
   return store.transaction(workItemId, async tx => {
     const cycle = tx.get(tx.checkpoint.validationCycleRef);
     if (!cycle) return { synchronized: true, changed: false };
     const documents = await testPlanDocuments(store, workItemId, tx.manifest, tx.metadata);
-    requireThat(documents.length > 0, 'ARTIFACT',
-      'The Test Plan locator is unavailable; evidence remains pending synchronization');
-    const statuses = new Map(cycleTests(cycle).map(test =>
-      [test.id, currentTestEvidence(cycle, tx.all(), test, store.clock)?.status ?? 'NotRun']));
-    let changed = false;
+    requireThat(documents.length > 0, 'ARTIFACT', 'The Test Plan locator is unavailable; evidence remains pending synchronization');
+    const statuses = await livePlanStatuses(store, tx, cycle);
+    const inspection = await inspectOwnershipMutations(store, tx.metadata, tx.all(), tx.checkpoint.policyGeneration);
+    const conflicts = [], writes = [];
     for (const definition of documents) {
-      const original = definition.contents;
-      const definedIds = new Set(parseTestPlan(original).map(test => test.id));
-      let updated;
-      if (original.trimStart().startsWith('{')) {
-        const document = JSON.parse(original);
-        for (const test of document.tests) if (statuses.has(test.id)) test.status = statuses.get(test.id);
-        updated = `${JSON.stringify(document, null, 2)}\n`;
-      } else {
-        let statusColumn = -1;
-        updated = original.split('\n').map(line => {
-          if (!line.trimStart().startsWith('|')) return line;
-          const cells = splitMarkdownTableRow(line, { preserveEscapes: true });
-          const normalized = cells.map(cell => cell.trim().replace(/`/gu, ''));
-          if (normalized.some(cell => /^ID$/iu.test(cell)) &&
-              normalized.some(cell => /^Status$/iu.test(cell))) {
-            statusColumn = normalized.findIndex(cell => /^Status$/iu.test(cell));
-            return line;
-          }
-          const testId = normalized[1];
-          if (statusColumn > 0 && statuses.has(testId)) cells[statusColumn] = ` ${statuses.get(testId)} `;
-          return cells.join('|');
-        }).join('\n');
+      const dest = await planDestination(definition.file);
+      const interrupted = inspection.unresolved.find(marker => marker.canonicalPathDigest === dest.keyDigest);
+      if (interrupted) {
+        conflicts.push(planConflict(definition, tx, 'INTERRUPTED_OWNERSHIP_MUTATION',
+          { interruptedDecisionId: interrupted.decisionId }));
+        continue;
       }
-      const synchronized = parseTestPlan(updated);
-      requireThat([...definedIds].every(testId =>
-        !statuses.has(testId) ||
-        synchronized.some(test => test.id === testId &&
-          test.status === statuses.get(testId))),
-      'ARTIFACT_SYNC', 'Unable to update every current-cycle Test Plan status; durable result evidence is retained');
-      if (updated !== original) {
-        await atomicWrite(definition.file, updated);
-        changed = true;
+      const updated = renderTestPlan(definition.contents, statuses);
+      if (updated === definition.contents) continue;
+      const conflict = ownershipConflict(definition, tx, store, dest, await readPlanClaim(dest));
+      if (conflict) conflicts.push(conflict);
+      else {
+        validateRenderedTestPlanBudget(workItemId, definition.locatorKey, updated);
+        writes.push({ definition, dest, updated });
       }
     }
-    cycle.pendingPlanSync = false;
+    const ordering = (a, b) => a.repositoryId.localeCompare(b.repositoryId) || a.artifactId.localeCompare(b.artifactId);
+    let draft = await planSyncDraft(tx, cycle, conflicts.sort(ordering), inspection.retire);
+    requireThat(deferOnOwnershipConflict || !conflicts.length, 'CONFLICT', 'Test Plan ownership or external synchronization requires a prepared decision');
+    let changed = false;
+    for (const { definition, dest, updated } of writes) {
+      const conflict = await withPlanDestinationLock(dest, async locked => {
+        const claim = await readPlanClaim(locked);
+        const conflict = ownershipConflict(definition, tx, store, locked, claim);
+        if (conflict) return conflict;
+        const live = (await readBytes(locked.canonicalPath, LIMITS.artifact)).toString('utf8');
+        if (live === updated) return null;
+        requireThat(live === definition.contents, 'ARTIFACT_SYNC', 'Test Plan changed before synchronization; no stale bytes were written');
+        if (locked.gitDir && !claim) await createPlanClaim(store, tx.metadata, artifactDocumentId(definition.locator), locked);
+        else if (claim) await refreshLegacyPlanClaim(claim, store, tx.metadata, artifactDocumentId(definition.locator), locked);
+        await atomicWrite(locked.canonicalPath, updated);
+        changed = true;
+        return null;
+      });
+      requireThat(deferOnOwnershipConflict || !conflict, 'CONFLICT', 'Test Plan ownership changed before synchronization');
+      if (conflict) {
+        conflicts.push(conflict);
+        draft = await planSyncDraft(tx, cycle, conflicts.sort(ordering), inspection.retire);
+      }
+    }
+    const marker = planSyncMarker(store, workItemId);
+    if (!draft) {
+      let count = Math.min(conflicts.length, 16);
+      while (byteSize(conflictFields(conflicts, count)) > 2048) count--;
+      await writeJson(marker, { schemaVersion: 1, cycleId: cycle.id, pendingPlanSync: true,
+        conflicts: conflicts.slice(0, count), overflowCount: conflicts.length - count }, { limit: LIMITS.record });
+      return tx.abortLedgerCommit({ synchronized: false, deferred: true, conflicts });
+    }
+    delete cycle.planSyncConflicts;
+    delete cycle.planSyncConflictOverflowCount;
+    Object.assign(cycle, draft);
     tx.put(cycle);
-    return { synchronized: true, changed };
-  }, transactionOptions);
+    stageOwnershipCleanup(store, tx, inspection);
+    if (await exists(marker)) tx.afterCommit(() => fs.rm(marker, { force: true }));
+    return conflicts.length ? { synchronized: false, deferred: true, conflicts } : { synchronized: true, changed };
+  }, { ...transactionOptions, allowNoLedgerCommit: true });
 }
 export async function loadConfig(metadata, repositoryId) {
   const member = metadata.members.find(m => m.repositoryId === repositoryId);

@@ -840,8 +840,11 @@ test('T-45 external Test Plan status refresh keeps specification identity and bo
     transition: { from: 'requirements', to: 'test-design' },
   }, { prepared: true });
 
-  const externalA = path.join(f.root, 'external plan a.md');
-  const externalB = path.join(f.root, 'external plan b.md');
+  const externalRepo = path.join(f.root, 'external plans');
+  await fs.mkdir(externalRepo);
+  await f.runGit('-C', externalRepo, 'init', '-q', '-b', 'feature/plans');
+  const externalA = path.join(externalRepo, 'external plan a.md');
+  const externalB = path.join(externalRepo, 'external plan b.md');
   await fs.writeFile(externalA,
     plan('T-external-a', 'FR-401', 'External A passes'));
   await fs.writeFile(externalB,

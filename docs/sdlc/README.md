@@ -10,6 +10,7 @@ records, not current passing evidence or user-facing tutorials.
 | Repository evidence | [Requirements](repository-evidence/requirements.md) | [Test Plan](repository-evidence/test-plan.md) | [Design](repository-evidence/technical-design.md) |
 | Test performance | [Requirements](test-performance/requirements.md) | [Test Plan](test-performance/test-plan.md) | [Design](test-performance/technical-design.md) |
 | Public readiness | [Requirements](public-readiness/requirements.md) | [Test Plan](public-readiness/test-plan.md) | [Design](public-readiness/technical-design.md) |
+| Claude Code support | [Requirements](claude-code-support/requirements.md) | [Test Plan](claude-code-support/test-plan.md) | [Design](claude-code-support/technical-design.md) |
 
 Each feature uses exactly `requirements.md`, `test-plan.md` and
 `technical-design.md`. The GitHub feature's existing acceptance-binding data is

@@ -18,7 +18,10 @@ import { activeEvents, applicableOverride, assurancePending, boundToCycle,
   eventAppliesToCycle, isCycleBoundEvent, matchesScope, permissionMatches,
 phaseAuthority,
 testCheckpoint } from './authority.mjs';
-import { candidateContentDigest, candidateSnapshot, candidateStamp, committedSourceSnapshot } from './validation.mjs';
+import { candidateContentDigest, liveCandidateSnapshot, liveCandidateStamp, committedSourceSnapshot,
+  registeredCandidatePaths } from './validation.mjs';
+import { evaluateLiveReviewCurrentness } from './claude-review.mjs';
+import { sweepOwnershipMutations } from './plan-ownership.mjs';
 import { normalizeToolName, sameNativePath } from './platform.mjs';
 import { cycleTests, flushValidationObjects, requireCatalogSpecification } from './validation-catalog.mjs';
 import { allOperationClaims, appendTestObservation, bindExecutionEvidence,
@@ -299,6 +302,9 @@ function authorizesOperation(event, action, decision, cycle, records) {
   return false;
 }
 export async function prepareOperation(store, input, host = {}) {
+  return store.withRuntimeLease({ mutate: true }, () => prepareOperationLeased(store, input, host));
+}
+async function prepareOperationLeased(store, input, host) {
   object(input, ['workItemId', 'sessionId', 'operationId', 'action', 'request', 'correlationKey', 'intent'],
     ['workItemId', 'sessionId', 'action', 'request', 'correlationKey', 'intent']);
   object(host, ['adapterContract', 'hostCallId']);
@@ -310,7 +316,7 @@ export async function prepareOperation(store, input, host = {}) {
   object(input.request, ['toolName', 'toolArgs', 'cwd'], ['toolName', 'toolArgs', 'cwd']);
   text(input.request.toolName, 'tool name'); text(input.correlationKey, 'correlation key'); text(input.intent, 'intended effect', 300);
   const cwd = await canonicalPath(input.request.cwd);
-  const normalizedToolName = normalizeToolName(input.request.toolName);
+  const normalizedToolName = normalizeToolName(input.request.toolName, { cliHost: store.cliHost });
   let normalizedToolArgs = input.request.toolArgs;
   if (typeof normalizedToolArgs === 'string') {
     try {
@@ -426,6 +432,7 @@ export async function prepareOperation(store, input, host = {}) {
       clock: store.clock,
       configuration,
       environmentResolution,
+      reviewCurrentness: await evaluateLiveReviewCurrentness(store, tx),
     });
     requireThat(decision.allowed, 'GATE', 'Operation is not authorized', decision.findings);
     if (action.class === 'push') {
@@ -439,17 +446,18 @@ export async function prepareOperation(store, input, host = {}) {
           'Normal push requires a current reviewed validation cycle or explicit validation/Review overrides');
         if (cycle) {
           const reviewedSource = cycle.sources.find(source => source.repositoryId === action.repositoryId);
-          const committedSource = await committedSourceSnapshot(current, tx.manifest, action.sourceRevision);
+          const committedSource = await committedSourceSnapshot(current, tx.manifest, action.sourceRevision,
+            await registeredCandidatePaths(store, tx));
           requireThat(reviewedSource?.contentDigest === committedSource.contentDigest, 'STALE',
             'The pushed commit does not contain the complete reviewed candidate; commit all candidate changes and re-evaluate without changing content');
         }
       }
     }
-    const stamp = await candidateStamp(tx.metadata, tx.manifest);
+    const stamp = await liveCandidateStamp(store, tx);
     if (cycle?.storageVersion === 2) requireCatalogSpecification(cycle,
       await resolveTestSpecification(store, input.workItemId));
-    if (cycle) requireThat(candidateContentDigest(await candidateSnapshot(tx.metadata, tx.manifest)) === cycle.candidateDigest, 'STALE', 'Candidate changed; restart local validation before remote work');
-    requireThat(await candidateStamp(tx.metadata, tx.manifest) === stamp, 'STALE', 'Candidate changed during preparation; recompute the operation');
+    if (cycle) requireThat(candidateContentDigest(await liveCandidateSnapshot(store, tx)) === cycle.candidateDigest, 'STALE', 'Candidate changed; restart local validation before remote work');
+    requireThat(await liveCandidateStamp(store, tx) === stamp, 'STALE', 'Candidate changed during preparation; recompute the operation');
     if (['push', 'pr-create', 'pr-update', 'artifact', 'artifact-produce',
       'notification'].includes(action.class) ||
         isHostedConfiguration(action)) requireThat(outcome.intendedOutcome,
@@ -461,7 +469,7 @@ export async function prepareOperation(store, input, host = {}) {
       await prepareHostInvocation({
         sessionId: input.sessionId, toolName: input.request.toolName,
         toolArgs: normalizedToolArgs, cwd, hostCallId,
-      }, { adapterContract }) : null;
+      }, { adapterContract, cliHost: store.cliHost }) : null;
     const operation = { type: 'operation', id: operationId, workItemId: input.workItemId, sessionId: input.sessionId,
       repositoryId: member.repositoryId, bindingKey: bindingKey(current), class: action.class, action,
       target: action.target ?? 'local', status: 'prepared', correlationKey: input.correlationKey,
@@ -478,6 +486,9 @@ export async function prepareOperation(store, input, host = {}) {
   });
 }
 export async function markDispatching(store, workItemId, operationId) {
+  return store.withRuntimeLease({ mutate: true }, () => markDispatchingLeased(store, workItemId, operationId));
+}
+async function markDispatchingLeased(store, workItemId, operationId) {
   let deploymentChanged = false;
   const result = await store.transaction(workItemId, async tx => {
     const result = await dispatchOperationInTransaction(store, tx, operationId);
@@ -498,7 +509,8 @@ async function dispatchOperationInTransaction(store, tx, operationId, { atomicCl
   await validateBinding(member);
   const configuration = await loadConfig(tx.metadata, member.repositoryId);
   const policy = evaluatePolicy({ ...tx, records: tx.all() },
-    operation.action, { clock: store.clock, configuration });
+    operation.action, { clock: store.clock, configuration,
+      reviewCurrentness: await evaluateLiveReviewCurrentness(store, tx) });
   requireThat(policy.allowed, 'GATE', 'Authority changed before dispatch', policy.findings);
   const cycle = currentCycle(tx.all(), tx.checkpoint);
   requireThat(!operation.cycleId || operation.cycleId === cycle?.id, 'STALE', 'Prepared operation belongs to a superseded cycle');
@@ -514,7 +526,7 @@ async function dispatchOperationInTransaction(store, tx, operationId, { atomicCl
     'AUTHORITY', 'Uncertain-retry authority is revoked or expired');
   }
   if (operation.class === 'test' && cycle?.id === operation.cycleId) {
-    const sources = await candidateSnapshot(tx.metadata, tx.manifest);
+    const sources = await liveCandidateSnapshot(store, tx);
     requireThat(candidateContentDigest(sources) === cycle.candidateDigest, 'STALE',
       'Candidate content changed before test dispatch');
     captureOperationExecutionSource(tx, cycle, operation, sources);
@@ -581,7 +593,7 @@ async function dispatchOperationInTransaction(store, tx, operationId, { atomicCl
       'environment-pipeline-running';
     tx.put(cycle);
   }
-  if (atomicClaim) requireThat(operation.candidateStamp === await candidateStamp(tx.metadata, tx.manifest),
+  if (atomicClaim) requireThat(operation.candidateStamp === await liveCandidateStamp(store, tx),
     'STALE', 'Candidate changed while validating the atomic dispatch claim');
   tx.put(operation);
   return operation;
@@ -594,6 +606,9 @@ async function dispatchOperationInTransaction(store, tx, operationId, { atomicCl
  * a claimed/uncertain call, never retry authority.
  */
 export async function claimOperationDispatch(store, input) {
+  return store.withRuntimeLease({ mutate: true }, () => claimOperationDispatchLeased(store, input));
+}
+async function claimOperationDispatchLeased(store, input) {
   object(input, ['workItemId', 'operationId', 'invocation', 'adapterContract', 'hostCallId'],
     ['workItemId', 'operationId', 'invocation', 'adapterContract', 'hostCallId']);
   id(input.workItemId); id(input.operationId);
@@ -610,10 +625,10 @@ export async function claimOperationDispatch(store, input) {
       'OPERATION', 'Dispatch invocation belongs to another session');
     const match = await matchHostInvocation(operation.hostInvocation, {
       ...input.invocation, hostCallId: input.hostCallId,
-    }, { adapterContract: input.adapterContract });
+    }, { adapterContract: input.adapterContract, cliHost: store.cliHost });
     requireThat(match.status === 'matched', 'OPERATION',
       `Dispatch invocation differs from the exact prepared host identity: ${match.reason ?? match.status}`);
-    requireThat(operation.candidateStamp === await candidateStamp(tx.metadata, tx.manifest),
+    requireThat(operation.candidateStamp === await liveCandidateStamp(store, tx),
       'STALE', 'Candidate changed after operation preparation');
     const cycle = currentCycle(tx.all(), tx.checkpoint);
     if (cycle) {
@@ -621,7 +636,7 @@ export async function claimOperationDispatch(store, input) {
       requireThat(specification.digest === cycle.testSpecDigest, 'STALE', 'Test specification changed after preparation');
       requireCatalogSpecification(cycle, specification);
       requireThat(operation.cycleId === cycle.id && operation.candidateDigest === cycle.candidateDigest &&
-        candidateContentDigest(await candidateSnapshot(tx.metadata, tx.manifest)) === cycle.candidateDigest,
+        candidateContentDigest(await liveCandidateSnapshot(store, tx)) === cycle.candidateDigest,
       'STALE', 'Prepared operation belongs to a different current candidate');
     } else requireThat(operation.cycleId === null, 'STALE', 'Prepared operation has no current cycle');
     const member = tx.metadata.members.find(item => item.repositoryId === operation.repositoryId);
@@ -668,7 +683,7 @@ export async function claimOperationDispatch(store, input) {
       applicableOverride(tx.all(), 'repository-workflow', operation.action,
         { cycleId: cycle?.id, clock: store.clock }), 'GATE',
     'Atomic dispatch requires a verified feature branch/worktree or scoped override');
-    requireThat(operation.candidateStamp === await candidateStamp(tx.metadata, tx.manifest),
+    requireThat(operation.candidateStamp === await liveCandidateStamp(store, tx),
       'STALE', 'Candidate changed during dispatch validation');
     await store.fault('dispatch:validated');
     return dispatchOperationInTransaction(store, tx, operation.id, { atomicClaim: true });
@@ -926,9 +941,11 @@ export async function pruneWork(store, workItemId) {
     await import('./observation-retention.mjs');
   const archived = [];
   await withObservationRetention(store, workItemId, async (tx, monitorDependencies) => {
+    await sweepOwnershipMutations(store, tx);
     const cycle = currentCycle(tx.all(), tx.checkpoint);
+    const reviewCurrentness = await evaluateLiveReviewCurrentness(store, tx);
     const selectedEvidence = cycleTests(cycle).map(test =>
-      currentTestEvidence(cycle, tx.all(), test, store.clock))
+      currentTestEvidence(cycle, tx.all(), test, store.clock, reviewCurrentness))
       .filter(Boolean);
     tx.validationDependencies = selectedEvidence.flatMap(evidence => [
       evidence, ...(evidence.operationId ?
@@ -1009,7 +1026,8 @@ export async function pruneWork(store, workItemId) {
         stageCycleEvidence(tx, record);
         await flushValidationObjects(store, workItemId, tx);
       }
-      await immutableJson(path.join(store.workPath(workItemId), 'evidence', `${record.id}.json`), record);
+      await immutableJson(path.join(store.workPath(workItemId), 'evidence', `${record.id}.json`), record,
+        record.type === 'event' && record.cliHost === undefined ? { trailingNewline: false } : undefined);
       if (record.type === 'operation') tx.operationHistory.set(record.id, record);
       tx.remove(record.id); archived.push(record.id);
     }

@@ -2,6 +2,7 @@ import { LIMITS, SdlcError, digest, id, object, requireThat } from './core.mjs';
 import { artifactDocumentId, artifactRepositoryId, testSpecificationDigest } from './artifacts.mjs';
 import { canonicalPath, readBytes, safePath } from './files.mjs';
 import { git } from './git.mjs';
+import { resolveSessionId } from './hosts.mjs';
 import { sameNativePath } from './platform.mjs';
 import { prepareCoverage, renderCoverageSection, replaceCoverageSection, inspectCoverage,
   validateCoverageSourcePath } from './coverage.mjs';
@@ -42,8 +43,11 @@ async function sourceDocument(root, sourceRevision, role, item) {
   return { document: matches ? { ...item, contents: committed } : item, matches };
 }
 async function registeredReferences(store, cwd, flags, input) {
-  await store.ready();
-  const sessionId = flags.session ?? process.env.SDLC_SESSION_ID;
+  await store.ready({ create: false });
+  return store.withRuntimeLease({ mutate: false }, () => readRegisteredReferences(store, cwd, flags, input));
+}
+async function readRegisteredReferences(store, cwd, flags, input) {
+  const sessionId = resolveSessionId(flags, store.cliHost);
   const workItemId = flags['work-item'] ?? input.workItemId ??
     (sessionId && (await store.resolve(cwd, sessionId)).workItemId);
   requireThat(workItemId, 'COVERAGE',

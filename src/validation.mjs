@@ -1,10 +1,10 @@
 import { LIMITS, budget, choice, digest, id, newId, now, object, requireThat, text } from './core.mjs';
 import { readBytes, readJson, safePath } from './files.mjs';
 import { git, validateBinding } from './git.mjs';
-import { currentTestSpecification, loadConfig, resolveTestSpecification,
+import { candidatePathFilter, currentTestSpecification, loadConfig, resolveMemberRegisteredDocumentPaths, resolveTestSpecification,
   synchronizeTestPlan } from './artifacts.mjs';
 import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence, hasEnvironmentGrant, latestStagingResultEvent, stagePassed, testCheckpoint } from './authority.mjs';
-import { cycleTests, OUTCOME_PAGE_SIZE, requireCatalogSpecification, stageValidationObject,
+import { catalogSpecificationMatches, cycleTests, OUTCOME_PAGE_SIZE, requireCatalogSpecification, stageValidationObject,
   validateTestDefinitions } from './validation-catalog.mjs';
 import { appendTestObservation, bindExecutionEvidence, initializeReferencedCycle,
   lookupOperation, lookupTestEvidence, observationAfterReset, resetCycleResults, retainedPayloadReference,
@@ -32,7 +32,7 @@ function completedGitRead(result) {
   return result.value;
 }
 
-export async function candidateSnapshot(metadata, manifest) {
+export async function candidateSnapshot(metadata, manifest, registeredPaths) {
   const sources = [];
   for (const member of metadata.members) {
     const actual = await validateBinding(member);
@@ -43,8 +43,7 @@ export async function candidateSnapshot(metadata, manifest) {
       git(member.root, ['rev-parse', '--show-object-format']),
       git(member.root, ['config', '--bool', 'core.filemode'], { optional: true }),
     ]);
-    const documents = new Set(manifest.artifacts.filter(a => a.kind === 'git' && a.repositoryId === member.repositoryId).map(a => a.path));
-    const included = name => !documents.has(name) && (!name.startsWith('.sdlc/') || name === '.sdlc/config.json');
+    const included = candidatePathFilter(member, manifest, registeredPaths);
     const indexEntries = completedGitRead(indexRead).split('\0').filter(Boolean)
       .filter(entry => included(entry.slice(entry.indexOf('\t') + 1)));
     requireThat(indexEntries.length <= 20000, 'CAPACITY', 'Candidate index exceeds 20,000 files; use a scoped member checkout');
@@ -101,13 +100,10 @@ export function candidateContentDigest(sources) {
     contentDigest: source.contentDigest,
   })));
 }
-export async function committedSourceSnapshot(member, manifest, revision) {
+export async function committedSourceSnapshot(member, manifest, revision, registeredPaths) {
   requireThat(typeof revision === 'string' && /^[a-f0-9]{40,64}$/u.test(revision),
     'INPUT', 'Committed candidate source revision must be a full commit ID');
-  const documents = new Set(manifest.artifacts.filter(artifact =>
-    artifact.kind === 'git' && artifact.repositoryId === member.repositoryId).map(artifact => artifact.path));
-  const included = name => !documents.has(name) &&
-    (!name.startsWith('.sdlc/') || name === '.sdlc/config.json');
+  const included = candidatePathFilter(member, manifest, registeredPaths);
   const entries = (await git(member.root, ['ls-tree', '-r', '-z', revision])).split('\0').filter(Boolean);
   const files = entries.map(entry => {
     const tab = entry.indexOf('\t');
@@ -119,7 +115,7 @@ export async function committedSourceSnapshot(member, manifest, revision) {
     .sort(([left], [right]) => left.localeCompare(right));
   return { repositoryId: member.repositoryId, revision, contentDigest: digest(files) };
 }
-export async function candidateStamp(metadata, manifest) {
+export async function candidateStamp(metadata, manifest, registeredPaths) {
   const members = [];
   for (const member of metadata.members) {
     const actual = await validateBinding(member);
@@ -131,8 +127,7 @@ export async function candidateStamp(metadata, manifest) {
     const index = completedGitRead(indexRead);
     const changed = completedGitRead(changedRead);
     const untracked = completedGitRead(untrackedRead);
-    const documents = new Set(manifest.artifacts.filter(a => a.kind === 'git' && a.repositoryId === member.repositoryId).map(a => a.path));
-    const included = name => !documents.has(name) && (!name.startsWith('.sdlc/') || name === '.sdlc/config.json');
+    const included = candidatePathFilter(member, manifest, registeredPaths);
     const indexed = index.split('\0').filter(Boolean).filter(entry => included(entry.slice(entry.indexOf('\t') + 1)));
     const names = [...new Set([...changed.split('\0'), ...untracked.split('\0')].filter(name => name && included(name)))].sort();
     requireThat(names.length <= 20000, 'CAPACITY', 'Too many changed files for a bounded managed dispatch check');
@@ -156,10 +151,19 @@ export async function candidateStamp(metadata, manifest) {
   }
   return digest(members);
 }
+export async function registeredCandidatePaths(store, state) {
+  return resolveMemberRegisteredDocumentPaths(store, state.metadata.workItemId, state.metadata, state.manifest);
+}
+export async function liveCandidateSnapshot(store, state) {
+  return candidateSnapshot(state.metadata, state.manifest, await registeredCandidatePaths(store, state));
+}
+export async function liveCandidateStamp(store, state) {
+  return candidateStamp(state.metadata, state.manifest, await registeredCandidatePaths(store, state));
+}
 export function validateTests(tests) {
   validateTestDefinitions(tests, { inline: true });
 }
-export async function startCycle(store, input, transactionOptions = {}) {
+export async function startCycle(store, input, { deferPlanSync = false, ...transactionOptions } = {}) {
   object(input, ['workItemId', 'tests', 'configDigest', 'cause', 'assuranceToken'], ['workItemId', 'configDigest', 'cause']);
   text(input.configDigest, 'configuration digest'); text(input.cause, 'restart cause', 300);
   if (input.assuranceToken) text(input.assuranceToken, 'assurance token');
@@ -171,7 +175,7 @@ export async function startCycle(store, input, transactionOptions = {}) {
     assuranceTokens = input.assuranceToken ? [input.assuranceToken] :
       (marker?.obligations ?? []).map(obligation => obligation.token);
     requireThat(tx.checkpoint.phase === 'coding', 'PHASE', 'Validation cycles require Coding authority');
-    const sources = await candidateSnapshot(tx.metadata, tx.manifest);
+    const sources = await liveCandidateSnapshot(store, tx);
     const candidateDigest = candidateContentDigest(sources);
     const testSpecDigest = specification.digest;
     const previous = currentCycle(tx.all(), tx.checkpoint);
@@ -182,9 +186,8 @@ export async function startCycle(store, input, transactionOptions = {}) {
     if (previous && !previous.assuranceInvalidated &&
         !assuranceForceNewCycle &&
         previous.candidateDigest === candidateDigest &&
-        previous.testSpecDigest === testSpecDigest &&
+        catalogSpecificationMatches(previous, specification) &&
         previous.configDigest === input.configDigest) {
-      requireCatalogSpecification(previous, specification);
       if (digest(previous.sources) !== digest(sources)) {
         const revisionChanged = previous.sources.some(source =>
           sources.find(current => current.repositoryId === source.repositoryId)?.revision !== source.revision);
@@ -224,7 +227,7 @@ export async function startCycle(store, input, transactionOptions = {}) {
       'STALE', 'Another tool action requires a newer candidate assurance recheck');
   }
   try {
-    await synchronizeTestPlan(store, input.workItemId, transactionOptions);
+    if (!deferPlanSync) await synchronizeTestPlan(store, input.workItemId, transactionOptions);
   } catch (error) {
     await store.markAssurancePending(input.workItemId,
       `Test Plan synchronization failed (${error.code ?? 'ERROR'})`,
@@ -333,7 +336,7 @@ async function recordTestInTransaction(store, input, tx) {
     requireThat(!assurancePending(cycle, tx.all()), 'STALE',
       'Validation assurance was invalidated; start a new cycle before recording test evidence');
     if (!tx.testAdmissionSnapshot) {
-      const sources = await candidateSnapshot(tx.metadata, tx.manifest);
+      const sources = await liveCandidateSnapshot(store, tx);
       requireThat(candidateContentDigest(sources) === cycle.candidateDigest &&
         digest(sources) === digest(cycle.sources), 'STALE', 'Candidate source changed; restart or reselect the validation cycle');
       const specification = await resolveTestSpecification(store, input.workItemId, cycleTests(cycle));
@@ -567,7 +570,7 @@ export async function recordTests(store, input) {
         ...row, workItemId: input.workItemId, cycleId: input.cycleId,
       }, tx));
     }
-    requireThat(digest(await candidateSnapshot(tx.metadata, tx.manifest)) ===
+    requireThat(digest(await liveCandidateSnapshot(store, tx)) ===
       digest(tx.testAdmissionSnapshot.sources) &&
       (await resolveTestSpecification(store, input.workItemId)).digest ===
         tx.testAdmissionSnapshot.specification.digest,
@@ -616,7 +619,7 @@ export async function recordReadiness(store, input) {
     requireThat(cycle?.id === input.cycleId && tx.checkpoint.phase === 'coding' &&
       !assurancePending(cycle, tx.all()), 'STALE',
     'Normalized admission requires the legitimate current Coding validation cycle');
-    const sources = await candidateSnapshot(tx.metadata, tx.manifest);
+    const sources = await liveCandidateSnapshot(store, tx);
     const specification = await resolveTestSpecification(store, input.workItemId, cycleTests(cycle));
     requireThat(candidateContentDigest(sources) === cycle.candidateDigest &&
       digest(sources) === digest(cycle.sources) && specification.digest === cycle.testSpecDigest,
@@ -698,7 +701,7 @@ export async function recordReadiness(store, input) {
         activity: proof.status === 'NotRun' ? 'blocked' : 'complete',
       }, tx));
     }
-    requireThat(digest(await candidateSnapshot(tx.metadata, tx.manifest)) === digest(sources) &&
+    requireThat(digest(await liveCandidateSnapshot(store, tx)) === digest(sources) &&
       (await resolveTestSpecification(store, input.workItemId)).digest === specification.digest,
     'STALE', 'Candidate or Test Plan changed during normalized admission');
     return { evaluation, evidence, blocked, importRef };

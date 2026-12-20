@@ -404,8 +404,10 @@ test('FR-063 facts consumers and immutable audit references pin original depende
   const f = await factsFixture(t);
   const facts = await updatePrFacts(f.store, f.input);
   const bytes = await fs.readFile(f.store.recordPath(f.workItemId, facts.id));
+  const { host: cliHost, workItemInstanceId } = await f.store.metadata(f.workItemId);
   const event = {
     type: 'event', id: 'facts-audit-event', workItemId: f.workItemId,
+    cliHost, workItemInstanceId,
     schemaVersion: 1, sequence: 1, kind: 'review-result',
     effect: {
       cycleId: 'cycle-history', candidateDigest: 'c'.repeat(64),

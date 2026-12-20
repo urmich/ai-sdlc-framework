@@ -1,7 +1,11 @@
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
-import { LIMITS, PHASES, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
-import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, resolveCopilotHome, safePath, updateJson, withLock, writeJson } from './files.mjs';
+import { LIMITS, PHASES, budget, byteSize, canonical, choice, digest, id, newId, object,
+  persistedJsonBudget, recordLimit, requireThat, safeRecord, text } from './core.mjs';
+import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, publishExclusiveJson,
+  readBytes, readJson, readJsonEntries, safePath, updateJson, withLock, writeJson } from './files.mjs';
+import { assertWorkItemEvent, isCreditedReceiptSource, manifestHost, requireHostOwnership, resolveHostHome,
+  statOrMissing, validateCliHost, withRuntimeLease } from './hosts.mjs';
 import { bindingKey, identity, sameBinding, validateBinding, validateWorktreeBinding } from './git.mjs';
 import { validateManifest, validateRecord } from './schemas.mjs';
 import { sameNativePath } from './platform.mjs';
@@ -14,10 +18,11 @@ import { operationResultProof, sameResultResource } from './external-results.mjs
 import { cycleTests, flushValidationObjects } from './validation-catalog.mjs';
 import { allOperationClaims, appendTestObservation, bindExecutionEvidence,
   bindOperationHistory, captureCycleResultEvents, cycleNeedsEvidenceWrite, cycleResultIds, observationAfterReset,
-  prepareCycleEvidence, prepareOperationHistory, prepareValidationHistory,
+  prepareCycleEvidence, prepareOperationHistory, prepareValidationHistory, projectCycleEvidence,
   restoreTestReset, selectTestObservation, stageCycleEvidence, testHistory } from './validation-evidence.mjs';
 import { validateExecutionSource } from './validation-evidence.mjs';
 import { readValidationObject } from './validation-catalog.mjs';
+import { loadDeferredPlanSync } from './plan-ownership.mjs';
 
 export function emptyCheckpoint(workItemId, repositoryId) {
   return { schemaVersion: 1, revision: 0, workItemId, lifecycleStatus: 'active', phase: 'requirements',
@@ -307,11 +312,41 @@ async function repositoryMetadataAbsent(cwd) {
   }
 }
 export async function isNonRepositoryWorkspace(cwd, error) {
-  return isNonRepositoryFailure(error) && await repositoryMetadataAbsent(cwd);
+  return error?.details?.exitCode === 128 && isNonRepositoryFailure(error) && await repositoryMetadataAbsent(cwd);
 }
+function assertManifestBinding(manifest, metadata, cliHost) {
+  requireThat(manifestHost(manifest) === cliHost && manifestHost(metadata) === cliHost,
+    'HOST_MISMATCH', 'Work item belongs to another CLI integration');
+  requireThat(manifest.workItemId === metadata.workItemId && manifest.coordinatorId === metadata.coordinatorId &&
+    manifest.workItemInstanceId === metadata.workItemInstanceId, 'BINDING',
+  'Manifest identity disagrees with the local work-item binding');
+}
+const finalOperationStates = ['succeeded', 'failed', 'cancelled', 'not-started'];
+
+function exactLegacyEvent(record) {
+  return record.type === 'event' && record.cliHost === undefined && record.workItemInstanceId === undefined &&
+    byteSize(record) === LIMITS.decision;
+}
+export function validateTransactionBudget(checkpoint, pending, writes, persistedRecords, legacyRestores) {
+  persistedJsonBudget(checkpoint, LIMITS.checkpoint, 'Checkpoint');
+  budget([...pending.values()], LIMITS.workingSet, 'Active work-item records');
+  const peak = new Map(persistedRecords.map(record => [record.id, record]));
+  for (const record of writes.values()) {
+    if (!legacyRestores.has(record.id)) persistedJsonBudget(record, recordLimit(record), 'Active record');
+    const previous = peak.get(record.id);
+    if (!previous || byteSize(record) > byteSize(previous)) peak.set(record.id, record);
+  }
+  budget([...peak.values()], LIMITS.workingSet, 'Persisted pre-removal working set');
+  requireThat(checkpoint.blockerRefs.length <= LIMITS.blockers, 'CAPACITY', 'At most 20 active blockers are allowed');
+  requireThat([...pending.values()].filter(record => record.type === 'operation' &&
+    !finalOperationStates.includes(record.status)).length <= LIMITS.unresolved,
+  'CAPACITY', 'At most 20 unresolved operations are allowed; reconcile existing work');
+}
+
 export class Store {
   constructor(home = undefined, options = {}) {
-    this.home = resolveCopilotHome(home);
+    Object.defineProperty(this, 'cliHost', { value: validateCliHost(options.cliHost), enumerable: true });
+    this.home = resolveHostHome(this.cliHost, home);
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
     this.clock = options.clock ?? Date;
     this.fault = options.fault ?? (async () => {});
@@ -330,12 +365,16 @@ export class Store {
   async currentRepositoryObservation(workItemId, repositoryId, selectedRemoteName) {
     return currentRepositoryObservation(this, workItemId, repositoryId, selectedRemoteName);
   }
-  async ready() {
+  async ready({ create = true } = {}) {
     this.home = await canonicalPath(this.home);
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
+    await requireHostOwnership(this.home, this.cliHost);
     requireThat(sameNativePath(await canonicalPath(this.runtime), this.runtime), 'PATH', 'Runtime storage must not traverse symlinks');
-    await privateDirectory(this.runtime);
+    if (create) await this.withRuntimeLease({ mutate: true }, () => privateDirectory(this.runtime));
     return this;
+  }
+  withRuntimeLease({ mutate }, fn) {
+    return withRuntimeLease(this.runtime, this.cliHost, mutate, fn);
   }
   workPath(workItemId) { return path.join(this.runtime, 'work-items', id(workItemId)); }
   recordPath(workItemId, recordId) { return path.join(this.workPath(workItemId), 'records', `${id(recordId)}.json`); }
@@ -424,12 +463,16 @@ export class Store {
     });
   }
   async records(workItemId) {
+    return this._readRecords(workItemId, await this.metadata(workItemId));
+  }
+  async _readRecords(workItemId, metadata) {
     const directory = path.join(this.workPath(workItemId), 'records');
     const records = [];
     for await (const { record } of readJsonEntries(directory, { limit: LIMITS.workingSet })) {
       validateRecord(record);
       budget(record, recordLimit(record), 'Active record');
       requireThat(record.workItemId === workItemId && typeof record.type === 'string', 'SCHEMA', 'Record identity/type is invalid');
+      if (record.type === 'event') assertWorkItemEvent(record, metadata);
       records.push(record);
     }
     budget(records, LIMITS.workingSet, 'Active work-item records');
@@ -437,8 +480,13 @@ export class Store {
   }
   async metadata(workItemId) {
     const metadata = await readJson(path.join(this.workPath(workItemId), 'binding.json'), { limit: LIMITS.checkpoint });
-    object(metadata, ['schemaVersion', 'revision', 'workItemId', 'coordinatorId', 'members']);
+    object(metadata, ['schemaVersion', 'revision', 'workItemId', 'coordinatorId', 'members', 'host', 'workItemInstanceId'],
+      ['schemaVersion', 'workItemId', 'coordinatorId', 'members']);
     requireThat(metadata.workItemId === workItemId && metadata.schemaVersion === 1, 'SCHEMA', 'Invalid work-item binding');
+    if (metadata.host !== undefined) validateCliHost(metadata.host);
+    if (metadata.workItemInstanceId !== undefined) id(metadata.workItemInstanceId, 'work-item instance ID');
+    requireThat(manifestHost(metadata) === this.cliHost, 'HOST_MISMATCH', 'Work item belongs to another CLI integration');
+    requireThat(this.cliHost !== 'claude' || metadata.workItemInstanceId, 'BINDING', 'Claude work-item binding has no instance ID');
     return metadata;
   }
   async manifest(workItemId) {
@@ -449,13 +497,13 @@ export class Store {
     const file = await safePath(coordinator.root, `.sdlc/work-items/${workItemId}.json`);
     const manifest = await readJson(file, { limit: LIMITS.checkpoint });
     validateManifest(manifest);
-    requireThat(manifest.workItemId === workItemId && manifest.coordinatorId === metadata.coordinatorId, 'BINDING', 'Manifest identity disagrees with runtime binding');
+    assertManifestBinding(manifest, metadata, this.cliHost);
     return { manifest, file, metadata, coordinator };
   }
   async load(workItemId, { recoverCheckpoint = false } = {}) {
     const { manifest, metadata } = await this.manifest(workItemId);
-    const records = await this.records(workItemId);
-    const historical = await prepareValidationHistory(this, workItemId, records);
+    const records = await this._readRecords(workItemId, metadata);
+    const historical = await prepareValidationHistory(this, workItemId, records, metadata);
     const operationHistory = historical.operations;
     bindOperationHistory(records, operationHistory, historical.evidence);
     const validationObjects = new Map();
@@ -504,6 +552,7 @@ export class Store {
       if (cycleNeedsEvidenceWrite(cycle) && !recoveredRecordIds.includes(cycle.id)) recoveredRecordIds.push(cycle.id);
     }
     const checkpoint = projectCheckpoint(saved ?? emptyCheckpoint(workItemId, metadata.coordinatorId), records);
+    await loadDeferredPlanSync(this, workItemId, cycles.get(checkpoint.validationCycleRef));
     const assuranceMarker = await readJson(this.assurancePath(workItemId), { optional: true });
     const assurancePending = Boolean(assuranceMarker);
     if (assurancePending) records.push({
@@ -514,20 +563,21 @@ export class Store {
       obligations: assuranceMarker.obligations ?? [],
     });
     const recoveryRequired = !saved || await exists(this.recoveryPath(workItemId));
-    return { checkpoint, records, manifest, metadata, checkpointMissing: !saved,
+    return { checkpoint, savedCheckpoint: saved, records, manifest, metadata, checkpointMissing: !saved,
       recoveryRequired, recoveredRecordIds, assurancePending,
       assuranceMarker, repositoryIdentities: identities, operationHistory,
       validationObjects, archivedTestEvidence: historical.evidence };
   }
   async transaction(workItemId, action, { expectedRevision, recoverCheckpoint = false,
-    allowRecoveryRequired = false, skipUnchanged = false } = {}) {
-    return withLock(path.join(this.workPath(workItemId), '.lock'), () =>
+    allowRecoveryRequired = false, skipUnchanged = false, allowNoLedgerCommit = false } = {}) {
+    return this.withRuntimeLease({ mutate: true }, () => withLock(path.join(this.workPath(workItemId), '.lock'), () =>
       this._transactionLocked(workItemId, action, {
         expectedRevision,
         recoverCheckpoint,
         allowRecoveryRequired,
         skipUnchanged,
-      }));
+        allowNoLedgerCommit,
+      })));
   }
   async withWorkItemLocks(workItemIds, action) {
     const ids = [...new Set(workItemIds.map(workItemId => id(workItemId)))]
@@ -547,7 +597,7 @@ export class Store {
       }) :
       withLock(path.join(this.workPath(ids[index]), '.lock'), () =>
         acquire(index + 1));
-    return acquire(0);
+    return this.withRuntimeLease({ mutate: true }, () => acquire(0));
   }
   async _preflightTransaction(workItemId, {
     expectedRevision,
@@ -570,6 +620,7 @@ export class Store {
     recoverCheckpoint = false,
     allowRecoveryRequired = false,
     skipUnchanged = false,
+    allowNoLedgerCommit = false,
   } = {}) {
       const state = await this.load(workItemId, { recoverCheckpoint });
       if (state.recoveryRequired) {
@@ -583,6 +634,22 @@ export class Store {
       const pending = new Map(state.records.map(record => [record.id, record]));
       const writes = new Map(state.records.filter(record => state.recoveredRecordIds.includes(record.id)).map(record => [record.id, record]));
       const removals = new Set();
+      const legacyRestores = new Set(), callbacks = [];
+      const aborted = Symbol('abort ledger commit');
+      const preflight = async (records, changed, removed, objectsStaged) => {
+        const persisted = await this._readRecords(workItemId, state.metadata);
+        const previous = new Map(persisted.map(record => [record.id, record]));
+        const projected = projectCheckpoint(tx.checkpoint, [...records.values()]);
+        for (const [recordId, record] of changed) {
+          const before = previous.get(recordId);
+          if (before && (skipUnchanged || record.type === 'event') && digest(before) === digest(record)) changed.delete(recordId);
+        }
+        if (skipUnchanged && !changed.size && !removed.size && !objectsStaged &&
+            state.savedCheckpoint && digest(state.savedCheckpoint) === digest(projected)) return null;
+        projected.revision = state.checkpoint.revision + 1;
+        validateTransactionBudget(projected, records, changed, persisted, legacyRestores);
+        return projected;
+      };
       const tx = {
         ...state,
         storeClock: this.clock,
@@ -593,40 +660,71 @@ export class Store {
           id(record.id);
           validateRecord(record);
           safeRecord(record, recordLimit(record));
+          if (record.type === 'event') assertWorkItemEvent(record, state.metadata);
           requireThat(record.workItemId === workItemId, 'BINDING', 'Record belongs to another work item');
           pending.set(record.id, record); writes.set(record.id, record); removals.delete(record.id);
         },
         remove: recordId => { pending.delete(recordId); writes.delete(recordId); removals.add(recordId); },
+        restoreLegacyEvent: record => {
+          requireThat(record.type === 'event' && state.recoveryRequired &&
+            (allowRecoveryRequired || recoverCheckpoint), 'RECOVERY', 'Only recovery may restore historical events');
+          tx.put(record);
+          if (exactLegacyEvent(record)) legacyRestores.add(record.id);
+        },
+        afterCommit: callback => callbacks.push(callback),
+        abortLedgerCommit: value => {
+          requireThat(allowNoLedgerCommit, 'RECOVERY', 'This transaction cannot defer ledger persistence');
+          return { [aborted]: true, value };
+        },
+        canCommitWith: async (candidateWrites = [], candidateRemovals = []) => {
+          const next = new Map(pending), changed = new Map(writes), removed = new Set(removals);
+          for (const record of candidateWrites) {
+            validateRecord(record);
+            next.set(record.id, record);
+            changed.set(record.id, record);
+            removed.delete(record.id);
+          }
+          for (const recordId of candidateRemovals) {
+            next.delete(recordId);
+            changed.delete(recordId);
+            removed.add(recordId);
+          }
+          let objectsStaged = tx.validationObjects.size > 0;
+          try {
+            for (const record of next.values()) {
+              if (record.type !== 'cycle') continue;
+              const projected = projectCycleEvidence(record, pending.get(record.id) ?? record);
+              if (projected.cycle !== record) {
+                next.set(record.id, projected.cycle);
+                changed.set(record.id, projected.cycle);
+                objectsStaged ||= projected.objects.size > 0;
+              }
+            }
+            await preflight(next, changed, removed, objectsStaged);
+            return true;
+          } catch (error) { if (error.code !== 'CAPACITY') throw error; return false; }
+        },
       };
       const result = await action(tx);
+      if (result?.[aborted]) return result.value;
       for (const cycle of tx.all().filter(record => record.type === 'cycle')) stageCycleEvidence(tx, cycle);
-      if (skipUnchanged && writes.size === 0 && removals.size === 0) return result;
-      const projected = projectCheckpoint(tx.checkpoint, [...pending.values()]);
-      projected.revision = state.checkpoint.revision + 1;
-      budget(projected, LIMITS.checkpoint, 'Checkpoint');
-      budget([...pending.values()], LIMITS.workingSet, 'Active work-item records');
-      // Retention can durably archive obsolete records under this same lock.
-      const persistedRecords = await this.records(workItemId);
-      const peak = new Map(persistedRecords.map(record => [record.id, record]));
-      for (const record of writes.values()) {
-        const previous = peak.get(record.id);
-        if (!previous || byteSize(record) > byteSize(previous)) peak.set(record.id, record);
+      const projected = await preflight(pending, writes, removals, tx.validationObjects.size > 0);
+      if (!projected) {
+        for (const callback of callbacks) await callback();
+        return result ?? state.savedCheckpoint;
       }
-      budget([...peak.values()], LIMITS.workingSet, 'Persisted pre-removal working set');
-      requireThat(projected.blockerRefs.length <= LIMITS.blockers, 'CAPACITY', 'At most 20 active blockers are allowed');
-      requireThat([...pending.values()].filter(r => r.type === 'operation' && !['succeeded', 'failed', 'cancelled', 'not-started'].includes(r.status)).length <= LIMITS.unresolved,
-        'CAPACITY', 'At most 20 unresolved operations are allowed; reconcile existing work');
       // The effective event is the transaction's commit record. Its projection can always be rebuilt.
       await flushValidationObjects(this, workItemId, tx);
       const writeOrder = record => record.type === 'event' ? 2 : record.type === 'cycle' ? 1 : 0;
       const ordered = [...writes.values()].sort((a, b) => writeOrder(a) - writeOrder(b));
       for (const record of ordered) {
         const file = this.recordPath(workItemId, record.id);
-        if (record.type === 'event') await immutableJson(file, record);
-        else await writeJson(file, record);
+        if (record.type === 'event') await immutableJson(file, record,
+          { limit: recordLimit(record), trailingNewline: !legacyRestores.has(record.id) });
+        else await writeJson(file, record, { limit: recordLimit(record) });
         await this.fault(`record:${record.type}`);
       }
-      await writeJson(path.join(this.workPath(workItemId), 'checkpoint.json'), projected);
+      await writeJson(path.join(this.workPath(workItemId), 'checkpoint.json'), projected, { limit: LIMITS.checkpoint });
       await this.fault('checkpoint');
       const removalOrder = orderRecordRemovals(state.records, removals);
       for (const recordId of removalOrder) {
@@ -634,11 +732,25 @@ export class Store {
         await fs.rm(this.recordPath(workItemId, recordId), { force: true });
         await this.fault(`remove:${record?.type ?? 'record'}:${record?.kind ?? ''}`);
       }
+      for (const callback of callbacks) await callback();
       return result ?? projected;
   }
   async init(input) {
     object(input, ['workItemId', 'repositoryId', 'cwd', 'sessionId', 'adopt', 'historyStartsAt', 'receiptId'], ['repositoryId', 'cwd', 'sessionId']);
-    await this.ready();
+    await this.ready({ create: false });
+    return this.withRuntimeLease({ mutate: true }, () => this._init(input));
+  }
+  async hasLocalWorkItemState(workItemId) {
+    const directory = this.workPath(workItemId);
+    for (const file of ['binding.json', 'checkpoint.json', 'recovery-required.json']) {
+      if (await exists(path.join(directory, file))) return true;
+    }
+    for (const name of ['records', 'evidence']) {
+      if ((await listJson(path.join(directory, name))).length) return true;
+    }
+    return false;
+  }
+  async _init(input) {
     const workItemId = input.workItemId ? id(input.workItemId) : newId('wi');
     const member = await identity(input.cwd, input.repositoryId);
     const sessionId = id(input.sessionId);
@@ -646,46 +758,154 @@ export class Store {
     const receiptId = input.receiptId ?? session?.lastReceiptId;
     requireThat(receiptId, 'PROVENANCE', 'Initialization requires a captured development request in this session');
     const receipt = await readJson(path.join(this.runtime, 'sessions', sessionId, 'receipts', `${id(receiptId)}.json`));
-    requireThat(receipt.sessionId === sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source), 'PROVENANCE', 'Initialization request provenance is unavailable');
+    requireThat(receipt.sessionId === sessionId && isCreditedReceiptSource(this.cliHost, receipt.source) &&
+      (this.cliHost !== 'claude' || receipt.captureProvenance === 'supported-input-hook'),
+    'PROVENANCE', 'Initialization request provenance is unavailable');
+    if (input.historyStartsAt) requireThat(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(input.historyStartsAt), 'INPUT', 'Adoption boundary must be a full commit ID');
     const registryFile = path.join(this.runtime, 'registry.json');
     return withLock(`${registryFile}.lock`, async () => {
       const registry = await readJson(registryFile, { optional: true }) ?? { schemaVersion: 1, revision: 0, bindings: {} };
       const key = bindingKey(member);
-      if (registry.bindings[key] && registry.bindings[key] !== workItemId) {
-        const previousWork = await this.load(registry.bindings[key]);
-        requireThat(previousWork.checkpoint.lifecycleStatus === 'completed' &&
-          !previousWork.records.some(r => r.type === 'operation' && !['succeeded', 'failed', 'cancelled', 'not-started'].includes(r.status)),
-        'BINDING', 'This checkout already has active work; use a separate worktree or explicitly complete/handoff it');
-      }
       const directory = this.workPath(workItemId);
-      return withLock(path.join(directory, '.lock'), async () => {
-        const manifestFile = await safePath(member.root, `.sdlc/work-items/${workItemId}.json`);
-        const previous = await readJson(manifestFile, { optional: true });
-        const bindingFile = path.join(directory, 'binding.json');
-        const oldBinding = await readJson(bindingFile, { optional: true });
-        requireThat(!oldBinding || (oldBinding.coordinatorId === member.repositoryId && sameBinding(oldBinding.members[0], member)),
-          'BINDING', 'Work item already bound elsewhere; use member mapping');
-        if (previous) requireThat(previous.workItemId === workItemId && previous.coordinatorId === member.repositoryId, 'BINDING', 'Existing manifest conflicts');
-        const manifest = previous ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId,
-          repositoryIds: [member.repositoryId], artifacts: [], historyStartsAt: input.adopt ? (input.historyStartsAt ?? member.head) : null };
-        if (input.historyStartsAt) requireThat(/^[a-f0-9]{40,64}$/u.test(input.historyStartsAt), 'INPUT', 'Adoption boundary must be a full commit ID');
-        await writeJson(manifestFile, manifest);
-        await writeJson(bindingFile, oldBinding ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId, members: [member] });
-        const checkpointFile = path.join(directory, 'checkpoint.json');
-        if (!(await exists(checkpointFile)) && (previous || oldBinding)) {
-          await writeJson(this.recoveryPath(workItemId), { workItemId, required: true });
-          requireThat(false, 'RECOVERY', 'Existing work item is missing its checkpoint; run sdlc resume instead of reinitializing');
-        }
-        if (!(await exists(checkpointFile))) {
-          await writeJson(path.join(directory, 'checkpoint.json'), emptyCheckpoint(workItemId, member.repositoryId));
-        }
-        registry.bindings[key] = workItemId;
-        registry.revision++;
-        await writeJson(registryFile, registry);
-        await this.bindSession(sessionId, workItemId, member);
-        return { workItemId, phase: 'requirements', adopted: Boolean(input.adopt), binding: member,
-          warning: input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' : undefined };
-      });
+      try {
+        return await withLock(path.join(directory, '.lock'), async () => {
+          const manifestPath = `.sdlc/work-items/${workItemId}.json`;
+          const manifestFile = path.join(member.root, manifestPath);
+          requireThat(sameNativePath(await safePath(member.root, manifestPath), manifestFile), 'PATH', 'Manifest locator must not traverse symlinks');
+          const previous = await readJson(manifestFile, { optional: true, limit: LIMITS.checkpoint });
+          const bindingFile = path.join(directory, 'binding.json');
+          const checkpointFile = path.join(directory, 'checkpoint.json');
+          const intentFile = path.join(directory, 'init-intent.json');
+          const intent = await readJson(intentFile, { optional: true, limit: LIMITS.record });
+          if (intent) {
+            object(intent, ['schemaVersion', 'workItemId', 'workItemInstanceId', 'host', 'coordinatorId', 'coordinatorRoot',
+              'bindingKey', 'manifestDigest', 'sessionId', 'receiptId']);
+            requireThat(intent.schemaVersion === 1 && intent.workItemId === workItemId && intent.host === this.cliHost &&
+              typeof intent.coordinatorRoot === 'string' && path.isAbsolute(intent.coordinatorRoot),
+            'RECOVERY', 'Interrupted initialization identity cannot be verified');
+          }
+          const oldBinding = await this.metadata(workItemId).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+          });
+          const saved = await readJson(checkpointFile, { optional: true, limit: LIMITS.checkpoint });
+          if (previous) {
+            requireThat(manifestHost(previous) === this.cliHost, 'HOST_MISMATCH', 'Work item locator belongs to another CLI integration');
+            validateManifest(previous);
+            requireThat(previous.workItemId === workItemId && previous.coordinatorId === member.repositoryId, 'BINDING', 'Existing manifest conflicts');
+          } else {
+            requireThat(!oldBinding && !await this.hasLocalWorkItemState(workItemId), 'RECOVERY',
+              'Existing local work item is missing its repository manifest locator; restore it or initialize a new ID');
+          }
+          const priorRegistryId = registry.bindings[key];
+          if (priorRegistryId && priorRegistryId !== workItemId) {
+            const previousWork = await this.load(priorRegistryId);
+            requireThat(previousWork.checkpoint.lifecycleStatus === 'completed' &&
+              !previousWork.records.some(r => r.type === 'operation' && !finalOperationStates.includes(r.status)),
+            'BINDING', 'This checkout already has active work; use a separate worktree or explicitly complete/handoff it');
+          }
+          const bindingBase = { schemaVersion: 1, revision: 0, workItemId,
+            coordinatorId: member.repositoryId, members: [member] };
+          const bindingFor = manifest => ({ ...bindingBase,
+            ...(manifest.host === undefined ? {} : { host: manifest.host }),
+            ...(manifest.workItemInstanceId === undefined ? {} : { workItemInstanceId: manifest.workItemInstanceId }),
+          });
+          const finalize = async (manifest, { completedBinding = oldBinding, completedCheckpoint = saved } = {}) => {
+            if (!completedBinding) {
+              await writeJson(bindingFile, bindingFor(manifest), { limit: LIMITS.checkpoint });
+              await this.fault('init:binding');
+            }
+            if (!completedCheckpoint) {
+              await writeJson(checkpointFile, emptyCheckpoint(workItemId, member.repositoryId), { limit: LIMITS.checkpoint });
+              await this.fault('init:checkpoint');
+            }
+            if (priorRegistryId !== workItemId) {
+              const next = { ...registry, bindings: { ...registry.bindings, [key]: workItemId }, revision: registry.revision + 1 };
+              await writeJson(registryFile, next);
+              await this.fault('init:registry');
+            }
+            await this.bindSession(sessionId, workItemId, member);
+          };
+          if (previous) {
+            if (oldBinding) {
+              assertManifestBinding(previous, oldBinding, this.cliHost);
+              const coordinator = oldBinding.members.find(item => item.repositoryId === oldBinding.coordinatorId);
+              requireThat(coordinator && sameBinding(coordinator, member), 'BINDING', 'Work item already bound elsewhere; use member mapping');
+            }
+            if (intent) {
+              requireThat(intent.workItemInstanceId === previous.workItemInstanceId &&
+                intent.coordinatorId === member.repositoryId && sameNativePath(intent.coordinatorRoot, member.root) &&
+                intent.bindingKey === key && intent.manifestDigest === digest(previous) && intent.sessionId === sessionId &&
+                intent.receiptId === receipt.id, 'BINDING', 'Interrupted initialization does not match this checkout and verified receipt');
+            } else if (!oldBinding) {
+              requireThat(this.cliHost === 'copilot' && previous.host === undefined &&
+                previous.workItemInstanceId === undefined && priorRegistryId === workItemId &&
+                saved?.workItemId === workItemId && saved.manifestRef === emptyCheckpoint(workItemId, member.repositoryId).manifestRef,
+              'BINDING', 'No verified local binding for the shared manifest');
+              validateCheckpoint(saved);
+              await validateBinding(member);
+              await this._readRecords(workItemId, bindingBase);
+            } else if (!saved) {
+              await writeJson(this.recoveryPath(workItemId), { workItemId, required: true });
+              requireThat(false, 'RECOVERY', 'Existing work item is missing its checkpoint; run sdlc resume instead of reinitializing');
+            }
+            if (saved) {
+              validateCheckpoint(saved);
+              requireThat(saved.workItemId === workItemId &&
+                saved.manifestRef === emptyCheckpoint(workItemId, member.repositoryId).manifestRef, 'BINDING', 'Saved checkpoint differs from the work-item binding');
+            }
+            await finalize(previous);
+            if (intent) await fs.unlink(intentFile);
+          } else {
+            if (intent) {
+              if (!sameNativePath(intent.coordinatorRoot, member.root)) {
+                const target = await statOrMissing(intent.coordinatorRoot);
+                requireThat(target?.isDirectory() && !target.isSymbolicLink() &&
+                  sameNativePath(await canonicalPath(intent.coordinatorRoot), intent.coordinatorRoot) &&
+                  !await exists(await safePath(intent.coordinatorRoot, manifestPath)), 'RECOVERY',
+                'An interrupted initialization targeted another checkout; recover its locator before initializing elsewhere');
+              }
+              await fs.unlink(intentFile);
+            }
+            const manifest = { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId,
+              repositoryIds: [member.repositoryId], artifacts: [], historyStartsAt: input.adopt ? (input.historyStartsAt ?? member.head) : null,
+              host: this.cliHost, workItemInstanceId: newId('inst') };
+            await writeJson(intentFile, { schemaVersion: 1, workItemId, workItemInstanceId: manifest.workItemInstanceId,
+              host: this.cliHost, coordinatorId: member.repositoryId, coordinatorRoot: member.root, bindingKey: key,
+              manifestDigest: digest(manifest), sessionId, receiptId: receipt.id }, { limit: LIMITS.record });
+            await this.fault('init:intent');
+            try { await publishExclusiveJson(manifestFile, manifest, LIMITS.checkpoint); }
+            catch (error) {
+              if (error.code !== 'EEXIST') throw error;
+              const winner = await readJson(manifestFile, { limit: LIMITS.checkpoint });
+              await fs.unlink(intentFile);
+              requireThat(manifestHost(winner) === this.cliHost, 'HOST_MISMATCH', 'Another CLI reserved the work item');
+              requireThat(false, 'BINDING', 'Another home reserved the work item');
+            }
+            await this.fault('init:manifest');
+            try { await finalize(manifest); }
+            catch (error) {
+              try {
+                const currentRegistry = await readJson(registryFile, { optional: true });
+                if (currentRegistry?.bindings[key] !== workItemId) {
+                  await fs.rm(bindingFile, { force: true });
+                  await fs.rm(checkpointFile, { force: true });
+                  const current = await readJson(manifestFile, { optional: true, limit: LIMITS.checkpoint });
+                  if (current && digest(current) === digest(manifest)) await fs.unlink(manifestFile);
+                  if (!await exists(manifestFile)) await fs.unlink(intentFile);
+                }
+              } catch { /* Keep the durable intent when publication or rollback is uncertain. */ }
+              throw error;
+            }
+            await fs.unlink(intentFile);
+          }
+          return { workItemId, phase: 'requirements', adopted: Boolean(input.adopt), binding: member,
+            warning: input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' : undefined };
+        });
+      } finally {
+        try { await fs.rmdir(directory); }
+        catch (error) { if (!['ENOENT', 'ENOTEMPTY', 'EEXIST', 'EBUSY', 'EPERM'].includes(error.code)) throw error; }
+      }
     });
   }
   async bindSession(sessionId, workItemId, member) {
@@ -695,6 +915,9 @@ export class Store {
     }));
   }
   async bindMember(input) {
+    return this.withRuntimeLease({ mutate: true }, () => this._bindMember(input));
+  }
+  async _bindMember(input) {
     object(input, ['workItemId', 'repositoryId', 'cwd', 'sessionId', 'replace'], ['workItemId', 'repositoryId', 'cwd', 'sessionId']);
     const member = await identity(input.cwd, input.repositoryId);
     const registryFile = path.join(this.runtime, 'registry.json');
@@ -712,16 +935,19 @@ export class Store {
           requireThat(old.branch === member.branch, 'BINDING', 'A different branch must not inherit phase authority; create a distinct work item');
           delete registry.bindings[bindingKey(old)];
         }
+        const coordinator = metadata.members.find(m => m.repositoryId === metadata.coordinatorId);
+        const nextCoordinator = coordinator.repositoryId === member.repositoryId ? member : coordinator;
+        await validateBinding(nextCoordinator);
+        const file = await safePath(nextCoordinator.root, `.sdlc/work-items/${input.workItemId}.json`);
+        const manifest = validateManifest(await readJson(file, { limit: LIMITS.checkpoint }));
+        assertManifestBinding(manifest, metadata, this.cliHost);
         metadata.members = [...metadata.members.filter(m => m.repositoryId !== member.repositoryId), member];
         metadata.revision++;
-        const coordinator = metadata.members.find(m => m.repositoryId === metadata.coordinatorId);
-        await validateBinding(coordinator);
-        const file = await safePath(coordinator.root, `.sdlc/work-items/${input.workItemId}.json`);
-        const manifest = await readJson(file);
         manifest.repositoryIds = [...new Set([...manifest.repositoryIds, member.repositoryId])];
         manifest.revision++;
-        await writeJson(file, manifest);
-        await writeJson(path.join(this.workPath(input.workItemId), 'binding.json'), metadata);
+        persistedJsonBudget(metadata, LIMITS.checkpoint, 'Binding');
+        await writeJson(file, manifest, { limit: LIMITS.checkpoint });
+        await writeJson(path.join(this.workPath(input.workItemId), 'binding.json'), metadata, { limit: LIMITS.checkpoint });
         registry.bindings[bindingKey(member)] = input.workItemId;
         registry.revision++;
         await writeJson(registryFile, registry);
@@ -731,6 +957,25 @@ export class Store {
     });
   }
   async resolve(cwd, sessionId, explicitId) {
+    return this.withRuntimeLease({ mutate: false }, () => this._resolve(cwd, sessionId, explicitId));
+  }
+  async requireKnownWorkItem(workItemId, cwd) {
+    try { return await this.metadata(workItemId); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (cwd) {
+      let observed;
+      try { observed = await identity(cwd, 'discovery'); }
+      catch (error) { if (!await isNonRepositoryWorkspace(cwd, error)) throw error; }
+      if (observed) {
+        const locator = await readJson(await safePath(observed.root, `.sdlc/work-items/${id(workItemId)}.json`),
+          { optional: true, limit: LIMITS.checkpoint });
+        requireThat(!locator || manifestHost(locator) === this.cliHost, 'HOST_MISMATCH',
+          'Work item locator belongs to another CLI integration');
+      }
+    }
+    requireThat(false, 'BINDING', 'Unknown work item: no verified local binding');
+  }
+  async _resolve(cwd, sessionId, explicitId) {
     const session = await readJson(this.sessionPath(sessionId), { optional: true });
     let observed;
     try {
@@ -749,40 +994,54 @@ export class Store {
       return { workItemId: session.workItemId, member, session,
         fallbackFromNonRepository: true };
     }
+    if (explicitId) {
+      const metadata = await this.requireKnownWorkItem(explicitId, observed.root);
+      const member = metadata.members.find(candidate => bindingKey(candidate) === bindingKey(observed));
+      requireThat(member, 'BINDING', 'Current branch/worktree has no matching member binding; old phase is not authority');
+      await validateBinding(member);
+      await this.manifest(explicitId);
+      return { workItemId: explicitId, member, session };
+    }
     const registry = await readJson(path.join(this.runtime, 'registry.json'), { optional: true });
     const candidates = new Set();
-    if (explicitId) candidates.add(id(explicitId));
-    if (!explicitId && session?.workItemId &&
+    if (session?.workItemId &&
         session.bindingKey === bindingKey(observed)) {
       candidates.add(session.workItemId);
     }
     if (registry?.bindings[bindingKey(observed)]) candidates.add(registry.bindings[bindingKey(observed)]);
-    for (const file of await listJson(path.join(observed.root, '.sdlc', 'work-items'))) {
-      const manifest = await readJson(await safePath(observed.root, `.sdlc/work-items/${file}`));
-      if (explicitId && explicitId !== manifest.workItemId) continue;
-      const binding = await readJson(path.join(this.workPath(manifest.workItemId), 'binding.json'), { optional: true });
-      if (binding && !binding.members.some(member => bindingKey(member) === bindingKey(observed))) continue;
-      const checkpoint = await readJson(path.join(this.workPath(manifest.workItemId), 'checkpoint.json'), { optional: true })
-        .catch(error => { if (error.code === 'JSON') return null; throw error; });
-      if (checkpoint?.lifecycleStatus === 'completed' && explicitId !== manifest.workItemId) continue;
-      candidates.add(manifest.workItemId);
-    }
     if (!candidates.size) {
-      let directories = [];
-      try { directories = await fs.readdir(path.join(this.runtime, 'work-items'), { withFileTypes: true }); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-      requireThat(directories.length <= 1000, 'CAPACITY', 'Discovery index is missing and work-item scan is too large; provide an explicit work-item ID');
-      for (const directory of directories.filter(entry => entry.isDirectory())) {
-        const binding = await readJson(path.join(this.workPath(directory.name), 'binding.json'), { optional: true });
-        if (binding?.members.some(member => bindingKey(member) === bindingKey(observed))) candidates.add(binding.workItemId);
+      for (const file of await listJson(path.join(observed.root, '.sdlc', 'work-items'))) {
+        const manifest = await readJson(await safePath(observed.root, `.sdlc/work-items/${file}`),
+          { limit: LIMITS.checkpoint });
+        if (manifestHost(manifest) !== this.cliHost || file !== `${id(manifest.workItemId)}.json` ||
+          !await this.hasLocalWorkItemState(manifest.workItemId)) continue;
+        const binding = await readJson(path.join(this.workPath(manifest.workItemId), 'binding.json'), { optional: true });
+        if (binding && (manifestHost(binding) !== this.cliHost ||
+          binding.workItemInstanceId !== manifest.workItemInstanceId ||
+          !binding.members.some(member => bindingKey(member) === bindingKey(observed)))) continue;
+        const checkpoint = await readJson(path.join(this.workPath(manifest.workItemId), 'checkpoint.json'), { optional: true })
+          .catch(error => { if (error.code === 'JSON') return null; throw error; });
+        if (checkpoint?.lifecycleStatus !== 'completed') candidates.add(manifest.workItemId);
+      }
+      if (!candidates.size) {
+        let directories = [];
+        try { directories = await fs.readdir(path.join(this.runtime, 'work-items'), { withFileTypes: true }); }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+        requireThat(directories.length <= 1000, 'CAPACITY', 'Discovery index is missing and work-item scan is too large; provide an explicit work-item ID');
+        for (const directory of directories.filter(entry => entry.isDirectory())) {
+          const binding = await readJson(path.join(this.workPath(directory.name), 'binding.json'), { optional: true });
+          if (binding && manifestHost(binding) === this.cliHost &&
+              binding.members.some(member => bindingKey(member) === bindingKey(observed))) candidates.add(binding.workItemId);
+        }
       }
     }
     requireThat(candidates.size === 1, 'BINDING', candidates.size ? 'Multiple plausible work items; select explicitly and resolve conflicting bindings' : 'No recoverable work-item binding; initialize or explicitly map the coordinator');
     const workItemId = [...candidates][0];
-    const metadata = await this.metadata(workItemId);
+    const metadata = await this.requireKnownWorkItem(workItemId);
     const member = metadata.members.find(m => bindingKey(m) === bindingKey(observed));
     requireThat(member, 'BINDING', 'Current branch/worktree has no matching member binding; old phase is not authority');
     await validateBinding(member);
+    await this.manifest(workItemId);
     return { workItemId, member, session };
   }
   async indexBinding(workItemId, member) {

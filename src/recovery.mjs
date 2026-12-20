@@ -1,14 +1,17 @@
-import { LIMITS, detailCommand, digest, object, requireThat, safeSummary, summaryPage, unsafeSummaryContent } from './core.mjs';
+import { LIMITS, SdlcError, detailCommand, digest, object, requireThat, safeSummary, summaryPage, unsafeSummaryContent } from './core.mjs';
 import { readBytes, readJson, updateJson } from './files.mjs';
 import { bindingKey } from './git.mjs';
-import { artifactDocumentId, artifactLocator, artifactPath, artifactRepositoryId, currentTestSpecification, loadConfig, snapshotLocators, snapshots, synchronizeTestPlan, testSpecificationDigest } from './artifacts.mjs';
+import { artifactDocumentId, artifactLocator, artifactPath, artifactRepositoryId, loadConfig, resolveTestSpecification,
+  snapshotLocators, snapshots, synchronizeTestPlan, testSpecificationDigest } from './artifacts.mjs';
 import { activeEvents, applicableOverride, currentCycle, currentTestEvidence, hasStagingCompletion, hasStageCompletion, phaseAuthority, reviewPassed, stagePassed, testCheckpoint } from './authority.mjs';
 import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { effectiveEnvironments } from './policy.mjs';
-import { candidateContentDigest, candidateSnapshot, startCycle } from './validation.mjs';
+import { candidateContentDigest, liveCandidateSnapshot, startCycle } from './validation.mjs';
+import { evaluateLiveReviewCurrentness } from './claude-review.mjs';
+import { planSyncConflicts, planSyncPending, sweepOwnershipMutations } from './plan-ownership.mjs';
 import { TERMINAL } from './operations.mjs';
-import { cycleTests } from './validation-catalog.mjs';
+import { catalogSpecificationMatches, cycleTests } from './validation-catalog.mjs';
 import { resolveDefaultBranch } from './repository-observations.mjs';
 import { currentDeployment, ensureCurrentRepositoryIdentities,
   selectedRepositoryIdentity } from './current-evidence.mjs';
@@ -112,19 +115,19 @@ export async function assertOriented(store, workItemId, member, state, sessionId
   requireThat(session.acknowledgedToken === token, 'ORIENTATION', 'Run sdlc resume, retrieve the relevant authoritative content, then sdlc context ack with its current token');
   return token;
 }
-function laterCheckpointAction(cycle, records, clock) {
+function laterCheckpointAction(cycle, records, clock, reviewCurrentness) {
   const tests = cycleTests(cycle).filter(test => ['review', 'post-review'].includes(testCheckpoint(test)));
-  const failed = tests.filter(test => currentTestEvidence(cycle, records, test, clock)?.status === 'Failed');
+  const failed = tests.filter(test => currentTestEvidence(cycle, records, test, clock, reviewCurrentness)?.status === 'Failed');
   const describe = items => {
     const visible = items.slice(0, 5).map(test => test.id).join(', ');
     return items.length > 5 ? `${visible} (+${items.length - 5} more; use sdlc status for details)` : visible;
   };
   if (failed.length) return `Diagnose failed required later-checkpoint tests: ${describe(failed)}.`;
-  const pending = tests.filter(test => currentTestEvidence(cycle, records, test, clock)?.status !== 'Passed');
+  const pending = tests.filter(test => currentTestEvidence(cycle, records, test, clock, reviewCurrentness)?.status !== 'Passed');
   if (pending.length) return `Run remaining required later-checkpoint tests: ${describe(pending)}.`;
   return null;
 }
-export function nextAction(state, clock = Date) {
+export function nextAction(state, clock = Date, reviewCurrentness) {
   const { checkpoint, records } = state;
   const uncertain = records.filter(r => r.type === 'operation' && ['dispatching', 'uncertain'].includes(r.status));
   if (uncertain.length) return 'Reconcile uncertain external operations read-only before any retry.';
@@ -135,12 +138,16 @@ export function nextAction(state, clock = Date) {
   if (checkpoint.phase !== 'coding') return `Continue ${checkpoint.phase}; obtain captured user approval before advancing.`;
   const cycle = currentCycle(records, checkpoint);
   if (!cycle) return 'Implement the authorized design, then start a unit-first local validation cycle.';
+  const plan = planSyncConflicts(cycle);
+  if (plan.conflicts.length || plan.overflowCount) return 'Resolve the Test Plan synchronization conflict with a prepared ownership decision or an authorized locator change.';
   if (!stagePassed(cycle, records, 'local', clock)) return 'Run the full pre-Review local unit suite first, then all other required pre-Review local tests.';
   const review = records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result');
-  if (!reviewPassed(cycle, records, clock)) {
-    if (review?.effect.status === 'ChangesRequired') return 'Resolve the blocking /review findings, then restart unit-first local validation.';
-    if (review?.effect.status === 'Blocked') return 'Resolve the reported /review capability or evidence blocker.';
-    return 'Run GitHub Copilot CLI /review for the current locally validated candidate, then capture the user-confirmed result.';
+  if (!reviewPassed(cycle, records, clock, reviewCurrentness)) {
+    const claude = (state.metadata?.host ?? state.manifest?.host) === 'claude';
+    const reviewCommand = claude ? '/code-review' : '/review';
+    if (review?.effect.status === 'ChangesRequired' && reviewCurrentness?.current !== false) return `Resolve the blocking ${reviewCommand} findings, then restart unit-first local validation.`;
+    if (review?.effect.status === 'Blocked') return `Resolve the reported ${reviewCommand} capability or evidence blocker.`;
+    return `Run ${claude ? 'Claude Code' : 'GitHub Copilot CLI'} ${reviewCommand} for the current locally validated candidate, then capture the user-confirmed result.`;
   }
   const hasDev = cycleTests(cycle).some(test => testCheckpoint(test) === 'DEV');
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');
@@ -171,7 +178,7 @@ export function nextAction(state, clock = Date) {
     if (!hasStagingCompletion(records, cycle, clock)) {
       return 'All required STAGING tests passed; retain their results and capture explicit current-deployment STAGING completion before PROD readiness.';
     }
-    const later = laterCheckpointAction(cycle, records, clock);
+    const later = laterCheckpointAction(cycle, records, clock, reviewCurrentness);
     if (later) return later;
     return 'Evaluate current PROD PR readiness; recommend the configured pipeline or missing prerequisites. Never automatically queue PROD.';
   }
@@ -201,7 +208,7 @@ export function nextAction(state, clock = Date) {
   if (!hasDev && hasStaging && !stagingWithoutDevAuthorized) {
     return 'Resolve the Test Plan: STAGING validation requires a DEV checkpoint or an explicit documented workflow override.';
   }
-  if (!hasDev && !hasStaging) return laterCheckpointAction(cycle, records, clock) ??
+  if (!hasDev && !hasStaging) return laterCheckpointAction(cycle, records, clock, reviewCurrentness) ??
     'Request user confirmation that the reviewed local-only work is complete.';
   if (hasDev) {
     const dev = activeEvents(records, { cycleId: cycle.id, clock }).some(e => e.kind === 'dev-authorization' && e.effect.cycleId === cycle.id);
@@ -209,7 +216,7 @@ export function nextAction(state, clock = Date) {
     if (!stagePassed(cycle, records, 'DEV')) return 'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests.';
     if (!hasStageCompletion(records, cycle, 'DEV', clock)) return 'Request current DEV completion confirmation before recommending STAGING.';
   }
-  if (!hasStaging) return laterCheckpointAction(cycle, records, clock) ??
+  if (!hasStaging) return laterCheckpointAction(cycle, records, clock, reviewCurrentness) ??
     'Request user confirmation that the reviewed DEV-validated work is complete.';
   const staging = stagingPromotions.length > 0;
   if (!staging) return 'Recommend STAGING and await explicit promotion consent; do not deploy yet.';
@@ -242,10 +249,16 @@ function currentHostedPullRequests(records) {
   }));
 }
 export async function status(store, workItemId, pageOptions = undefined) {
+  return store.withRuntimeLease({ mutate: false }, () => statusLeased(store, workItemId, pageOptions));
+}
+async function statusLeased(store, workItemId, pageOptions) {
   const state = await store.load(workItemId);
   const cycle = currentCycle(state.records, state.checkpoint);
+  const reviewCurrentness = await evaluateLiveReviewCurrentness(store, state);
+  const review = state.records.find(record => record.id === cycle?.reviewRef && record.type === 'event' && record.kind === 'review-result')?.effect ?? null;
+  const plan = planSyncConflicts(cycle);
   const repositories = await repositoryEvidence(store, state);
-  const command = detailCommand('status', workItemId, store.home);
+  const command = detailCommand('status', workItemId, store.home, store.cliHost);
   const full = { workItemId, phase: state.checkpoint.phase, lifecycleStatus: state.checkpoint.lifecycleStatus,
     repositories: repositories.visible, repositoryCount: repositories.count,
     ...(repositories.detailNotice ? { repositoryDetailNotice: repositories.detailNotice } : {}),
@@ -258,12 +271,17 @@ export async function status(store, workItemId, pageOptions = undefined) {
     })),
     pendingDecisions: state.records.filter(record => record.type === 'pending-decision').map(record => ({ id: record.id, kind: record.kind, effect: record.effect })),
     cycle: cycle ? { id: cycle.id, step: cycle.step, candidateDigest: cycle.candidateDigest,
-      review: state.records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result')?.effect ?? null,
-      tests: cycleTests(cycle).map(test => ({ id: test.id, environment: test.environment,
-        checkpoint: test.checkpoint,
-        status: currentTestEvidence(cycle, state.records, test, store.clock)?.status ?? 'NotRun',
-        detail: currentTestEvidence(cycle, state.records, test, store.clock)?.activity ??
-          (test.checkpoint === 'pre-review' ? 'due' : 'awaiting-checkpoint-or-execution') })) } : null,
+      ...(planSyncPending(cycle) ? { pendingPlanSync: true } : {}),
+      ...(plan.conflicts.length ? { planSyncConflicts: plan.conflicts } : {}),
+      ...(plan.overflowCount ? { planSyncConflictOverflowCount: plan.overflowCount } : {}),
+      review: review?.reviewScope?.provenance === 'user-attested-native-review' && reviewCurrentness?.current === false ?
+        { ...review, current: false, invalidationReason: reviewCurrentness.reason } : review,
+      tests: cycleTests(cycle).map(test => {
+        const evidence = currentTestEvidence(cycle, state.records, test, store.clock, reviewCurrentness);
+        return { id: test.id, environment: test.environment, checkpoint: test.checkpoint,
+          status: evidence?.status ?? 'NotRun', detail: evidence?.activity ??
+            (test.checkpoint === 'pre-review' ? 'due' : 'awaiting-checkpoint-or-execution') };
+      }) } : null,
     conflicts: state.records.filter(r => r.type === 'conflict' && r.status === 'open'),
     operations: state.records.filter(r => r.type === 'operation').map(r => ({ id: r.id, status: r.status, target: r.target, handle: r.handle ?? null })),
     overrides: activeEvents(state.records, { cycleId: cycle?.id, clock: store.clock }).filter(e => e.kind === 'override').map(e => ({ id: e.id, effect: e.effect })),
@@ -273,7 +291,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
       })),
       ...currentHostedPullRequests(state.records),
     ],
-    nextAction: nextAction(state, store.clock) };
+    nextAction: nextAction(state, store.clock, reviewCurrentness) };
   if (!pageOptions && Buffer.byteLength(JSON.stringify(full)) + 1 <= LIMITS.workingSet &&
       !unsafeSummaryContent(full)) {
     if (repositories.count > repositories.visible.length) {
@@ -302,9 +320,10 @@ export async function status(store, workItemId, pageOptions = undefined) {
     })),
     operations: full.operations.map(operation => ({
       id: operation.id, status: operation.status,
-      detailCommand: `${detailCommand('op show', workItemId, store.home)} --operation ${operation.id}`,
+      detailCommand: `${detailCommand('op show', workItemId, store.home, store.cliHost)} --operation ${operation.id}`,
     })),
     tests: full.cycle?.tests.map(test => ({ id: test.id, status: test.status })) ?? [],
+    ...(plan.conflicts.length ? { planSyncConflicts: plan.conflicts } : {}),
     pendingDecisions: full.pendingDecisions.map(decision => ({ id: decision.id, kind: decision.kind })),
     conflicts: full.conflicts.map(conflict => ({
       id: conflict.id, status: conflict.status, reason: conflict.reason,
@@ -319,7 +338,10 @@ export async function status(store, workItemId, pageOptions = undefined) {
   return summaryPage(items, {
     workItemId, phase: full.phase, lifecycleStatus: full.lifecycleStatus,
     cycle: full.cycle ? { id: full.cycle.id, candidateDigest: full.cycle.candidateDigest,
-      review: full.cycle.review?.status ?? null } : null,
+      ...(planSyncPending(cycle) ? { pendingPlanSync: true } : {}),
+      ...(plan.overflowCount ? { planSyncConflictOverflowCount: plan.overflowCount } : {}),
+      review: full.cycle.review?.status ?? null, ...(full.cycle.review?.current === false ?
+        { reviewCurrent: false, reviewInvalidationReason: full.cycle.review.invalidationReason } : {}) } : null,
     revision: full.revision, inventory: Object.fromEntries(Object.entries(sections)
       .map(([kind, records]) => [kind, { count: records.length, digest: digest(records) }])),
     phaseAuthorityDigest: digest(full.phaseAuthority),
@@ -328,15 +350,25 @@ export async function status(store, workItemId, pageOptions = undefined) {
   }, 'items', { ...pageOptions, command });
 }
 export async function resume(store, input) {
+  return store.withRuntimeLease({ mutate: true }, () => resumeLeased(store, input));
+}
+async function recoveryStep(label, action) {
+  try { return await action(); }
+  catch (error) {
+    if (error.code !== 'CAPACITY') throw error;
+    throw new SdlcError('CAPACITY', `Recovery could not fit ${label}. Run sdlc prune to retain eligible history, then retry resume.`, { cause: error.message });
+  }
+}
+async function resumeLeased(store, input) {
   object(input, ['cwd', 'sessionId', 'workItemId'], ['cwd', 'sessionId']);
   const resolved = await store.resolve(input.cwd, input.sessionId, input.workItemId);
   const { workItemId, member } = resolved;
   await store.indexBinding(workItemId, member);
   if (!resolved.session || resolved.session.workItemId !== workItemId || resolved.session.bindingKey !== bindingKey(member)) await store.bindSession(input.sessionId, workItemId, member);
   const recoveryToken = await store.beginRecovery(workItemId);
-  await store.transaction(workItemId, () => {}, { recoverCheckpoint: true });
-  const replay = await replayAudit(store, workItemId, { persist: true, recovery: true });
-  await store.transaction(workItemId, tx => {
+  await recoveryStep('checkpoint repair', () => store.transaction(workItemId, () => {}, { recoverCheckpoint: true, skipUnchanged: true }));
+  const replay = await recoveryStep('audit replay', () => replayAudit(store, workItemId, { persist: true, recovery: true }));
+  await recoveryStep('operation and ownership recovery', () => store.transaction(workItemId, async tx => {
     const events = tx.all().filter(r => r.type === 'event');
     const sequences = new Map();
     for (const event of events) {
@@ -347,8 +379,9 @@ export async function resume(store, input) {
     for (const operation of tx.all().filter(r => r.type === 'operation' && r.status === 'dispatching')) {
       operation.status = 'uncertain'; tx.put(operation);
     }
+    await sweepOwnershipMutations(store, tx);
     return store.fault('recovery-validation');
-  }, { allowRecoveryRequired: true });
+  }, { allowRecoveryRequired: true, skipUnchanged: true }));
   let state = await store.load(workItemId);
   const cycle = currentCycle(state.records, state.checkpoint);
   const pendingTestPlans = state.manifest.artifacts.some(artifact =>
@@ -356,27 +389,27 @@ export async function resume(store, input) {
     (artifact.planned || artifact.digest === 'pending'));
   if (cycle) {
     if (pendingTestPlans) {
-      await store.transaction(workItemId, tx => {
+      await recoveryStep('planned Test Plan recovery', () => store.transaction(workItemId, tx => {
         const current = currentCycle(tx.all(), tx.checkpoint);
         current.assuranceInvalidated = true;
         current.pendingPlanSync = true;
         current.step = 'test-plan-materialization-pending';
         current.cause = 'A registered Test Plan is planned but not materialized';
         tx.put(current);
-      }, { allowRecoveryRequired: true });
+      }, { allowRecoveryRequired: true, skipUnchanged: true }));
       state = await store.load(workItemId);
     } else {
-      const sources = await candidateSnapshot(state.metadata, state.manifest);
+      const sources = await liveCandidateSnapshot(store, state);
       const contentChanged = candidateContentDigest(sources) !== cycle.candidateDigest;
-      const specificationChanged = await currentTestSpecification(store, workItemId) !== cycle.testSpecDigest;
+      const specificationChanged = !catalogSpecificationMatches(cycle, await resolveTestSpecification(store, workItemId));
       const revisionsChanged = digest(sources) !== digest(cycle.sources);
       if (state.assurancePending || cycle.assuranceInvalidated ||
           contentChanged || specificationChanged || revisionsChanged) {
-        await startCycle(store, { workItemId, configDigest: cycle.configDigest,
+        await recoveryStep('validation-cycle recovery', () => startCycle(store, { workItemId, configDigest: cycle.configDigest,
           cause: state.assurancePending || cycle.assuranceInvalidated ?
             'Candidate assurance requires revalidation after an unverified tool action' :
             'Candidate content or source revision changed during interruption' },
-        { allowRecoveryRequired: true });
+        { allowRecoveryRequired: true, skipUnchanged: true, deferPlanSync: true }));
         state = await store.load(workItemId);
       }
     }
@@ -384,9 +417,13 @@ export async function resume(store, input) {
     await store.clearAssurancePending(workItemId);
   }
   if (!pendingTestPlans) {
-    await synchronizeTestPlan(store, workItemId, { allowRecoveryRequired: true });
+    await recoveryStep('Test Plan synchronization', () => synchronizeTestPlan(store, workItemId, { allowRecoveryRequired: true, skipUnchanged: true }));
   }
   state = await store.load(workItemId);
+  const reviewCurrentness = await evaluateLiveReviewCurrentness(store, state);
+  const plan = planSyncConflicts(currentCycle(state.records, state.checkpoint));
+  const planSummary = plan.conflicts.length || plan.overflowCount ?
+    { planSyncConflicts: { count: plan.conflicts.length + plan.overflowCount, digest: digest(plan) } } : {};
   const repositories = await repositoryEvidence(store, state);
   let token;
   await updateJson(store.sessionPath(input.sessionId), {}, async session => {
@@ -398,7 +435,7 @@ export async function resume(store, input) {
     operationId: r.id, status: r.status, target: r.target, correlationKey: r.correlationKey,
     handle: r.handle ?? null, action: r.status === 'prepared' ? 'Review and dispatch only if still authorized' : 'Query provider read-only; never assume a missing response means no effect',
   }));
-  const summary = { workItemId, phase: state.checkpoint.phase, nextAction: nextAction(state, store.clock),
+  const summary = { workItemId, phase: state.checkpoint.phase, nextAction: nextAction(state, store.clock, reviewCurrentness),
     repositories: repositories.visible, repositoryCount: repositories.count,
     ...(repositories.detailNotice ? { repositoryDetailNotice: repositories.detailNotice } : {}),
     orientationToken: token, artifacts: state.manifest.artifacts.map(artifact => ({
@@ -409,7 +446,8 @@ export async function resume(store, input) {
       digest: artifact.digest,
       ...(artifact.planned ? { planned: true } : {}),
     })),
-    pendingOperations: reconciliation.length, detailCommand: detailCommand('status', workItemId, store.home) };
+    pendingOperations: reconciliation.length, detailCommand: detailCommand('status', workItemId, store.home, store.cliHost),
+    ...planSummary };
   const result = safeSummary({ ...summary, reconciliation: { count: reconciliation.length,
     instruction: 'Read operation IDs in status; use op show for target, time and correlation key, then query the provider read-only before any retry.' },
     historyGaps: replay.gaps.length,
@@ -455,10 +493,11 @@ export async function resume(store, input) {
     };
     result.detailNotice = 'Artifact inventory is grouped; use the detail command for every identity, locator and digest.';
   }
-  requireThat(outputBytes() <= LIMITS.context, 'CAPACITY',
-    `Orientation summary exceeds ${LIMITS.context} UTF-8 bytes including newline`);
   await store.completeRecovery(workItemId, recoveryToken);
-  return result;
+  if (outputBytes() <= LIMITS.context) return result;
+  return { workItemId, phase: state.checkpoint.phase, orientationToken: token, pendingOperations: reconciliation.length,
+    detailCommand: `sdlc status --work-item ${workItemId} --host ${store.cliHost} --home <configured-home>`,
+    detailCommandTruncated: true, nextAction: 'Inspect current status for detailed recovery and next actions.', ...planSummary };
 }
 export async function acknowledgeContext(store, input) {
   object(input, ['cwd', 'sessionId', 'workItemId', 'token'], ['cwd', 'sessionId', 'token']);

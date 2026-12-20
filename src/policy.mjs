@@ -187,6 +187,7 @@ export function evaluatePolicy(state, action, {
   clock = Date,
   configuration = {},
   environmentResolution,
+  reviewCurrentness,
 } = {}) {
   validateAction(action);
   const resolution = environmentResolution ??
@@ -251,8 +252,10 @@ export function evaluatePolicy(state, action, {
   ) && !earlyDraft;
   if (candidateRemoteAction) {
     rule('local-validation', stagePassed(cycle, records, 'local', clock), 'Current pre-Review local validation has not passed');
-    rule('candidate-review', reviewPassed(cycle, records, clock), 'Current candidate has no active passing GitHub Copilot CLI /review evidence');
-    rule('review-completion', hasStageCompletion(records, cycle, 'review', clock), 'User confirmation of current candidate Review completion is missing');
+    const reviewCommand = (state.metadata?.host ?? state.manifest?.host) === 'claude' ?
+      'Claude Code /code-review' : 'GitHub Copilot CLI /review';
+    rule('candidate-review', reviewPassed(cycle, records, clock, reviewCurrentness), `Current candidate has no active passing ${reviewCommand} evidence`);
+    rule('review-completion', hasStageCompletion(records, cycle, 'review', clock, reviewCurrentness), 'User confirmation of current candidate Review completion is missing');
   }
   if (['code', 'local-build', 'test', 'build', 'deploy', 'pipeline'].includes(action.class)) {
     rule('phase', checkpoint.phase === 'coding' && phaseAuthority(records, checkpoint, action, context).active,

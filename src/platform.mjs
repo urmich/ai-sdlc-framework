@@ -10,14 +10,17 @@ export const SHELL_FAMILIES = ['bash', 'powershell', 'cmd'];
 export function normalizeToolName(value, {
   platform = process.platform,
   shellHint,
+  cliHost = 'copilot',
 } = {}) {
   if (typeof value !== 'string' || !value) return value;
   const stripped = value.replace(/^functions\./u, '');
   if (stripped === 'Bash' && platform === 'win32') {
+    if (cliHost === 'claude') return 'bash';
     const hinted = normalizeToolName(shellHint, { platform });
     return SHELL_FAMILIES.includes(hinted) ? hinted : 'ambiguous-shell';
   }
   const key = stripped.toLowerCase().replace(/[\s_.-]/gu, '');
+  if (cliHost === 'claude' && ['notebookedit', 'multiedit'].includes(key)) return 'edit';
   const aliases = {
     bash: 'bash',
     shell: 'bash',
@@ -118,6 +121,23 @@ export function powerShellWords(command) {
   }
   if (words.some(value => value.startsWith('-') && value.includes(':'))) return null;
   return words;
+}
+
+export function parsePowerShellCallInvocation(command) {
+  if (typeof command !== 'string' || /[;|<>`$\r\n]/u.test(command)) return null;
+  const invocation = /^&[ \t]+(.*)$/u.exec(command.trim());
+  if (!invocation || invocation[1].includes('&')) return null;
+  const tokens = /[ \t]*(?:'((?:[^']|'')*)'|"((?:[^"]|"")*)"|([a-zA-Z0-9_./:\\-]+))(?=[ \t]|$)/uy;
+  const input = invocation[1];
+  const words = [];
+  while (tokens.lastIndex < input.length) {
+    const match = tokens.exec(input);
+    if (!match || (words.length < 2 && match[3] !== undefined)) return null;
+    const value = match[1]?.replaceAll("''", "'") ?? match[2]?.replaceAll('""', '"') ?? match[3];
+    if (!value || (value.startsWith('-') && value.includes(':'))) return null;
+    words.push(value);
+  }
+  return words.length >= 2 ? words : null;
 }
 
 export function cmdWords(command) {

@@ -8,16 +8,24 @@ const execute = promisify(execFile);
 export function gitEnvironment(environment = process.env) {
   return { ...environment, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', LANG: 'C' };
 }
-export async function git(cwd, args, { optional = false, maxBuffer = LIMITS.artifact, trim = true } = {}) {
+export function gitDiscoveryEnvironment(environment = process.env) {
+  const result = gitEnvironment(environment);
+  for (const key of Object.keys(result)) if (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CEILING_DIRECTORIES'].includes(key.toUpperCase())) delete result[key];
+  return result;
+}
+export async function git(cwd, args, { optional = false, maxBuffer = LIMITS.artifact, trim = true,
+  stripRepoRedirection = false } = {}) {
   try {
     const result = await execute('git', ['--no-pager', '--no-optional-locks', ...args], {
       cwd, encoding: 'utf8', maxBuffer, timeout: 5000,
-      env: gitEnvironment(),
+      env: stripRepoRedirection ? gitDiscoveryEnvironment() : gitEnvironment(),
     });
     return trim ? result.stdout.trimEnd() : result.stdout;
   } catch (error) {
     if (optional && error.code === 1) return null;
-    throw new SdlcError('GIT', `Git ${args[0]} failed`, { cause: error.stderr?.trim() || error.message });
+    throw new SdlcError('GIT', `Git ${args[0]} failed`, { cause: error.stderr?.trim() || error.message,
+      exitCode: Number.isInteger(error.code) ? error.code : null });
   }
 }
 async function repositoryPaths(cwd) {

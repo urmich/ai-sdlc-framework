@@ -2,15 +2,16 @@ import path from 'node:path';
 import { LIMITS, PHASES, byteSize, detailCommand, digest, recordLimit, requireThat, safeSummary, summaryPage, unsafeSummaryContent } from './core.mjs';
 import { exists, readBytes, readJson } from './files.mjs';
 import { artifactDocumentId, artifactPath, artifactRepositoryId,
-  currentTestSpecification, parseRequirements, parseTestPlan } from './artifacts.mjs';
+  parseRequirements, parseTestPlan, resolveTestSpecification } from './artifacts.mjs';
 import { activeEvents, applicableOverride, currentCycle, currentTestEvidence, hasStagingCompletion, reviewPassed } from './authority.mjs';
-import { cycleTests, requireCatalogSpecification } from './validation-catalog.mjs';
-import { resolveTestSpecification } from './artifacts.mjs';
+import { catalogSpecificationMatches, cycleTests } from './validation-catalog.mjs';
 import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { validateCheckpoint } from './store.mjs';
 import { validateBinding } from './git.mjs';
-import { candidateContentDigest, candidateSnapshot } from './validation.mjs';
+import { candidateContentDigest, liveCandidateSnapshot } from './validation.mjs';
+import { evaluateLiveReviewCurrentness } from './claude-review.mjs';
+import { planSyncConflicts, planSyncPending } from './plan-ownership.mjs';
 
 export const EXIT_CODES = { satisfied: 0, 'not-applicable': 0, 'authorized-deviation': 0, violation: 2, unverified: 3, error: 4 };
 export function aggregate(findings) {
@@ -45,9 +46,9 @@ function findingDetail(findings, complete, index, options, command) {
     count = Math.floor(count / 2);
   }
 }
-export function boundedCheck(findings, kind, workItemId, pageOptions = undefined, home = undefined) {
+export function boundedCheck(findings, kind, workItemId, pageOptions = undefined, home = undefined, cliHost) {
   const complete = aggregate(findings);
-  const command = detailCommand(`check ${kind}`, workItemId, home);
+  const command = detailCommand(`check ${kind}`, workItemId, home, cliHost);
   if (pageOptions?.finding !== undefined) return findingDetail(findings, complete,
     pageOptions.finding, pageOptions, command);
   if (!pageOptions && Buffer.byteLength(JSON.stringify(complete)) + 1 <= LIMITS.workingSet &&
@@ -162,18 +163,21 @@ async function evidenceChecks(store, state, report) {
     report('validation-cycle', state.checkpoint.phase === 'coding' ? 'unverified' : 'not-applicable', 'Execution evidence is due during Coding, not before implementation');
     return;
   }
-  const candidateCurrent = candidateContentDigest(await candidateSnapshot(
-    state.metadata, state.manifest)) === cycle.candidateDigest;
-  const specificationCurrent = await currentTestSpecification(store,
-    state.checkpoint.workItemId, cycleTests(cycle)) === cycle.testSpecDigest;
-  requireCatalogSpecification(cycle, await resolveTestSpecification(store, state.checkpoint.workItemId));
+  const candidateCurrent = candidateContentDigest(await liveCandidateSnapshot(store, state)) === cycle.candidateDigest;
+  const specificationCurrent = catalogSpecificationMatches(cycle,
+    await resolveTestSpecification(store, state.checkpoint.workItemId));
+  const reviewCurrentness = await evaluateLiveReviewCurrentness(store, state);
+  const plan = planSyncConflicts(cycle);
+  if (planSyncPending(cycle)) report('test-plan-synchronization', 'unverified', 'Current Test Plan synchronization is pending');
+  for (const conflict of plan.conflicts) report(`test-plan:${conflict.repositoryId}:${conflict.artifactId}`, 'unverified', conflict.code);
+  if (plan.overflowCount) report('test-plan-synchronization-overflow', 'unverified', `${plan.overflowCount} additional Test Plan synchronization conflict(s)`);
   report('candidate-identity', candidateCurrent ? 'satisfied' : 'unverified',
     'Current implementation content must match the validation candidate');
   report('test-specification-identity',
     specificationCurrent ? 'satisfied' : 'unverified',
     'Current Test Plan specification must match the validation cycle');
   for (const test of cycleTests(cycle)) {
-    const result = currentTestEvidence(cycle, state.records, test, store.clock);
+    const result = currentTestEvidence(cycle, state.records, test, store.clock, reviewCurrentness);
     if (!result || result.status === 'NotRun') { report(`test:${test.id}`, 'unverified', 'No conclusive current-cycle result; NotRun is not a pass'); continue; }
     report(`test:${test.id}`, result.status === 'Failed' ? 'violation' : result.evidenceRef ? 'satisfied' : 'unverified',
       'Result must match candidate, environment, expected outcome and current test specification');
@@ -187,9 +191,10 @@ async function evidenceChecks(store, state, report) {
       'Submission, timeout and missing handles are not successful external outcomes');
   }
   const review = state.records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result');
-  report('candidate-review', reviewPassed(cycle, state.records, store.clock) ? 'satisfied' :
-    review?.effect.status === 'ChangesRequired' ? 'violation' : 'unverified',
-  'Current candidate needs passing GitHub Copilot CLI /review evidence');
+  const reviewCommand = store.cliHost === 'claude' ? 'Claude Code /code-review' : 'GitHub Copilot CLI /review';
+  report('candidate-review', reviewPassed(cycle, state.records, store.clock, reviewCurrentness) ? 'satisfied' :
+    review?.effect.status === 'ChangesRequired' && reviewCurrentness?.current !== false ? 'violation' : 'unverified',
+  `Current candidate needs passing ${reviewCommand} evidence`);
   const stagingTests = cycleTests(cycle).some(test => test.environment === 'STAGING');
   if (stagingTests) {
     report('staging-completion', hasStagingCompletion(state.records, cycle, store.clock) ? 'satisfied' : 'unverified',
@@ -197,6 +202,9 @@ async function evidenceChecks(store, state, report) {
   }
 }
 export async function check(store, workItemId, kind, pageOptions = undefined) {
+  return store.withRuntimeLease({ mutate: false }, () => checkLeased(store, workItemId, kind, pageOptions));
+}
+async function checkLeased(store, workItemId, kind, pageOptions) {
   const findings = [];
   try {
     requireThat(['artifacts', 'state', 'history', 'evidence', 'all'].includes(kind), 'INPUT', 'Unknown conformance check');
@@ -208,5 +216,5 @@ export async function check(store, workItemId, kind, pageOptions = undefined) {
     findings.push({ rule: 'checker', verdict: 'error',
       reason: `${safeSummary(String(error.code ?? 'ERROR'))}: ${safeSummary(String(error.message))}` });
   }
-  return boundedCheck(findings, kind, workItemId, pageOptions, store.home);
+  return boundedCheck(findings, kind, workItemId, pageOptions, store.home, store.cliHost);
 }

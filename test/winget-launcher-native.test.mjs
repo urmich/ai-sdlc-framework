@@ -118,6 +118,13 @@ process.exit(Number(process.env.SDLC_TEST_EXIT ?? 0));
     t.diagnostic('Native Links symlink fixture unavailable; real winget install remains mandatory');
   }
   await fs.unlink(path.join(home, 'invoked'));
+  for (const host of [['--host', 'claude'], ['--host=claude']]) {
+    const foreign = await runFixtureCommand(launcher, ['install', ...host],
+      { cwd, env: { ...runtimeEnv, PATH: '' } }, '');
+    assert.equal(foreign.error.code, 1);
+    assert.match(foreign.stderr, /supports GitHub Copilot CLI only/u);
+    await assert.rejects(fs.lstat(path.join(home, 'invoked')), { code: 'ENOENT' });
+  }
   runtimeEnv.PATH = cwd;
   const missing = await run(launcher);
   assert.equal(missing.error.code, 1);

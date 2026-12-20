@@ -1,12 +1,15 @@
 import path from 'node:path';
 import { LIMITS, PHASES, digest, id, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
 import { readBytes, readJson, updateJson } from './files.mjs';
+import { assertWorkItemEvent, eventHost, isCreditedReceiptSource, validateCliHost } from './hosts.mjs';
 import { currentTestSpecification, loadConfig, snapshots,
   synchronizeTestPlan } from './artifacts.mjs';
 import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence,
   hasStageCompletion, matchesScope, reviewPassed, stagePassed,
   validateEffect } from './authority.mjs';
-import { candidateContentDigest, candidateSnapshot } from './validation.mjs';
+import { candidateContentDigest, liveCandidateSnapshot } from './validation.mjs';
+import { evaluateLiveReviewCurrentness, prepareClaudeReview, requirePreparedClaudeReview } from './claude-review.mjs';
+import { applyOwnership, prepareOwnership, saveOwnershipPreparation, sweepOwnershipMutations } from './plan-ownership.mjs';
 import { effectiveStagingExecution, stagingExecutionMatches } from './staging.mjs';
 import { cycleTests, requireCatalogSpecification } from './validation-catalog.mjs';
 import { captureCycleResultEvents, selectTestObservation } from './validation-evidence.mjs';
@@ -82,27 +85,42 @@ async function validatePublicationDecision(kind, effect, tx) {
 
 export { captureReceipt } from './hooks.mjs';
 export async function prepareDecision(store, input) {
-  object(input, ['workItemId', 'sessionId', 'kind', 'effect', 'id'], ['workItemId', 'sessionId', 'kind', 'effect']);
-  validateEffect(input.kind, input.effect, { strict: true });
+  return store.withRuntimeLease({ mutate: true }, () => prepareDecisionLeased(store, input));
+}
+async function prepareDecisionLeased(store, input) {
+  object(input, ['workItemId', 'sessionId', 'kind', 'effect', 'id', 'review', 'ownershipTarget'], ['workItemId', 'sessionId', 'kind', 'effect']);
+  const claudeReview = store.cliHost === 'claude' && input.kind === 'review-result';
+  const ownership = input.kind === 'test-plan-ownership';
+  requireThat(ownership ? input.id === undefined : input.ownershipTarget === undefined, 'INPUT',
+    'Ownership decisions use generated IDs and only ownership can specify a private target');
+  requireThat(claudeReview ? input.review !== undefined : input.review === undefined, 'INPUT',
+    'Only Claude Review preparation accepts structured native review evidence, and it requires it');
+  const effectOptions = { strict: true, cliHost: store.cliHost };
+  if (!ownership) validateEffect(input.kind, input.effect, { ...effectOptions, preparingClaudeReview: claudeReview });
   const requestedId = input.id ? id(input.id) : null;
   requireThat(!requestedId || requestedId.length <= 94, 'INPUT',
     'Decision ID must leave room for the durable event prefix');
   return store.transaction(input.workItemId, async tx => {
-    await validatePublicationDecision(input.kind, input.effect, tx);
-    const roles = input.kind === 'approval' ? ['requirements', 'test-plan', 'technical-design'].slice(0, PHASES.indexOf(input.effect.transition.to)) : [];
+    const preparedOwnership = ownership ? await prepareOwnership(store, tx, input.effect, input.ownershipTarget) : null;
+    const effect = preparedOwnership ? preparedOwnership.effect : claudeReview ?
+      { ...input.effect, reviewScope: await prepareClaudeReview(store, tx, input.effect, input.review) } : input.effect;
+    validateEffect(input.kind, effect, effectOptions);
+    await validatePublicationDecision(input.kind, effect, tx);
+    const roles = input.kind === 'approval' ? ['requirements', 'test-plan', 'technical-design'].slice(0, PHASES.indexOf(effect.transition.to)) : [];
     const preparedSnapshots = await snapshots(store, input.workItemId, roles, { persist: true });
     const decisionId = requestedId ?? `decision-${digest({
       workItemId: input.workItemId,
       sessionId: input.sessionId,
       kind: input.kind,
-      effect: input.effect,
+      effect,
       snapshots: preparedSnapshots,
       policyGeneration: tx.checkpoint.policyGeneration,
     }).slice(0, 40)}`;
     const pending = { type: 'pending-decision', id: decisionId, workItemId: input.workItemId, sessionId: input.sessionId,
-      kind: input.kind, effect: input.effect, snapshots: preparedSnapshots, policyGeneration: tx.checkpoint.policyGeneration };
+      kind: input.kind, effect, snapshots: preparedSnapshots, policyGeneration: tx.checkpoint.policyGeneration };
     const previous = tx.get(decisionId);
     requireThat(!previous || digest(previous) === digest(pending), 'ID_CONFLICT', 'Decision ID already binds different content');
+    if (preparedOwnership) await saveOwnershipPreparation(store, tx, pending, preparedOwnership);
     tx.put(pending);
     await updateJson(store.sessionPath(input.sessionId), { schemaVersion: 1, revision: 0, sessionId: input.sessionId }, session => {
       requireThat(session.workItemId === input.workItemId, 'BINDING', 'Decision session is not bound to this work item');
@@ -118,11 +136,13 @@ async function validateCycleDecision(kind, effect, tx, store) {
   requireThat(!assurancePending(cycle, tx.all()), 'STALE',
     'Validation assurance was invalidated; start a new cycle before recording stage decisions');
   requireThat(boundToCycle(effect, cycle), 'STALE', 'Decision does not match the current candidate, cycle, configuration and test specification');
-  requireThat(candidateContentDigest(await candidateSnapshot(tx.metadata, tx.manifest)) === cycle.candidateDigest &&
+  requireThat(candidateContentDigest(await liveCandidateSnapshot(store, tx)) === cycle.candidateDigest &&
     await currentTestSpecification(store, tx.checkpoint.workItemId, cycleTests(cycle)) === cycle.testSpecDigest,
   'STALE', 'Candidate or Test Plan changed; start a new validation cycle before applying this decision');
   requireCatalogSpecification(cycle, await resolveTestSpecification(store, tx.checkpoint.workItemId));
   const records = tx.all();
+  const reviewCurrentness = ['stage-completion', 'dev-authorization'].includes(kind) ?
+    await evaluateLiveReviewCurrentness(store, tx) : undefined;
   if (kind === 'staging-result' ||
       kind === 'staging-promotion' ||
       kind === 'stage-completion' && ['DEV', 'STAGING'].includes(effect.completedStage)) {
@@ -148,7 +168,7 @@ async function validateCycleDecision(kind, effect, tx, store) {
       effect.scope.repositoryIds[0] : tx.metadata.coordinatorId };
   const waive = rule => applicableOverride(records, rule, action, { cycleId: cycle.id, clock: store.clock });
   if (kind === 'stage-completion') {
-    const complete = effect.completedStage === 'review' ? reviewPassed(cycle, records, store.clock) :
+    const complete = effect.completedStage === 'review' ? reviewPassed(cycle, records, store.clock, reviewCurrentness) :
       stagePassed(cycle, records, effect.completedStage, store.clock);
     requireThat(complete || waive('stage-evidence'), 'EVIDENCE', 'Stage completion requires current successful evidence or explicit override');
     if (['DEV', 'STAGING'].includes(effect.completedStage)) requireThat(effect.deploymentId === cycle.deployments[effect.completedStage] || waive('stage-evidence'),
@@ -164,12 +184,13 @@ async function validateCycleDecision(kind, effect, tx, store) {
   }
   if (kind === 'dev-authorization') {
     requireThat(stagePassed(cycle, records, 'local', store.clock) || waive('local-validation'), 'EVIDENCE', 'Required local tests must pass before DEV authorization');
-    requireThat(reviewPassed(cycle, records, store.clock) || waive('candidate-review'), 'EVIDENCE', 'Current candidate /review evidence must pass before DEV authorization');
-    requireThat(effect.completedStage === 'review' || hasStageCompletion(records, cycle, 'review', store.clock) || waive('review-completion'),
+    requireThat(reviewPassed(cycle, records, store.clock, reviewCurrentness) || waive('candidate-review'), 'EVIDENCE', 'Current candidate /review evidence must pass before DEV authorization');
+    requireThat(effect.completedStage === 'review' || hasStageCompletion(records, cycle, 'review', store.clock, reviewCurrentness) || waive('review-completion'),
       'AUTHORITY', 'Confirm Review completion separately or in this decision');
     text(effect.target, 'DEV target');
   }
   if (kind === 'review-result') {
+    if (store.cliHost === 'claude') await requirePreparedClaudeReview(store, tx, cycle, effect);
     requireThat(stagePassed(cycle, records, 'local', store.clock) || waive('local-validation'),
       'EVIDENCE', 'Run every required local test before accepting a /review result');
     const unresolvedFindings = records.some(record => record.type === 'event' && record.kind === 'review-result' &&
@@ -210,11 +231,15 @@ async function validateCycleDecision(kind, effect, tx, store) {
   }
 }
 export async function applyDecision(store, input) {
+  return store.withRuntimeLease({ mutate: true }, () => applyDecisionLeased(store, input));
+}
+async function applyDecisionLeased(store, input) {
   object(input, ['workItemId', 'sessionId', 'receiptId', 'input', 'decisionId', 'kind', 'effect'], ['workItemId', 'sessionId', 'receiptId', 'input']);
   const receipt = await readJson(path.join(store.runtime, 'sessions', id(input.sessionId), 'receipts', `${id(input.receiptId)}.json`), { limit: LIMITS.record });
-  requireThat(receipt.sessionId === input.sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
+  requireThat(receipt.sessionId === input.sessionId && isCreditedReceiptSource(store.cliHost, receipt.source) &&
     receipt.inputDigest === digest(input.input), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
-  requireThat(receipt.captureProvenance !== 'direct-uncredited', 'PROVENANCE',
+  requireThat(store.cliHost === 'claude' ? receipt.captureProvenance === 'supported-input-hook' :
+    receipt.captureProvenance !== 'direct-uncredited', 'PROVENANCE',
     'Direct receipt capture is uncredited; use the actual supported user input hook');
   const result = await store.transaction(input.workItemId, async tx => {
     requireThat(!tx.checkpointMissing, 'RECOVERY',
@@ -236,17 +261,23 @@ export async function applyDecision(store, input) {
       'PROVENANCE', 'Prepared decision is unavailable');
     const kind = preliminaryKind ?? existing?.kind;
     const effect = preliminaryEffect ?? existing?.effect;
-    validateEffect(kind, effect, { strict: !existing });
+    requireThat(existing || store.cliHost !== 'claude' || kind !== 'review-result' || pending,
+      'PROVENANCE', 'Claude native Review requires a prepared decision');
+    requireThat(kind !== 'test-plan-ownership' || pending || existing,
+      'PROVENANCE', 'Test Plan ownership requires a prepared decision');
+    validateEffect(kind, effect, { strict: !existing, cliHost: store.cliHost });
     if (!existing) {
       requireThat(receipt.captureProvenance === 'supported-input-hook', 'PROVENANCE',
         'Capture provenance is unavailable; historical receipts cannot grant new managed authority');
       await validatePublicationDecision(kind, effect, tx);
     }
     if (existing) {
+      assertWorkItemEvent(existing, tx.metadata);
       requireThat(existing.sourceReceiptId === receipt.id && existing.sourceReceiptDigest === digest(receipt) &&
         digest(existing.effect) === digest(effect) && existing.kind === kind,
         'ID_CONFLICT', 'Effective decision ID reused with different content');
-      if (pending) tx.remove(pending.id);
+      if (kind === 'test-plan-ownership') await sweepOwnershipMutations(store, tx);
+      else if (pending) tx.remove(pending.id);
       return { event: existing, idempotent: true };
     }
     if (pending) {
@@ -270,10 +301,13 @@ export async function applyDecision(store, input) {
         ...tx.all().filter(r => r.type === 'event').map(r => r.sequence)) + 1, kind, effect,
       sourceReceiptId: receipt.id, sourceReceiptDigest: digest(receipt), inputDigest: receipt.inputDigest,
       sessionId: input.sessionId, repositoryIds: tx.metadata.members.map(member => member.repositoryId).sort(),
-      snapshots: pending?.snapshots ?? [], occurredAt: receipt.capturedAt };
+      snapshots: pending?.snapshots ?? [], occurredAt: receipt.capturedAt,
+      cliHost: store.cliHost,
+      ...(tx.metadata.workItemInstanceId ? { workItemInstanceId: tx.metadata.workItemInstanceId } : {}) };
     event.digest = digest(event);
     safeRecord(event, recordLimit(event));
-    if (pending) tx.remove(pending.id);
+    if (kind === 'test-plan-ownership') await applyOwnership(store, tx, pending, receipt, event);
+    else if (pending) tx.remove(pending.id);
     tx.put(event);
     if (kind === 'review-result') {
       const cycle = currentCycle(tx.all(), tx.checkpoint);
@@ -299,18 +333,21 @@ export async function applyDecision(store, input) {
     if (session.pendingDecisionId === input.decisionId) session.pendingDecisionId = null;
     return session;
   });
-  if (['staging-result', 'review-result', 'revocation'].includes(result.event.kind)) {
+  if (['staging-result', 'review-result', 'revocation', 'test-plan-ownership'].includes(result.event.kind)) {
     await synchronizeTestPlan(store, input.workItemId);
   }
   return result;
 }
 export function verifyEvent(event) {
   object(event, ['type', 'schemaVersion', 'id', 'workItemId', 'sequence', 'kind', 'effect', 'sourceReceiptId',
-    'sourceReceiptDigest', 'inputDigest', 'sessionId', 'repositoryIds', 'snapshots', 'occurredAt', 'digest'],
+    'sourceReceiptDigest', 'inputDigest', 'sessionId', 'repositoryIds', 'snapshots', 'occurredAt', 'digest',
+    'cliHost', 'workItemInstanceId'],
   ['type', 'schemaVersion', 'id', 'workItemId', 'sequence', 'kind', 'effect', 'sourceReceiptId',
     'sourceReceiptDigest', 'inputDigest', 'sessionId', 'repositoryIds', 'snapshots', 'occurredAt', 'digest']);
   requireThat(event.type === 'event' && event.schemaVersion === 1 && Number.isSafeInteger(event.sequence) && event.sequence > 0, 'SCHEMA', 'Invalid audit event schema/sequence');
-  id(event.id); id(event.workItemId); validateEffect(event.kind, event.effect);
+  id(event.id); id(event.workItemId); validateCliHost(event.cliHost);
+  if (event.workItemInstanceId !== undefined) id(event.workItemInstanceId, 'work-item instance ID');
+  validateEffect(event.kind, event.effect, { cliHost: eventHost(event) });
   const { digest: expected, ...content } = event;
   requireThat(expected === digest(content), 'DIGEST', 'Event content digest mismatch');
   safeRecord(event, recordLimit(event));

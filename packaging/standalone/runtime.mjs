@@ -8,6 +8,7 @@ import { canonical } from './archive.mjs';
 import { extractEntries, verifyTree } from './protocol.mjs';
 import { canonicalPath, resolveCopilotHome, within } from '../../src/files.mjs';
 import { parseArguments } from '../../src/cli-arguments.mjs';
+import { requireHostOwnership } from '../../src/hosts.mjs';
 import { withinNativePath } from '../../src/platform.mjs';
 import { installPhase, observeInstallOperation, observeInstallPhase } from '../../src/install-progress.mjs';
 
@@ -120,6 +121,11 @@ function bindHome(args, home) {
   const index = args.indexOf('--home');
   if (index < 0) args.push('--home', home);
   else args[index + 1] = home;
+}
+function assertCopilotChannelHost(flags) {
+  if (flags.host !== undefined && flags.host !== 'copilot') {
+    throw new Error('Standalone distribution supports GitHub Copilot CLI only');
+  }
 }
 
 function windowsCurrent(version) {
@@ -263,13 +269,15 @@ async function runtimeMain(argv) {
   const node = await observeInstallPhase('runtime-preflight', () => runtimePreflight({ node: options[3] }));
   const args = input.slice(separator + 1);
   if (operation === 'launch') {
+    const { flags } = parseArguments(args);
+    assertCopilotChannelHost(flags);
     await observeInstallPhase('runtime-verify-active', () =>
       verifyTree(root, { expectedPlatform: process.platform, expectedArch: process.arch }));
-    const { flags } = parseArguments(args);
     const parent = path.dirname(root);
     const managedRoot = path.basename(parent) === 'versions' &&
       await exists(path.join(path.dirname(parent), 'channel.json')) ? path.dirname(parent) : root;
     const layout = await validateChannelHome({ channelRoot: managedRoot, home: flags.home });
+    await requireHostOwnership(layout.home, 'copilot');
     bindHome(args, layout.home);
     return invokeFramework(root, node, args);
   }
@@ -294,7 +302,9 @@ async function runtimeMain(argv) {
   if (args[0] !== 'install' && args.includes('--purge-existing') ||
       args[0] !== 'uninstall' && args.includes('--purge')) throw new Error('Invalid purge operation');
   const { flags } = parseArguments(args);
+  assertCopilotChannelHost(flags);
   const layout = await validateChannelHome({ channelRoot, home: flags.home });
+  await requireHostOwnership(layout.home, 'copilot');
   bindHome(args, layout.home);
   if (['doctor', 'uninstall'].includes(args[0])) {
     await observeInstallPhase('runtime-verify-source', () =>

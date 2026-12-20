@@ -5,14 +5,18 @@ import { commitMessage, history } from './git.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { activeEvents, boundToCycle, currentCycle, currentStagingResultEventIds, eventAppliesToCycle } from './authority.mjs';
 import { bindOperationHistory } from './validation-evidence.mjs';
+import { eventHost, eventMatchesBinding } from './hosts.mjs';
 
 export function formatEvents(events) {
   requireThat(events.length > 0, 'INPUT', 'Select at least one effective event to audit');
   const workItemId = events[0].workItemId;
+  const { workItemInstanceId } = events[0];
   const lines = [`SDLC-Work-Item: ${workItemId}`];
+  if (workItemInstanceId) lines.push(`SDLC-Work-Item-Instance: ${workItemInstanceId}`);
   for (const event of events) {
     verifyEvent(event);
-    requireThat(event.workItemId === workItemId, 'BINDING', 'An audit block must identify one work item');
+    requireThat(event.workItemId === workItemId && event.workItemInstanceId === workItemInstanceId &&
+      eventHost(event) === eventHost(events[0]), 'BINDING', 'An audit block must identify one work-item instance');
     lines.push(`SDLC-Event: ${Buffer.from(canonical(event)).toString('base64url')}`);
     lines.push(`SDLC-Applied: ${event.id} ${event.digest}`);
   }
@@ -23,6 +27,7 @@ export function formatEvents(events) {
 }
 export function parseEvents(message, workItemId) {
   const workItems = [...message.matchAll(/^SDLC-Work-Item:\s*(\S+)\s*$/gmu)].map(match => match[1]);
+  const instances = [...message.matchAll(/^SDLC-Work-Item-Instance:[ \t]*(\S+)[ \t]*$/gmu)].map(match => match[1]);
   const applied = new Set([...message.matchAll(/^SDLC-Applied:\s*(\S+)\s+([a-f0-9]{64})\s*$/gmu)].map(match => `${match[1]} ${match[2]}`));
   const events = [];
   const encodedEventLimit = Math.ceil(LIMITS.decision * 4 / 3) + 16;
@@ -39,6 +44,8 @@ export function parseEvents(message, workItemId) {
     verifyEvent(event);
     if (event.workItemId !== workItemId) continue;
     requireThat(workItems.includes(workItemId) && applied.has(`${event.id} ${event.digest}`), 'AUDIT', 'Complete work-item/event/applied trailers are required');
+    requireThat(!instances.length || instances.length === 1 && instances[0] === event.workItemInstanceId,
+      'AUDIT', 'Audit event disagrees with its work-item instance trailer');
     events.push(event);
   }
   if (workItems.includes(workItemId)) {
@@ -58,7 +65,7 @@ export async function recordAudit(store, input) {
     const member = tx.metadata.members.find(m => m.repositoryId === input.repositoryId);
     requireThat(member, 'BINDING', 'Audit repository is not a member');
     const message = await commitMessage(member, input.commit);
-    const events = parseEvents(message, input.workItemId);
+    const events = parseEvents(message, input.workItemId).filter(event => eventMatchesBinding(event, tx.metadata));
     requireThat(events.length > 0, 'AUDIT', 'Commit contains no complete applicable audit events');
     for (const event of events) {
       const local = tx.get(event.id);
@@ -84,6 +91,7 @@ export async function replayAudit(store, workItemId, { persist = false, recovery
     const boundary = member.repositoryId === metadata.coordinatorId ? manifest.historyStartsAt : null;
     for (const commit of await history(member, boundary)) {
       for (const event of parseEvents(commit.message, workItemId)) {
+        if (!eventMatchesBinding(event, metadata)) continue;
         requireThat(event.repositoryIds.includes(member.repositoryId), 'AUDIT', 'Audit event does not include this member repository');
         requireThat(!byId.has(event.id) || byId.get(event.id).digest === event.digest, 'ID_CONFLICT', 'Conflicting cross-repository copies of an audit event');
         requireThat(!bySequence.has(event.sequence) || bySequence.get(event.sequence) === event.id, 'SEQUENCE', 'Conflicting events share a work-item sequence');
@@ -152,7 +160,7 @@ export async function replayAudit(store, workItemId, { persist = false, recovery
       if (!required.has(event.id)) continue;
       const old = tx.get(event.id);
       requireThat(!old || old.digest === event.digest, 'ID_CONFLICT', 'Git and local event disagree');
-      tx.put(event);
+      if (!old) tx.restoreLegacyEvent(event);
     }
     for (const [eventId, operationId] of consumed) {
       if (!required.has(eventId)) continue;
@@ -164,6 +172,6 @@ export async function replayAudit(store, workItemId, { persist = false, recovery
         operationId,
       });
     }
-  }, { allowRecoveryRequired: true });
+  }, { allowRecoveryRequired: true, recoverCheckpoint: true, skipUnchanged: true });
   return { events, locations, gaps, historyStartsAt: manifest.historyStartsAt, provenance: 'Git proves the recorded claim, not independent user intent or edit execution time.' };
 }

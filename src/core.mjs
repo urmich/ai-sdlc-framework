@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 
 export const LIMITS = Object.freeze({
   checkpoint: 16 * 1024, context: 1536, record: 4096,
@@ -76,6 +77,7 @@ export function digest(value) {
   return createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : canonical(value)).digest('hex');
 }
 export function byteSize(value) { return Buffer.byteLength(canonical(value)); }
+export function persistedJsonBytes(value) { return byteSize(value) + 1; }
 const sensitiveKey = /^(?:rawPrompt|fullPrompt|prompt|rawProviderResponse|providerPayload|accessToken|access_token|clientSecret|client_secret|password|authorization|credentials|secret|headers|token|sig|signature|apiKey|api_key|jwt)$/iu;
 const credentialQueryKey = /^(?:sig|signature|token|jwt|access[_-]?token|client[_-]?secret|api[_-]?key|key|password|authorization|x-amz-(?:signature|credential|security-token))$/iu;
 const credentialAssignment = /(?<![\p{L}\p{N}_])(?:\\?["'])?(?:rawPrompt|fullPrompt|prompt|rawProviderResponse|providerPayload|accessToken|access_token|clientSecret|client_secret|password|authorization|credentials|secret|headers|token|sig|signature|apiKey|api_key|jwt|x-amz-(?:signature|credential|security-token))(?:\\?["'])?\s*[:=]/iu;
@@ -368,7 +370,13 @@ export function shellArgument(value) {
   if (/^[a-zA-Z0-9._:/\\-]+$/u.test(value)) return value;
   return `'${value.replaceAll("'", process.platform === 'win32' ? "''" : "'\\''")}'`;
 }
-export function detailCommand(command, workItemId, home) {
+export function installedClaudeCommand(command, home) {
+  const windows = process.platform === 'win32';
+  const quote = value => `'${value.replaceAll("'", windows ? "''" : "'\\''")}'`;
+  return `${windows ? '& ' : ''}${quote(process.execPath)} ${quote(path.join(home, 'sdlc', 'bin', 'sdlc.mjs'))} ${command} --host claude --home ${quote(home)}`;
+}
+export function detailCommand(command, workItemId, home, cliHost = 'copilot') {
+  if (cliHost === 'claude') return installedClaudeCommand(`${command} --work-item ${shellArgument(workItemId)}`, home);
   return `sdlc ${command} --work-item ${shellArgument(workItemId)}` +
     (home ? ` --home ${shellArgument(home)}` : '');
 }
@@ -395,6 +403,10 @@ export function summaryPage(items, base, field, { offset = 0, limit = 100, comma
 }
 export function budget(value, limit, label) {
   requireThat(byteSize(value) <= limit, 'CAPACITY', `${label} exceeds ${limit} UTF-8 bytes; no data was truncated`);
+  return value;
+}
+export function persistedJsonBudget(value, limit, label) {
+  requireThat(persistedJsonBytes(value) <= limit, 'CAPACITY', `${label} exceeds ${limit} UTF-8 bytes; no data was truncated`);
   return value;
 }
 export function safeRecord(value, limit = LIMITS.record) {

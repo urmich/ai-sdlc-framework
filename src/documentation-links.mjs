@@ -175,9 +175,9 @@ export async function checkDocumentationLinks(documents, lookup) {
   return { diagnostics: [...new Set(diagnostics)].sort(), edges };
 }
 
-export function checkPackagedDocumentation(files, { managedInstructions } = {}) {
+export function checkPackagedDocumentation(files, { managedInstructions, instructionsFile = 'copilot-instructions.md' } = {}) {
   const graph = new Map(files);
-  if (managedInstructions !== undefined) graph.set('copilot-instructions.md', Buffer.from(managedInstructions));
+  if (managedInstructions !== undefined) graph.set(instructionsFile, Buffer.from(managedInstructions));
   const documents = new Map([...graph].filter(([file]) =>
     file.endsWith('.md')).map(([file, contents]) => [file, contents.toString('utf8')]));
   return checkDocumentationLinks(documents, async file => {

@@ -4,7 +4,7 @@
 
 AI coding agents can anchor on an early solution, fill knowledge gaps with
 guesses, or miss constraints your team takes for granted. AI SDLC Framework
-gives **GitHub Copilot CLI** a spec-driven development workflow: agent skills
+gives **GitHub Copilot CLI** and **Claude Code CLI** a spec-driven development workflow: agent skills
 and hooks help surface assumptions, ask for missing context, and agree on what
 "done" means before coding. Those decisions carry into the test plan and code
 review, so you can check whether the result solves the right problem and keep
@@ -39,7 +39,7 @@ From the first request to the next handoff, give every change a clearer path for
 | **Build the right thing sooner.** | Turn a broad request into agreed behavior, edge cases, and a plan to test it before implementation starts. [Plan your work](docs/usage/README.md). |
 | **Keep your project's memory.** | Return to saved requirements, decisions, and results when you resume work. Spend less effort piecing together the backstory. [Pick up where you left off](docs/usage/README.md#resume-from-authoritative-records). |
 | **Put evidence behind “ready to ship.”** | See which requirements have tests, what actually ran, and what still needs attention - so your next step has a basis you can inspect. [Follow the evidence](docs/usage/evidence.md). |
-| **Keep review in step with your code.** | Track Copilot's review against the code you validated. When that code changes, the workflow calls for a fresh review. [See the review workflow](docs/reference/cli.md#candidate-review-through-copilot-cli-review). |
+| **Keep review in step with your code.** | Track your CLI's native review against the code you validated. When that code changes, the workflow calls for a fresh review. [Copilot Review](docs/reference/cli.md#candidate-review-through-copilot-cli-review) · [Claude Code Review](docs/reference/cli.md#candidate-review-through-claude-code). |
 | **Bring the tools you already use.** | Keep your test runners and CI/CD, with integration support for GitHub and Azure DevOps workflows. [Explore integrations](docs/integrations/README.md). |
 | **Connect work across repositories.** | Keep related repositories, requirements, and plans together in one coordinated workflow - even when a change spans projects. [See how it fits together](docs/architecture/README.md). |
 | **Move forward on your terms.** | Choose when to skip a stage, publish a PR, or authorize an environment handoff. You keep control of consequential decisions. [Explore the workflow](docs/usage/README.md). |
@@ -65,7 +65,7 @@ skipped or reordered. See the [workflow guide](docs/usage/README.md).
 ## Workflow and trust
 
 You control delivery decisions. The framework provides instructions, skills,
-hooks, and an offline CLI; Copilot and your authorized tools perform the work.
+hooks, and an offline CLI; your coding agent and authorized tools perform the work.
 Recovery restores project records. Permissions remain with your host and
 providers, and production deployment is never automatic. See the
 [trust boundaries](docs/architecture/README.md) and
@@ -112,6 +112,18 @@ Look for Requirements discovery before implementation. Follow the
 [first-use walkthrough](docs/getting-started/README.md#safe-first-use) to check
 activation on your Copilot version. Doctor checks installation integrity;
 live Copilot compatibility needs that separate observation.
+
+For Claude Code CLI, use the same npm package with explicit host selection:
+
+```sh
+npx --yes --registry=https://registry.npmjs.org --package=ai-sdlc-framework@latest sdlc install --host claude
+```
+
+Run `doctor --host claude` from the installed entry, then restart Claude Code.
+See the [Claude Code installation guide](docs/installation/claude-code.md) for
+platform-specific commands, prerequisites, and first use. The integrations
+share repository documents, not configuration, native sessions, or framework
+work items. Standalone, Homebrew, and WinGet remain Copilot-only.
 
 `latest` selects a published release. This README describes the source tree;
 check [Releases](https://github.com/urmich/ai-sdlc-framework/releases) and the

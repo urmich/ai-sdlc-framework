@@ -439,6 +439,7 @@ test('T-PRD013 JSON entry failures and consumer exits drain dispatched reads wit
 
 test('T-PRD013 real archived history retains original records and rejects changed identities and active conflicts', async t => {
   const f = await fixture(t);
+  const { host: cliHost, workItemInstanceId } = await f.store.metadata(f.workItemId);
   const directory = path.join(f.store.workPath(f.workItemId), 'evidence');
   const operation = {
     type: 'operation', id: 'repository-observation-archived-operation',
@@ -450,6 +451,7 @@ test('T-PRD013 real archived history retains original records and rejects change
   };
   const eventContent = {
     type: 'event', id: 'event-archived', workItemId: f.workItemId,
+    cliHost, workItemInstanceId,
     schemaVersion: 1, sequence: 1, kind: 'scope-inclusion',
     effect: { itemId: 'archived-item' }, sourceReceiptId: 'receipt-archived',
     sourceReceiptDigest: digest('fixture receipt'), inputDigest: digest('fixture input'),

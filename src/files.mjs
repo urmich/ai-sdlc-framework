@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { canonical, digest, newId, parseJson, LIMITS, requireThat } from './core.mjs';
+import { canonical, digest, newId, parseJson, persistedJsonBudget, LIMITS, requireThat } from './core.mjs';
 import { isWindowsDevicePath, sameNativePath, withinNativePath } from './platform.mjs';
 import { beginInstallActivity, finishInstallActivity } from './install-progress.mjs';
 
@@ -30,6 +30,45 @@ export async function canonicalPath(file) {
 }
 export function within(root, file) {
   return withinNativePath(root, file);
+}
+const swapAsciiCase = name => name.replace(/[A-Za-z]/gu, char =>
+  char === char.toLowerCase() ? char.toUpperCase() : char.toLowerCase());
+async function caseAliases(file, stat) {
+  try {
+    const alias = await fs.lstat(path.join(path.dirname(file), swapAsciiCase(path.basename(file))), { bigint: true });
+    return alias.dev === stat.dev && alias.ino === stat.ino;
+  } catch (error) { if (error.code !== 'ENOENT') throw error; return false; }
+}
+async function caseInsensitiveVolume(directory) {
+  const device = (await fs.lstat(directory, { bigint: true })).dev;
+  for (let current = directory; path.dirname(current) !== current; current = path.dirname(current)) {
+    const parent = await fs.lstat(path.dirname(current), { bigint: true });
+    if (parent.dev !== device) break;
+    if (/[A-Za-z]/u.test(path.basename(current))) return caseAliases(current, await fs.lstat(current, { bigint: true }));
+  }
+  for (const entry of await fs.readdir(directory)) {
+    if (!/[A-Za-z]/u.test(entry)) continue;
+    const file = path.join(directory, entry);
+    const stat = await fs.lstat(file, { bigint: true });
+    if (stat.dev === device) return caseAliases(file, stat);
+  }
+  requireThat(false, 'PATH', 'Cannot establish Test Plan filesystem case behavior on this volume');
+}
+export async function destinationIdentity(target, { platform = process.platform } = {}) {
+  const canonical = await canonicalPath(target);
+  let existingDir = path.dirname(canonical);
+  while (true) {
+    try {
+      requireThat((await fs.lstat(existingDir)).isDirectory(), 'PATH', 'Test Plan parent is not a directory');
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT' || path.dirname(existingDir) === existingDir) throw error;
+      existingDir = path.dirname(existingDir);
+    }
+  }
+  const key = platform === 'win32' ? path.win32.normalize(canonical).toLowerCase() :
+    platform === 'darwin' && await caseInsensitiveVolume(existingDir) ? canonical.toLowerCase() : path.posix.normalize(canonical);
+  return { canonicalPath: canonical, existingDir, keyDigest: digest(key) };
 }
 export async function safePath(root, relative) {
   requireThat(typeof relative === 'string' && relative && !path.isAbsolute(relative), 'PATH', 'Expected a relative path');
@@ -188,12 +227,43 @@ export async function atomicWrite(file, content, {
     await fs.rm(temporary, { force: true });
   }
 }
-export async function writeJson(file, value, options) { await atomicWrite(file, `${canonical(value)}\n`, options); }
+export async function writeJson(file, value, { limit = LIMITS.input, ...options } = {}) {
+  await atomicWrite(file, `${canonical(persistedJsonBudget(value, limit, 'Persisted JSON'))}\n`, options);
+}
+
+export async function publishExclusiveJson(file, value, limit = LIMITS.input) {
+  const bytes = `${canonical(persistedJsonBudget(value, limit, 'Persisted JSON'))}\n`;
+  const directory = path.dirname(file);
+  await privateDirectory(directory);
+  requireThat(sameNativePath(await canonicalPath(file), path.resolve(file)), 'PATH',
+    'Exclusive publication must not traverse symlinks');
+  const temporary = `${file}.${newId('publish')}.candidate`;
+  let handle;
+  try {
+    handle = await fs.open(temporary, 'wx', 0o600);
+    await handle.writeFile(bytes);
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await fs.link(temporary, file);
+    await syncDirectory(directory);
+  } finally {
+    if (handle) await handle.close();
+    await fs.rm(temporary, { force: true });
+  }
+}
 
 function confirmedDead(owner) {
   if (!owner || owner.host !== os.hostname() || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 || !owner.token) return false;
   try { process.kill(owner.pid, 0); return false; }
   catch (error) { if (error.code === 'ESRCH') return true; if (error.code === 'EPERM') return false; throw error; }
+}
+export function currentHostDigest() { return digest(os.hostname()).slice(0, 16); }
+export function isLocalPidDead(owner) {
+  return owner && Object.hasOwn(owner, 'h') ?
+    owner.h === currentHostDigest() && owner.p <= 0x7fffffff &&
+      confirmedDead({ host: os.hostname(), pid: owner.p, token: 'guard' }) :
+    confirmedDead(owner);
 }
 function competingWindowsLockRead(error) {
   return process.platform === 'win32' &&
@@ -360,8 +430,7 @@ export async function updateJson(file, initial, update, { expectedRevision, limi
     if (expectedRevision !== undefined) requireThat(before.revision === expectedRevision, 'STALE', 'Revision changed; recompute the update');
     const after = await update(structuredClone(before));
     after.revision = before.revision + 1;
-    requireThat(Buffer.byteLength(canonical(after)) <= limit, 'CAPACITY', `Store exceeds ${limit} bytes`);
-    await writeJson(file, after);
+    await writeJson(file, after, { limit });
     return after;
   }, lockOptions);
 }
@@ -395,9 +464,16 @@ export async function* readJsonEntries(directory, { limit = LIMITS.input } = {})
     }
   }
 }
-export async function immutableJson(file, value, options) {
-  const old = await readJson(file, { optional: true });
+export async function immutableJson(file, value, { trailingNewline = true, limit = LIMITS.input, ...options } = {}) {
+  const old = await readJson(file, { optional: true, limit });
   requireThat(!old || digest(old) === digest(value), 'ID_CONFLICT', 'Immutable identifier reused with different content');
-  if (!old) await writeJson(file, value, options);
+  if (!old) {
+    if (trailingNewline) await writeJson(file, value, { limit, ...options });
+    else {
+      const content = canonical(value);
+      requireThat(Buffer.byteLength(content, 'utf8') <= limit, 'CAPACITY', 'Immutable JSON exceeds its limit');
+      await atomicWrite(file, content, options);
+    }
+  }
   return old ?? value;
 }

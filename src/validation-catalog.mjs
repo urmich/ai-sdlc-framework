@@ -226,9 +226,12 @@ export function cycleTests(cycle) {
 export function catalogBindingDigest(specification) {
   return digest(specification.bindings.map(({ snapshotRef, ...binding }) => binding));
 }
+export function catalogSpecificationMatches(cycle, specification) {
+  return cycle.testSpecDigest === specification.digest && (cycle.storageVersion !== 2 ||
+    catalogBindingDigest(cycleCatalog(cycle)) === catalogBindingDigest(specification));
+}
 export function requireCatalogSpecification(cycle, specification) {
   if (cycle.storageVersion !== 2) return;
-  requireThat(cycle.testSpecDigest === specification.digest &&
-    catalogBindingDigest(cycleCatalog(cycle)) === catalogBindingDigest(specification),
+  requireThat(catalogSpecificationMatches(cycle, specification),
   'STALE', 'Canonical catalog source or specification changed; restart validation');
 }

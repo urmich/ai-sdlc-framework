@@ -89,7 +89,7 @@ test('T-17 F06 supported input hooks preserve complete input and multi-effect re
 });
 
 test('T-17 F06 legacy receipts permit existing replay but no new authority', async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { legacyCopilot: true });
   const input = 'Authorize execution of the isolated discovery.';
   const receipt = await captureReceipt(f.store, { sessionId: f.sessionId,
     source: 'userPromptSubmitted', input });
@@ -181,7 +181,7 @@ test('T-18 pruning a missing checkpoint preserves the recovery barrier', async t
   assert.equal((await f.store.load(f.workItemId)).recoveryRequired, false);
 });
 test('T-15 legacy push authority remains readable but cannot authorize a new push', async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { legacyCopilot: true });
   const input = 'User authorizes a legacy broad push grant.';
   const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input });
   const legacy = { type: 'event', schemaVersion: 1,

@@ -91,26 +91,32 @@ async function deliveredMonitor(store, record) {
   'EVIDENCE', 'Delivery receipt does not match the exact monitor notice');
   return { ...record, notice: receipt.notice };
 }
-export async function readMonitor(store, key) {
-  return deliveredMonitor(store, await readStoredMonitor(store, key));
+function monitorRequest(mutate, action) {
+  return (store, ...args) => store.withRuntimeLease({
+    mutate: typeof mutate === 'function' ? mutate(...args) : mutate,
+  }, () => action(store, ...args));
 }
-export async function readActiveMonitor(store, key) {
+
+export const readMonitor = monitorRequest(false, async (store, key) => {
+  return deliveredMonitor(store, await readStoredMonitor(store, key));
+});
+export const readActiveMonitor = monitorRequest(false, async (store, key) => {
   return deliveredMonitor(store, await readJson(monitorPath(store, key), {
     optional: true,
     limit: LIMITS.record + 1,
   }));
-}
-export async function withMonitorLocks(store, runKeys, action) {
+});
+export const withMonitorLocks = monitorRequest(true, async (store, runKeys, action) => {
   const keys = [...new Set(runKeys)].sort();
   for (const key of keys) id(key);
   const acquire = index => index === keys.length ? action() :
     withLock(`${monitorPath(store, keys[index])}.lock`, () =>
       acquire(index + 1));
   return acquire(0);
-}
-export async function readMonitorAssociation(store, input) {
+});
+export const readMonitorAssociation = monitorRequest(false, (store, input) => {
   return readJson(associationPath(store, input), { optional: true, limit: LIMITS.record + 1 });
-}
+});
 
 function currentPr(records, candidate) {
   const matching = records.filter(record => record.type === 'pr-observation' &&
@@ -192,7 +198,8 @@ function validatedCheckAssociation(input, monitor, pr) {
   }
   return identity;
 }
-export async function associateMonitor(store, input) {
+export const associateMonitor = monitorRequest(true, associateMonitorLeased);
+async function associateMonitorLeased(store, input) {
   object(input, ['runKey', 'workItemId', 'prRecordId', 'checkId', 'sourceRevision', 'targetRevision', 'evidenceRef',
     'prObservationKey', 'localRepositoryPath', 'remoteRepositoryURL', 'requiredCheckRef',
     'checkResultRef', 'producerRef', 'testedRevision', 'mergeContext', 'evidence'],
@@ -246,7 +253,8 @@ export async function associateMonitor(store, input) {
       return association;
     }));
 }
-export async function attachMonitor(store, input) {
+export const attachMonitor = monitorRequest(true, attachMonitorLeased);
+async function attachMonitorLeased(store, input) {
   object(input, ['identity', 'origin', 'reportingReceiptId', 'workItemId', 'cycleId',
     'candidateDigest', 'environment', 'prRecordId', 'checkId', 'sourceRevision', 'targetRevision',
     'associationEvidenceRef', 'schedulerAvailable', 'readAvailable'],
@@ -320,7 +328,8 @@ export async function attachMonitor(store, input) {
     targetRevision: input.targetRevision, evidenceRef: input.associationEvidenceRef });
   return record;
 }
-export async function claimMonitor(store, input) {
+export const claimMonitor = monitorRequest(true, claimMonitorLeased);
+async function claimMonitorLeased(store, input) {
   object(input, ['runKey', 'workerId', 'replaceInterrupted'], ['runKey', 'workerId']);
   id(input.workerId);
   return updateMonitor(store, input.runKey, record => {
@@ -338,7 +347,8 @@ export async function claimMonitor(store, input) {
     return record;
   });
 }
-export async function refreshMonitorCapabilities(store, input) {
+export const refreshMonitorCapabilities = monitorRequest(true, refreshMonitorCapabilitiesLeased);
+async function refreshMonitorCapabilitiesLeased(store, input) {
   object(input, ['runKey', 'schedulerAvailable', 'readAvailable', 'evidenceRef'],
     ['runKey', 'schedulerAvailable', 'readAvailable', 'evidenceRef']);
   requireThat(typeof input.schedulerAvailable === 'boolean' && typeof input.readAvailable === 'boolean',
@@ -368,7 +378,8 @@ function verifyClaim(record, input) {
   requireThat(record.capability.schedulerAvailable === true && record.capability.readAvailable === true,
     'CAPABILITY', 'Monitoring scheduler/read capability is unavailable');
 }
-export async function beginPoll(store, input) {
+export const beginPoll = monitorRequest(true, beginPollLeased);
+async function beginPollLeased(store, input) {
   object(input, ['runKey', 'workerId', 'claimGeneration'], ['runKey', 'workerId', 'claimGeneration']);
   return updateMonitor(store, input.runKey, record => {
     verifyClaim(record, input);
@@ -382,7 +393,8 @@ export async function beginPoll(store, input) {
     return record;
   });
 }
-export async function observeMonitor(store, input) {
+export const observeMonitor = monitorRequest(true, observeMonitorLeased);
+async function observeMonitorLeased(store, input) {
   object(input, ['runKey', 'workerId', 'claimGeneration', 'identity', 'status',
     'evidenceRef', 'error', 'pollGeneration', 'evidence', 'evidenceFilePath',
     'checkResults', 'checkObservation'],
@@ -507,7 +519,8 @@ function updateMonitor(store, runKeyValue, update) {
     return assertMonitorRecordSize({ ...after, revision: after.revision + 1 });
   }, { limit: LIMITS.record });
 }
-export async function verifyMonitorLink(store, input) {
+export const verifyMonitorLink = monitorRequest(true, verifyMonitorLinkLeased);
+async function verifyMonitorLinkLeased(store, input) {
   object(input, ['runKey', 'adapterId', 'observation', 'evidenceRef'],
     ['runKey', 'adapterId', 'observation', 'evidenceRef']);
   text(input.adapterId, 'provider adapter ID');
@@ -593,7 +606,8 @@ async function mutateActiveMonitor(store, runKey, update, {
     return after;
   });
 }
-export async function monitorNotice(store, input) {
+export const monitorNotice = monitorRequest(input => input?.deliveredRef !== undefined, monitorNoticeLeased);
+async function monitorNoticeLeased(store, input) {
   object(input, ['runKey', 'deliveredRef', 'noticeGeneration'], ['runKey']);
   const record = input.deliveredRef === undefined ?
     await readMonitor(store, input.runKey) :
@@ -638,7 +652,8 @@ export async function monitorNotice(store, input) {
     link: record.link, notice: record.notice, nextPollAt: record.nextPollAt, gapCount: record.gapCount,
     message: `${record.origin === 'user-reported' ? 'Attached monitoring to user-reported' : 'Monitoring framework-triggered'} execution ${record.identity.executionRef}${record.identity.definitionRef ? ` of definition ${record.identity.definitionRef}` : ''}: ${record.runStatus}. ${record.monitorStatus === 'active' ? `Polling every ${pollIntervalSeconds} seconds.` : `Monitoring ${record.monitorStatus}.`} ${record.link.status === 'verified' ? record.link.url : 'Run link verification pending or unavailable.'}` };
 }
-export async function interruptMonitor(store, input) {
+export const interruptMonitor = monitorRequest(true, interruptMonitorLeased);
+async function interruptMonitorLeased(store, input) {
   object(input, ['runKey', 'reason'], ['runKey', 'reason']);
   return updateMonitor(store, input.runKey, record => {
     record.monitorStatus = 'interrupted'; record.inFlight = false; record.claimGeneration++;
@@ -647,7 +662,8 @@ export async function interruptMonitor(store, input) {
     return record;
   });
 }
-export async function dueMonitors(store) {
+export const dueMonitors = monitorRequest(false, dueMonitorsLeased);
+async function dueMonitorsLeased(store) {
   const directory = path.join(store.runtime, 'pipeline-monitors');
   const due = [];
   for (const name of await listJson(directory)) {
@@ -704,7 +720,8 @@ async function monitorDependencyRecords(store, workItemId) {
     'RECOVERY', 'Retain monitor evidence needed for incomplete recovery');
   return records;
 }
-export async function pruneMonitor(store, input) {
+export const pruneMonitor = monitorRequest(true, pruneMonitorLeased);
+async function pruneMonitorLeased(store, input) {
   object(input, ['runKey'], ['runKey']);
   const file = monitorPath(store, input.runKey);
   return withLock(`${file}.lock`, async () => {

@@ -181,8 +181,10 @@ for (const consumer of ['facts-reference', 'audit-reference', 'recovery']) {
       }));
     } else {
       consumerIds = ['event-consumer', 'audit-consumer'];
+      const { host: cliHost, workItemInstanceId } = await f.store.metadata(f.workItemId);
       const event = {
         type: 'event', id: consumerIds[0], workItemId: f.workItemId,
+        cliHost, workItemInstanceId,
         schemaVersion: 1, sequence: 1, kind: 'review-result',
         effect: {
           cycleId: 'cycle-history', candidateDigest: 'c'.repeat(64),

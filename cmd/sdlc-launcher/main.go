@@ -139,6 +139,15 @@ func launch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sdlc: %v\n", err)
 		return 1
 	}
+	for i, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--host" && (i+1 == len(args) || args[i+1] != "copilot") ||
+			strings.HasPrefix(arg, "--host=") && arg != "--host=copilot" {
+			return fail(errors.New("standalone distribution supports GitHub Copilot CLI only"))
+		}
+	}
 	executable, err := os.Executable()
 	if err != nil {
 		return fail(err)

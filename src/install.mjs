@@ -2,23 +2,27 @@ import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { LIMITS, canonical, digest, id, object, requireThat, SdlcError, text } from './core.mjs';
+import { LIMITS, canonical, digest, id, object, persistedJsonBudget, requireThat, SdlcError, text } from './core.mjs';
 import { atomicWrite, canonicalPath, exists, readBytes, readJson,
   recoverDeadLock, safePath, updateJson, withLock, within,
   writeJson } from './files.mjs';
 import { platformCapabilities } from './platform.mjs';
 import { checkPackagedDocumentation, rebaseDocumentationLinks } from './documentation-links.mjs';
 import { installPhase, installProgress, observeInstallOperation, observeInstallPhase } from './install-progress.mjs';
+import { CLAUDE_HOOK_EVENTS, DEFAULT_HOST, HOSTS, INSTALL_LOCK, drainRuntimeLeases, hostRecord,
+  isCreditedReceiptSource, renderHostProse, requireHostOwnership, statOrMissing, validateCliHost } from './hosts.mjs';
+import { inspectSettingsDoctor, planSettingsInstall, planSettingsPurge,
+  planSettingsUninstall, validateClaudeHooks } from './claude-settings.mjs';
+import { inspectInputGuards } from './hooks.mjs';
 
 const SOURCE_ROOT = fileURLToPath(new URL('../', import.meta.url));
-const INSTALL_LOCK = '.ai-sdlc-framework.install.lock';
 const MAX_PROCESS_ID = 0x7fffffff;
 const INVALID_LOCK_STALE_MS = 1000;
 const REQUIRED_INSTALLED_FILES = [
   'sdlc/bin/sdlc.mjs',
   ...['artifacts', 'audit', 'authority', 'checks', 'cli', 'cli-arguments', 'core', 'decisions',
     'coverage', 'coverage-cli', 'current-evidence', 'evidence', 'external-results', 'files', 'gate', 'git', 'hooks',
-    'documentation-links', 'host-invocations', 'install', 'install-progress', 'monitor-evidence', 'monitors',
+    'documentation-links', 'host-invocations', 'hosts', 'claude-settings', 'install', 'install-progress', 'monitor-evidence', 'monitors',
     'observation-retention', 'operations',
     'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
@@ -53,6 +57,21 @@ async function prepareMaintenanceHome(store) {
 }
 function installLock(store) {
   return path.join(store.home, INSTALL_LOCK);
+}
+function instructionsName(store) { return HOSTS[store.cliHost].instructionsFile; }
+function instructionsLimit(store) { return store.cliHost === 'claude' ? LIMITS.artifact : LIMITS.input; }
+async function withMaintenanceLock(store, action, { purge = false } = {}) {
+  store.home = await canonicalPath(store.home);
+  const options = { allowRedirectedParents: purge };
+  await requireHostOwnership(store.home, store.cliHost, options);
+  await prepareMaintenanceHome(store);
+  const lock = installLock(store);
+  if (purge) await preparePurgeLock(lock);
+  return withLock(lock, async () => {
+    await drainRuntimeLeases(store.home);
+    await requireHostOwnership(store.home, store.cliHost, options);
+    return action();
+  });
 }
 async function purgeOwnedPath(root, relative) {
   requireThat(typeof relative === 'string' && relative &&
@@ -200,6 +219,14 @@ function validateOwnershipManifest(manifest) {
     (manifest.version === undefined ||
       typeof manifest.version === 'string' && manifest.version.length > 0),
   'INSTALL_CONFLICT', 'Malformed ownership metadata');
+  requireThat(manifest.host === undefined || manifest.host === 'copilot' || manifest.host === 'claude',
+    'INSTALL_CONFLICT', 'Invalid installed CLI ownership');
+  if (manifest.host === 'claude') {
+    requireThat(manifest.instructionsFile === 'CLAUDE.md' &&
+      !Object.hasOwn(manifest.files, 'settings.json') && !Object.hasOwn(manifest.files, 'CLAUDE.md'),
+    'INSTALL_CONFLICT', 'Shared Claude configuration cannot be an owned file');
+    validateClaudeHooks(manifest.claudeHooks);
+  }
 }
 async function readOwnershipManifest(file) {
   if (!(await exists(file))) return null;
@@ -208,6 +235,9 @@ async function readOwnershipManifest(file) {
   return manifest;
 }
 export async function selectMaintenanceSource(store, input) {
+  return store.withRuntimeLease({ mutate: true }, () => applyMaintenanceSource(store, input));
+}
+async function applyMaintenanceSource(store, input) {
   object(input, ['sessionId', 'receiptId', 'input', 'sourceRoot'],
     ['sessionId', 'receiptId', 'input', 'sourceRoot']);
   const sessionId = id(input.sessionId, 'session ID');
@@ -216,7 +246,7 @@ export async function selectMaintenanceSource(store, input) {
   const receipt = await readJson(path.join(store.runtime, 'sessions', sessionId,
     'receipts', `${receiptId}.json`));
   requireThat(receipt.sessionId === sessionId &&
-    ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
+    isCreditedReceiptSource(store.cliHost, receipt.source) &&
     receipt.inputDigest === digest(input.input) &&
     receipt.captureProvenance === 'supported-input-hook',
   'PROVENANCE', 'Maintenance source selection requires the matching captured user input');
@@ -236,7 +266,7 @@ export async function selectMaintenanceSource(store, input) {
     });
   return { selected: true, sessionId, sourceRoot, frameworkVersion: pkg.version };
 }
-async function distributionOperation(home, sourceRoot) {
+async function distributionOperation(home, sourceRoot, cliHost) {
   const files = new Map();
   const entry = path.join(home, 'sdlc', 'bin', 'sdlc.mjs');
   const substitutions = {
@@ -251,12 +281,20 @@ async function distributionOperation(home, sourceRoot) {
     LIFECYCLE_INTENT_INSTRUCTIONS: path.join(home, 'sdlc',
       'lifecycle-intent.md'),
   };
-  const render = content => {
-    let text = canonicalInstalledText(content).toString('utf8');
+  const renderPathTokens = text => {
     for (const [marker, value] of Object.entries(substitutions)) {
       text = text.replaceAll(`{{${marker}}}`, () =>
         JSON.stringify(value).replaceAll('`', '\\u0060'));
     }
+    return text;
+  };
+  const proseFiles = new Set(['skills/sdlc/SKILL.md', 'skills/sdlc-coding/SKILL.md',
+    'skills/sdlc-test-design/SKILL.md', 'sdlc/templates/test-plan.md', 'sdlc/lifecycle-intent.md',
+    HOSTS[cliHost].instructionsFile]);
+  const render = (content, target, paths = false) => {
+    let text = canonicalInstalledText(content).toString('utf8');
+    if (paths) text = renderPathTokens(text);
+    if (proseFiles.has(target)) text = renderHostProse(text, cliHost, home);
     return Buffer.from(text);
   };
   for (const directory of ['bin', 'src']) {
@@ -277,16 +315,18 @@ async function distributionOperation(home, sourceRoot) {
           path.posix.join(directory, relative.split(path.sep).join('/')) :
           path.posix.join('sdlc', directory, relative.split(path.sep).join('/'));
         const content = await readBytes(path.join(sourceRoot, 'assets', directory, relative));
-        return [target, directory === 'skills' ? render(content) : canonicalInstalledText(content)];
+        return [target, render(content, target, directory === 'skills')];
       });
     for (const [target, content] of additions) files.set(target, content);
   }
-  const hooks = await readJson(path.join(sourceRoot, 'assets', 'hooks', 'sdlc.json'));
-  for (const handlers of Object.values(hooks.hooks)) for (const handler of handlers) {
-    handler.exec = process.execPath;
-    handler.args = [...handler.args.map(arg => arg === '__SDLC_ENTRY__' ? entry : arg), '--home', home];
+  if (cliHost === 'copilot') {
+    const hooks = await readJson(path.join(sourceRoot, 'assets', 'hooks', 'sdlc.json'));
+    for (const handlers of Object.values(hooks.hooks)) for (const handler of handlers) {
+      handler.exec = process.execPath;
+      handler.args = [...handler.args.map(arg => arg === '__SDLC_ENTRY__' ? entry : arg), '--home', home];
+    }
+    files.set('hooks/sdlc.json', Buffer.from(`${canonical(hooks)}\n`));
   }
-  files.set('hooks/sdlc.json', Buffer.from(`${canonical(hooks)}\n`));
   const documents = await filesUnder(path.join(sourceRoot, 'docs'));
   const documentContents = await readInstallInputs(documents, relative =>
     readBytes(path.join(sourceRoot, 'docs', relative), LIMITS.artifact));
@@ -313,17 +353,19 @@ async function distributionOperation(home, sourceRoot) {
       `sdlc/${source}`, `sdlc/${name}`);
     files.set(`sdlc/${name}`, Buffer.from(installed));
   }
-  files.set('sdlc/lifecycle-intent.md', canonicalInstalledText(
-    await readBytes(path.join(sourceRoot, 'assets', 'lifecycle-intent.md'))));
+  files.set('sdlc/lifecycle-intent.md', render(
+    await readBytes(path.join(sourceRoot, 'assets', 'lifecycle-intent.md')), 'sdlc/lifecycle-intent.md'));
+  const { instructionsFile } = HOSTS[cliHost];
   const instructions = render(
-    await readBytes(path.join(sourceRoot, 'assets', 'instructions.md'))).toString('utf8');
+    await readBytes(path.join(sourceRoot, 'assets', 'instructions.md')), instructionsFile, true).toString('utf8');
   const block = `${BLOCK_START}\n${instructions.trimEnd()}\n${BLOCK_END}`;
   for (const relative of REQUIRED_INSTALLED_FILES) {
+    if (relative === 'hooks/sdlc.json' && cliHost === 'claude') continue;
     requireThat(files.has(relative), 'INSTALL',
       `Replacement package is incomplete: missing ${relative}`);
   }
   const documentation = await observeInstallPhase('documentation', () =>
-    checkPackagedDocumentation(files, { managedInstructions: block }));
+    checkPackagedDocumentation(files, { managedInstructions: block, instructionsFile }));
   requireThat(documentation.diagnostics.length === 0, 'INSTALL',
     `Replacement package has invalid documentation: ${documentation.diagnostics.join('; ')}`);
   const pkg = JSON.parse(files.get('sdlc/package.json').toString('utf8'));
@@ -333,6 +375,20 @@ async function distributionOperation(home, sourceRoot) {
   'INSTALL', 'Replacement package metadata is invalid');
   return { files, block };
 }
+
+async function readInstallTarget(file, limit = LIMITS.artifact) {
+  return await statOrMissing(file) ? readBytes(file, limit) : null;
+}
+const sameBytes = (left, right) => left === right || Boolean(left && right && left.equals(right));
+async function applyInstallChange(change) {
+  requireThat(sameBytes(await readInstallTarget(change.target), change.before), 'INSTALL_CONFLICT',
+    `Concurrent edit preserved: ${change.relative}`);
+  if (change.content) await atomicWrite(change.target, change.content, {
+    mode: change.relative === 'sdlc/bin/sdlc.mjs' ? 0o700 : 0o600,
+  });
+  else await fs.unlink(change.target);
+}
+
 async function installLocked(store, {
   sourceRoot = SOURCE_ROOT,
   fault = async () => {},
@@ -341,14 +397,23 @@ async function installLocked(store, {
 } = {}) {
     installPhase('replacement-preflight', 'begin');
     const manifestFile = await safePath(store.home, 'sdlc/install-manifest.json');
+    const beforeManifest = await readInstallTarget(manifestFile, LIMITS.input);
     const previous = await readOwnershipManifest(manifestFile);
-    const { files, block } = prepared ?? await distribution(store.home, sourceRoot);
-    const instructionsFile = await safePath(store.home, 'copilot-instructions.md');
-    const original = await exists(instructionsFile) ? (await readBytes(instructionsFile)).toString('utf8') : '';
+    const { files, block } = prepared ?? await distribution(store.home, sourceRoot, { cliHost: store.cliHost });
+    const claude = store.cliHost === 'claude';
+    const instructionsRelative = instructionsName(store);
+    const instructionsFile = claude ? await purgeOwnedPath(store.home, instructionsRelative) :
+      await safePath(store.home, instructionsRelative);
+    const beforeInstructions = await readInstallTarget(instructionsFile, instructionsLimit(store));
+    const original = beforeInstructions?.toString('utf8') ?? '';
     const owned = ownedBlock(original);
     requireThat(!owned || (previous && owned.text === previous.instructionsBlock), 'INSTALL_CONFLICT', 'Modified/unowned instructions block preserved');
     const nextInstructions = owned ? original.slice(0, owned.start) + block + original.slice(owned.end) :
-      `${original}${original && !original.endsWith('\n') ? '\n' : ''}${original ? '\n' : ''}${block}\n`;
+      appendInstructions(original, block);
+    requireThat(!claude || Buffer.byteLength(nextInstructions) <= LIMITS.artifact,
+      'CAPACITY', 'Claude instructions exceed the installed size limit');
+    const settings = claude ? await planSettingsInstall(store.home,
+      await purgeOwnedPath(store.home, 'settings.json'), previous?.claudeHooks) : null;
     const inspected = await readInstallInputs([...files], async ([relative, content]) => {
       const target = await safePath(store.home, relative);
       const before = await exists(target) ? await readBytes(target, LIMITS.artifact) : null;
@@ -367,85 +432,115 @@ async function installLocked(store, {
         changes.push({ relative, target, before, content: null });
       }
     }
-    if (nextInstructions !== original) changes.push({ relative: 'copilot-instructions.md', target: instructionsFile,
-      before: await exists(instructionsFile) ? Buffer.from(original) : null, content: Buffer.from(nextInstructions) });
+    if (nextInstructions !== original) changes.push({ relative: instructionsRelative, target: instructionsFile,
+      before: beforeInstructions, content: Buffer.from(nextInstructions) });
+    if (settings?.change) changes.push(settings.change);
+    const ownerFile = path.join(store.runtime, 'host.json');
+    const beforeOwner = await readInstallTarget(ownerFile, LIMITS.record);
+    const nextOwner = Buffer.from(`${canonical(hostRecord(store.cliHost))}\n`);
+    const ownerRelative = 'sdlc/runtime/host.json', manifestRelative = 'sdlc/install-manifest.json';
+    if (!sameBytes(beforeOwner, nextOwner)) changes.push({ relative: ownerRelative, target: ownerFile,
+      before: beforeOwner, content: nextOwner });
+    const manifest = { schemaVersion: 1, owner: 'ai-sdlc-framework',
+      version: preparedVersion ?? await sourceVersion(sourceRoot),
+      files: Object.fromEntries([...files].map(([relative, content]) => [relative, digest(content)])), instructionsBlock: block,
+      instructionsOriginallyExisted: previous?.instructionsOriginallyExisted ?? (claude ? beforeInstructions !== null : original !== ''),
+      ...(claude ? { host: store.cliHost, instructionsFile: instructionsRelative, claudeHooks: settings.ownership } : {}) };
+    const nextManifest = Buffer.from(`${canonical(persistedJsonBudget(manifest, LIMITS.input, 'Install manifest'))}\n`);
+    if (changes.length || !sameBytes(beforeManifest, nextManifest)) changes.push({
+      relative: manifestRelative, target: manifestFile, before: beforeManifest, content: nextManifest,
+    });
     installPhase('replacement-preflight', 'end', changes.length);
     const applied = [];
+    let inFlight;
     try {
       installPhase('replacement-writes', 'begin');
       for (const change of changes) {
-        // Recheck immediately before mutation; refuse to overwrite edits made since preflight.
-        const current = await exists(change.target) ? await readBytes(change.target, LIMITS.artifact) : null;
-        requireThat(current?.equals(change.before ?? Buffer.alloc(0)) ?? change.before === null, 'INSTALL_CONFLICT', `Concurrent edit preserved: ${change.relative}`);
-        if (change.content) await atomicWrite(change.target, change.content, { mode: change.relative === 'sdlc/bin/sdlc.mjs' ? 0o700 : 0o600 });
-        else await fs.unlink(change.target);
+        inFlight = change;
+        if (change.relative === manifestRelative) await observeInstallPhase('manifest', () => applyInstallChange(change));
+        else await applyInstallChange(change);
         applied.push(change);
+        inFlight = undefined;
         installProgress('replacement-writes', applied.length);
         await fault(change.relative);
       }
       installPhase('replacement-writes', 'end', applied.length);
-      const manifest = { schemaVersion: 1, owner: 'ai-sdlc-framework',
-        version: preparedVersion ?? await sourceVersion(sourceRoot),
-        files: Object.fromEntries([...files].map(([relative, content]) => [relative, digest(content)])), instructionsBlock: block,
-        instructionsOriginallyExisted: previous?.instructionsOriginallyExisted ?? (original !== '') };
-      await observeInstallPhase('manifest', () => writeJson(manifestFile, manifest));
-      return { installed: true, changedFiles: changes.map(change => change.relative), home: store.home,
-        entry: path.join(store.home, 'sdlc', 'bin', 'sdlc.mjs'), nextAction: 'Restart Copilot CLI, run doctor, and verify supported hook fixtures before relying on enforcement.' };
+      return { installed: true,
+        changedFiles: changes.map(change => change.relative).filter(relative => ![ownerRelative, manifestRelative].includes(relative)),
+        home: store.home, entry: path.join(store.home, 'sdlc', 'bin', 'sdlc.mjs'),
+        nextAction: `Restart ${claude ? 'Claude Code' : 'Copilot CLI'}, run doctor, and verify supported hook fixtures before relying on enforcement.` };
     } catch (error) {
-      const preserved = [];
-      for (const change of applied.reverse()) {
-        const current = await exists(change.target) ? await readBytes(change.target, LIMITS.artifact) : null;
-        const unchanged = change.content ? current?.equals(change.content) : current === null;
-        if (!unchanged) { preserved.push(change.relative); continue; }
-        if (change.before) await atomicWrite(change.target, change.before, { mode: change.relative === 'sdlc/bin/sdlc.mjs' ? 0o700 : 0o600 });
-        else if (current) await fs.unlink(change.target);
+      const preserved = [], rollbackFailures = [];
+      const attempted = inFlight ? [...applied, inFlight] : applied;
+      for (const change of attempted.reverse()) {
+        try {
+          const current = await readInstallTarget(change.target);
+          if (sameBytes(current, change.before)) continue;
+          if (!sameBytes(current, change.content)) { preserved.push(change.relative); continue; }
+          await applyInstallChange({ ...change, content: change.before, before: current });
+        } catch (rollbackError) {
+          rollbackFailures.push({ path: change.relative, code: rollbackError.code ?? 'ERROR' });
+        }
       }
-      throw new SdlcError('INSTALL_FAILED', error.message, { preservedConcurrentEdits: preserved });
+      throw new SdlcError('INSTALL_FAILED', error.message, { preservedConcurrentEdits: preserved,
+        ...(rollbackFailures.length ? { rollbackFailures } : {}) });
     }
 }
 async function installOperation(store, options = {}) {
   store.home = await canonicalPath(store.home);
+  await requireHostOwnership(store.home, store.cliHost);
   const sourceRoot = options.sourceRoot ?? SOURCE_ROOT;
-  const prepared = await distribution(store.home, sourceRoot);
+  const prepared = await distribution(store.home, sourceRoot, { cliHost: store.cliHost });
   const preparedVersion = JSON.parse(prepared.files.get('sdlc/package.json').toString('utf8')).version;
-  await store.ready();
   installPhase('install-lock', 'begin');
-  const result = await withLock(installLock(store), () => {
+  const result = await withMaintenanceLock(store, () => {
     installPhase('install-lock', 'end');
     return installLocked(store, { ...options, prepared, preparedVersion });
   });
   installPhase('lock-release', 'end');
   return result;
 }
+function appendInstructions(original, block) {
+  return `${original}${original && !original.endsWith('\n') ? '\n' : ''}${original ? '\n' : ''}${block}\n`;
+}
 async function cleanInstallOperation(store, {
   sourceRoot = SOURCE_ROOT,
   fault = async () => {},
 } = {}) {
   store.home = await canonicalPath(store.home);
+  await requireHostOwnership(store.home, store.cliHost, { allowRedirectedParents: true });
   const source = await canonicalPath(sourceRoot);
   const executingSource = await canonicalPath(SOURCE_ROOT);
   requireThat(!within(store.home, executingSource), 'INSTALL_CONFLICT',
-    'Clean installation must execute from a package outside COPILOT_HOME');
+    `Clean installation must execute from a package outside ${HOSTS[store.cliHost].homeVariable}`);
   requireThat(!within(store.home, source), 'INSTALL_CONFLICT',
-    'Clean installation source must be outside COPILOT_HOME');
-  const prepared = await distribution(store.home, source);
+    `Clean installation source must be outside ${HOSTS[store.cliHost].homeVariable}`);
+  const prepared = await distribution(store.home, source, { cliHost: store.cliHost });
   const preparedVersion = JSON.parse(prepared.files.get('sdlc/package.json').toString('utf8')).version;
-  await prepareMaintenanceHome(store);
-  const lock = installLock(store);
   installPhase('purge-lock', 'begin');
-  await preparePurgeLock(lock);
-  const result = await withLock(lock, async () => {
+  const result = await withMaintenanceLock(store, async () => {
     installPhase('purge-lock', 'end');
     await prepareLegacyInstallLock(store);
-    const purge = await purgeLocked(store);
+    const plan = await observeInstallPhase('purge-preflight', () => preflightPurge(store));
+    if (store.cliHost === 'claude') {
+      const instructionsFile = await purgeOwnedPath(store.home, instructionsName(store));
+      const userText = plan.instructions ? (plan.instructions.next.trim() ? plan.instructions.next : '') :
+        (await readInstallTarget(instructionsFile, LIMITS.artifact))?.toString('utf8') ?? '';
+      requireThat(Buffer.byteLength(appendInstructions(userText, prepared.block)) <= LIMITS.artifact,
+        'CAPACITY', 'Replacing Claude instructions would exceed the installed size limit');
+      const settingsFile = await purgeOwnedPath(store.home, 'settings.json');
+      await planSettingsInstall(store.home, settingsFile, undefined, {
+        projected: plan.settings?.change ? plan.settings.change.content : undefined,
+      });
+    }
+    const purge = await purgeLocked(store, plan);
     try {
-      await store.ready();
       const installed = await installLocked(store, {
         sourceRoot: source,
         fault,
         prepared,
         preparedVersion,
-      });
+      }, { purge: true });
       return {
         ...installed,
         purgedExisting: true,
@@ -461,6 +556,8 @@ async function cleanInstallOperation(store, {
   return result;
 }
 async function uninstallLocked(store) {
+    const name = instructionsName(store);
+    const claude = store.cliHost === 'claude';
     const manifestLiteral = await purgeOwnedPath(store.home,
       'sdlc/install-manifest.json');
     try {
@@ -481,6 +578,9 @@ async function uninstallLocked(store) {
     const files = manifest ? manifest.files : {};
     const removed = [], preserved = [];
     const remaining = {};
+    const settings = claude ? await planSettingsUninstall(store.home,
+      await purgeOwnedPath(store.home, 'settings.json'), manifest?.claudeHooks) : null;
+    if (settings) preserved.push(...settings.preserved);
     for (const relative of Object.keys(files)) {
       const literal = await purgeOwnedPath(store.home, relative);
       let stat;
@@ -494,17 +594,25 @@ async function uninstallLocked(store) {
         `Non-file ownership entry preserved: ${relative}`);
       await readBytes(literal, LIMITS.artifact);
     }
-    const instructionPreflight = await purgeOwnedPath(store.home,
-      'copilot-instructions.md');
+    const instructionPreflight = await purgeOwnedPath(store.home, name);
     try {
       const stat = await fs.lstat(instructionPreflight);
       if (!stat.isSymbolicLink()) {
-        ownedBlock((await readBytes(instructionPreflight)).toString('utf8'));
+        ownedBlock((await readBytes(instructionPreflight, instructionsLimit(store))).toString('utf8'));
       }
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
+    if (settings?.change) {
+      await applyInstallChange(settings.change);
+      removed.push('settings.json:owned-hooks');
+    }
     for (const [relative, hash] of Object.entries(files)) {
+      if (settings?.preserveRuntime && /^(?:sdlc\/(?:src|bin)\/|sdlc\/package\.json$)/u.test(relative)) {
+        remaining[relative] = hash;
+        preserved.push(relative);
+        continue;
+      }
       const literal = await purgeOwnedPath(store.home, relative);
       try {
         if ((await fs.lstat(literal)).isSymbolicLink()) {
@@ -525,56 +633,71 @@ async function uninstallLocked(store) {
       }
       await fs.unlink(target); removed.push(relative);
     }
-    const instructionsLiteral = await purgeOwnedPath(store.home,
-      'copilot-instructions.md');
+    const instructionsLiteral = await purgeOwnedPath(store.home, name);
     try {
       if ((await fs.lstat(instructionsLiteral)).isSymbolicLink()) {
-        preserved.push('copilot-instructions.md:symlink');
+        preserved.push(`${name}:symlink`);
       }
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
     const instructionsFile = preserved.includes(
-      'copilot-instructions.md:symlink') ? null :
-      await safePath(store.home, 'copilot-instructions.md');
+      `${name}:symlink`) ? null :
+      await safePath(store.home, name);
     if (instructionsFile && await exists(instructionsFile)) {
-      const original = (await readBytes(instructionsFile)).toString('utf8');
+      const original = (await readBytes(instructionsFile, instructionsLimit(store))).toString('utf8');
       const block = ownedBlock(original);
-      if (block && block.text !== manifest?.instructionsBlock) preserved.push('copilot-instructions.md:modified-owned-block');
+      if (block && block.text !== manifest?.instructionsBlock) preserved.push(`${name}:modified-owned-block`);
       else if (block) {
         const next = original.slice(0, block.start) + original.slice(block.end);
         if (!manifest?.instructionsOriginallyExisted && !next.trim()) await fs.unlink(instructionsFile);
         else await atomicWrite(instructionsFile, next);
-        removed.push('copilot-instructions.md:owned-block');
+        removed.push(`${name}:owned-block`);
       }
     }
     if (manifest) {
-      if (preserved.length) await writeJson(manifestFile, { ...manifest, files: remaining });
+      if (settings?.preserveRuntime) preserved.push('sdlc/install-manifest.json');
+      if (preserved.length) await writeJson(manifestFile, { ...manifest, files: remaining,
+        ...(settings ? { claudeHooks: { ...manifest.claudeHooks, handlers: settings.retained } } : {}) });
       else await fs.unlink(manifestFile);
     }
     return {
-      uninstalled: preserved.length === 0,
+      uninstalled: preserved.length === 0 && !settings?.preserveRuntime,
       removed,
       preserved,
-      reason: !manifest ? 'No ownership manifest was present.' : undefined,
+      reason: !manifest ? 'No ownership manifest was present.' : settings?.preserveRuntime ?
+        'A retained hook may use the framework runtime. Edit or remove the hook in settings.json before uninstalling again, or explicitly purge.' : undefined,
     };
 }
 async function preflightPurge(store) {
+  const name = instructionsName(store);
+  const claude = store.cliHost === 'claude';
+  let settings = null;
+  if (claude) {
+    let manifest;
+    try { manifest = await readOwnershipManifest(await purgeOwnedPath(store.home, 'sdlc/install-manifest.json')); }
+    catch (error) {
+      if (!['INSTALL_CONFLICT', 'CAPACITY', 'JSON', 'PATH'].includes(error.code)) throw error;
+    }
+    settings = await planSettingsPurge(store.home,
+      await purgeOwnedPath(store.home, 'settings.json'), manifest?.claudeHooks);
+  }
   const instructionsEntry = await purgeOwnedPath(store.home,
-    'copilot-instructions.md');
+    name);
   let instructions = null;
   let instructionsFile = instructionsEntry;
   let instructionsSymlink = false;
   try {
     instructionsSymlink = (await fs.lstat(instructionsEntry)).isSymbolicLink();
     if (instructionsSymlink) {
-      instructionsFile = await safePath(store.home, 'copilot-instructions.md');
+      requireThat(!claude, 'PATH', 'Refusing to purge a shared CLAUDE.md through a symlink');
+      instructionsFile = await safePath(store.home, name);
     }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
   if (await exists(instructionsFile)) {
-    const original = (await readBytes(instructionsFile)).toString('utf8');
+    const original = (await readBytes(instructionsFile, instructionsLimit(store))).toString('utf8');
     const block = ownedBlock(original);
     if (block) {
       let before = original.slice(0, block.start);
@@ -602,33 +725,39 @@ async function preflightPurge(store) {
     .then(file => ({ relative, file }))));
   return {
     instructions,
-    hook: await purgeOwnedPath(store.home, 'hooks/sdlc.json'),
+    settings,
+    hook: claude ? null : await purgeOwnedPath(store.home, 'hooks/sdlc.json'),
     directories,
-    cleanupDirectories: await Promise.all(['hooks', 'skills']
+    cleanupDirectories: await Promise.all((claude ? ['skills'] : ['hooks', 'skills'])
       .map(relative => purgeOwnedPath(store.home, relative))),
   };
 }
-async function purgeLocked(store) {
-  const plan = await observeInstallPhase('purge-preflight', () => preflightPurge(store));
+async function purgeLocked(store, prepared) {
+  const plan = prepared ?? await observeInstallPhase('purge-preflight', () => preflightPurge(store));
   const removed = [];
   installPhase('purge-remove', 'begin');
   try {
     if (plan.instructions) {
-      const current = await readBytes(plan.instructions.file);
+      const current = await readBytes(plan.instructions.file, instructionsLimit(store));
       requireThat(current.equals(plan.instructions.original), 'INSTALL_CONFLICT',
-        'Copilot instructions changed during purge preflight');
+        `${HOSTS[store.cliHost].shortName} instructions changed during purge preflight`);
       if (!plan.instructions.next.trim() && !plan.instructions.symlink) {
         await fs.unlink(plan.instructions.file);
       } else {
         await atomicWrite(plan.instructions.file, plan.instructions.next);
       }
-      removed.push('copilot-instructions.md:owned-block');
+      removed.push(`${instructionsName(store)}:owned-block`);
     }
-    const hook = await purgeOwnedPath(store.home, 'hooks/sdlc.json');
-    requireThat(hook === plan.hook, 'PATH',
-      'Hook parent changed during purge');
-    await fs.rm(hook, { force: true });
-    removed.push('hooks/sdlc.json');
+    if (plan.settings?.change) {
+      await applyInstallChange(plan.settings.change);
+      removed.push('settings.json:owned-hooks');
+    }
+    if (plan.hook) {
+      const hook = await purgeOwnedPath(store.home, 'hooks/sdlc.json');
+      requireThat(hook === plan.hook, 'PATH', 'Hook parent changed during purge');
+      await fs.rm(hook, { force: true });
+      removed.push('hooks/sdlc.json');
+    }
     for (const { relative, file: planned } of plan.directories) {
       const current = await purgeOwnedPath(store.home, relative);
       requireThat(current === planned, 'PATH',
@@ -663,29 +792,27 @@ async function purgeLocked(store) {
 }
 async function uninstallOperation(store, { purge = false } = {}) {
   if (!purge) {
-    await store.ready();
-    const result = await withLock(installLock(store), () =>
-      uninstallLocked(store));
+    const result = await withMaintenanceLock(store, () => uninstallLocked(store));
     return {
       ...result,
       runtime: 'Retained all runtime decisions, evidence and uncertain operations. No directories were deleted.',
     };
   }
-  await prepareMaintenanceHome(store);
-  const lock = installLock(store);
-  await preparePurgeLock(lock);
-  return withLock(lock, async () => {
+  return withMaintenanceLock(store, async () => {
     await prepareLegacyInstallLock(store);
     const result = await purgeLocked(store);
     return {
       ...result,
       runtime: 'Irreversibly removed all framework runtime state and known framework-owned paths.',
     };
-  });
+  }, { purge: true });
 }
 async function doctorOperation(store) {
   store.home = await canonicalPath(store.home);
   store.runtime = path.join(store.home, 'sdlc', 'runtime');
+  await requireHostOwnership(store.home, store.cliHost);
+  const claude = store.cliHost === 'claude';
+  const host = HOSTS[store.cliHost];
   const manifestFile = path.join(store.home, 'sdlc', 'install-manifest.json');
   const manifest = await readJson(manifestFile, { optional: true });
   const findings = [];
@@ -695,26 +822,37 @@ async function doctorOperation(store) {
   }
 
   if (manifest?.instructionsBlock) {
-    const instructionsFile = path.join(store.home,
-      'copilot-instructions.md');
+    const instructionsFile = path.join(store.home, host.instructionsFile);
     if (!(await exists(instructionsFile))) {
-      findings.push('Missing installed Copilot instruction block');
+      findings.push(`Missing installed ${host.shortName} instruction block`);
     } else {
-      const instructions = (await readBytes(instructionsFile)).toString('utf8');
       let block;
-      try { block = ownedBlock(instructions); }
+      try { block = ownedBlock((await readBytes(instructionsFile, instructionsLimit(store))).toString('utf8')); }
       catch { block = null; }
       if (!block || block.text !== manifest.instructionsBlock) {
-        findings.push('Missing or modified installed Copilot instruction block');
+        findings.push(`Missing or modified installed ${host.shortName} instruction block`);
+      }
+      if (claude) {
+        findings.push(...await inspectSettingsDoctor(store.home,
+          await purgeOwnedPath(store.home, 'settings.json'), manifest?.claudeHooks));
+        findings.push(...await inspectInputGuards(store));
       }
     }
   }
   const platform = await platformCapabilities();
   return { nodeVersion: process.version, nodeSupported: Number(process.versions.node.split('.')[0]) >= 22,
     installed: Boolean(manifest), home: store.home, findings,
+    ...(claude ? { host: store.cliHost } : {}),
     frameworkVersion: manifest?.version ?? await sourceVersion(),
     platform,
-    adapter: { contract: 'GitHub Copilot CLI hooks reference, camelCase, snake_case and documented PascalCase payloads (2026-09-09)',
+    adapter: claude ? {
+      contract: 'Claude Code exec-form command hooks with onFailure: continue',
+      events: Object.keys(CLAUDE_HOOK_EVENTS), minimumVersion: '2.1.295',
+      codeModeTimeoutVersion: '2.1.329',
+      structuredAskUser: 'AskUserQuestion cannot establish authority',
+      promptOrigin: 'Unmarked host-initiated turns cannot be distinguished offline',
+      liveCliVersion: 'unverified: fixture conformance does not verify native startup, timeouts or effective managed policy',
+    } : { contract: 'GitHub Copilot CLI hooks reference, camelCase, snake_case and documented PascalCase payloads (2026-09-09)',
       events: HOOK_EVENTS, commandExecution: 'exec + args (no shell)', structuredAskUser: 'Full textResultForLlm receipt only; arbitrary transcript imports unsupported',
       liveCliVersion: 'unverified: fixture conformance is not a smoke test of the running Copilot version',
       preToolUse: 'lifecycle-stage findings are one-time advisories; other findings are unmanaged; all framework results fall through',
@@ -726,7 +864,8 @@ async function doctorOperation(store) {
       compaction: 'preCompact invalidates only the affected session',
       timeout: 'Command hook timeouts and framework errors fall through; hooks are not a security boundary' },
     capabilities: { localLedger: true, networkClients: false, providerAccess: 'agent-owned/unverified', scheduler: 'host-owned/unverified',
-      builtInReview: 'GitHub Copilot CLI /review required; live command availability remains unverified until exercised',
+      builtInReview: claude ? 'Claude Code /code-review (/review); user-attested and not vendor-authenticated' :
+        'GitHub Copilot CLI /review required; live command availability remains unverified until exercised',
       crossPlatform: {
         supported: ['macOS', 'Windows PowerShell', 'Windows Command Prompt'],
         currentHost: platform.platform,
@@ -735,9 +874,9 @@ async function doctorOperation(store) {
       } } };
 }
 
-export async function distribution(home, sourceRoot = SOURCE_ROOT) {
+export async function distribution(home, sourceRoot = SOURCE_ROOT, { cliHost = DEFAULT_HOST } = {}) {
   return observeInstallOperation(() => observeInstallPhase('distribution', () =>
-    distributionOperation(home, sourceRoot)));
+    distributionOperation(home, sourceRoot, validateCliHost(cliHost))));
 }
 
 export async function install(store, options = {}) {

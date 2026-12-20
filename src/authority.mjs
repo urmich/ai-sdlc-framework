@@ -4,19 +4,23 @@ import { currentDeployment, hasCurrentExecutionProof, operationMatchesCurrentSou
 import { cycleTests } from './validation-catalog.mjs';
 import { executionSourceEligible, retainedExecutionProofEligible, lookupOperation, observationAfterReset,
   reduceTestHistory, testHistory } from './validation-evidence.mjs';
+import { validateClaudeReviewScope } from './claude-review.mjs';
+import { eventHost } from './hosts.mjs';
+import { planSyncPending, validateOwnershipEffect } from './plan-ownership.mjs';
 
 export const KINDS = ['approval', 'stage-completion', 'override', 'out-of-scope-execution',
   'out-of-scope-documentation', 'scope-inclusion', 'pr-publication', 'dev-authorization',
-  'review-result', 'staging-promotion', 'staging-result', 'revocation', 'permission', 'work-completion'];
-export function validateEffect(kind, effect, { strict = false } = {}) {
+  'review-result', 'staging-promotion', 'staging-result', 'revocation', 'permission', 'work-completion', 'test-plan-ownership'];
+export function validateEffect(kind, effect, { strict = false, cliHost = 'copilot', preparingClaudeReview = false } = {}) {
   choice(kind, KINDS, 'decision kind');
+  if (kind === 'test-plan-ownership') return validateOwnershipEffect(effect, cliHost);
   object(effect, ['transition', 'completedStage', 'cycleId', 'candidateDigest', 'testSpecDigest', 'target',
     'configDigest', 'deploymentId', 'artifactId', 'outcome', 'rules', 'scope', 'lifetime', 'grant', 'repositoryId',
     'sourceRef', 'targetRef', 'draft', 'itemId', 'revokes', 'lifecycleStatus', 'reason', 'confirmation', 'host', 'testIds',
     'owner', 'status', 'evidenceRef', 'summary', 'blockingFindings', 'remoteUrlDigest', 'sourceRevision', 'force', 'delete',
     'localRepositoryPath', 'remoteRepositoryURL', 'sourceRepositoryURL',
     'publicationAction', 'prId', 'descriptionDigest', 'coverageDigest',
-    'previousDescriptionDigest', 'descriptionVersion']);
+    'previousDescriptionDigest', 'descriptionVersion', 'reviewScope']);
   const cycleFields = ['cycleId', 'candidateDigest', 'testSpecDigest', 'configDigest', 'target'];
   const kindFields = {
     approval: ['transition'],
@@ -30,7 +34,7 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
       'publicationAction', 'sourceRevision', 'prId', 'descriptionDigest',
       'coverageDigest', 'previousDescriptionDigest', 'descriptionVersion'],
     'dev-authorization': [...cycleFields, 'completedStage'],
-    'review-result': ['cycleId', 'candidateDigest', 'testSpecDigest', 'configDigest', 'status', 'evidenceRef', 'summary', 'blockingFindings', 'completedStage'],
+    'review-result': ['cycleId', 'candidateDigest', 'testSpecDigest', 'configDigest', 'status', 'evidenceRef', 'summary', 'blockingFindings', 'completedStage', 'reviewScope'],
     'staging-promotion': [...cycleFields, 'completedStage', 'deploymentId'],
     'staging-result': [...cycleFields, 'deploymentId', 'artifactId',
       'testIds', 'outcome', 'owner', 'host', 'evidenceRef'],
@@ -138,8 +142,10 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
   if (kind === 'review-result') {
     choice(effect.status, ['Passed', 'ChangesRequired', 'Blocked'], 'review outcome');
     text(effect.evidenceRef, 'review evidence reference');
-    requireThat(/^copilot-cli:\/review(?::|\/|$)/u.test(effect.evidenceRef),
-      'PROVENANCE', 'Review evidence must reference GitHub Copilot CLI /review');
+    const claude = cliHost === 'claude';
+    requireThat((claude ? /^claude-code:\/(?:code-review|review)(?::|\/|$)/u :
+      /^copilot-cli:\/review(?::|\/|$)/u).test(effect.evidenceRef),
+    'PROVENANCE', `Review evidence must reference ${claude ? 'Claude Code /code-review' : 'GitHub Copilot CLI /review'}`);
     text(effect.summary, 'review summary', 600);
     strings(effect.blockingFindings, 'blocking review findings', 20);
     requireThat(effect.status !== 'Passed' || (effect.blockingFindings.length === 0 && effect.completedStage === 'review'),
@@ -148,6 +154,9 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
       'EVIDENCE', 'ChangesRequired must identify at least one blocking finding');
     requireThat(effect.status === 'Passed' || effect.completedStage === undefined,
       'EVIDENCE', 'Only a passed review can complete the Review stage');
+    if (claude && !preparingClaudeReview) validateClaudeReviewScope(effect);
+    else requireThat(effect.reviewScope === undefined, 'PROVENANCE',
+      'Only framework preparation may establish a Claude native Review scope');
   }
   if (kind === 'staging-result') {
     strings(effect.testIds, 'STAGING test IDs');
@@ -165,6 +174,7 @@ export function activeEvents(records, { cycleId, clock = Date } = {}) {
   const events = records.filter(record => record.type === 'event');
   const revoked = new Set(events.flatMap(event => event.effect.revokes ?? []));
   return events.filter(event => {
+    if (event.kind === 'test-plan-ownership') return false;
     if (revoked.has(event.id)) return false;
     const lifetime = event.effect.lifetime;
     if (lifetime?.kind === 'until' && Date.parse(lifetime.expiresAt) <= clock.now()) return false;
@@ -309,7 +319,12 @@ function unexpiredTestEvidence(evidence, clock) {
         Date.parse(evidence.sourceExpiresAt) < clock.now())) return null;
   return evidence;
 }
-export function currentTestEvidence(cycle, records, test, clock = Date) {
+const REVIEW_TOKEN = /(?:^|[\s:,(])(?:[`'"]?(?:(?<copilot>copilot-cli|(?:github[ \t]+)?copilot(?:[ \t]+cli)?)|(?<claude>claude-code|claude(?:[ \t]+code)?(?:[ \t]+cli)?))[`'"]?(?:[ \t]*:[ \t]*|[ \t]+))?[`'"]?(?<cmd>\/(?:code-review|review))(?=$|[\s/:,.()`'"])(?:[`'"]?[ \t]*\([ \t]*(?:(?:alias|or)[ \t]+)?[`'"]?\/review[`'"]?[ \t]*\))?/giu;
+function reviewEventCurrent(event, reviewCurrentness) {
+  return eventHost(event) !== 'claude' ||
+    (reviewCurrentness?.current === true && reviewCurrentness.eventId === event.id);
+}
+export function currentTestEvidence(cycle, records, test, clock = Date, reviewCurrentness) {
   if (assurancePending(cycle, records)) return null;
   if (cycle?.invalidatedEnvironments?.includes(test.environment)) return null;
   if (records.some(record => record.type === 'operation' &&
@@ -340,10 +355,12 @@ export function currentTestEvidence(cycle, records, test, clock = Date) {
         ['succeeded', 'failed', 'cancelled'].includes(lookupOperation(records, result.operationId)?.status)) &&
       executionSourceEligible(cycle, result) && observationAfterReset(cycle, records, result),
   });
-  if (testCheckpoint(test) === 'review' && /(?:^|[\s/])\/review(?:$|[\s/:])/u.test(test.implementation)) {
+  const reviewTokens = testCheckpoint(test) === 'review' ? [...String(test.implementation).matchAll(REVIEW_TOKEN)] : [];
+  if (reviewTokens.length) {
     const review = activeEvents(records, { cycleId: cycle?.id, clock }).find(record =>
       record.id === cycle?.reviewRef && record.kind === 'review-result' && boundToCycle(record.effect, cycle));
-    if (!review) return null;
+    if (!review || !reviewEventCurrent(review, reviewCurrentness) || !reviewTokens.some(({ groups }) =>
+      eventHost(review) === 'claude' ? !groups.copilot : !groups.claude && groups.cmd.toLowerCase() === '/review')) return null;
     if (review.effect.status === 'Blocked') return null;
     return { type: 'test-evidence', id: `derived-${review.id}-${test.id}`, workItemId: review.workItemId,
       cycleId: cycle.id, testId: test.id, candidateDigest: cycle.candidateDigest,
@@ -526,7 +543,7 @@ export function currentTestEvidence(cycle, records, test, clock = Date) {
   return unexpiredTestEvidence(evidence, clock);
 }
 export function stagePassed(cycle, records, environment, clock = Date) {
-  if (cycle?.pendingPlanSync || assurancePending(cycle, records)) return false;
+  if (planSyncPending(cycle) || assurancePending(cycle, records)) return false;
   if (cycle?.invalidatedEnvironments?.includes(environment)) return false;
   const checkpoint = environment === 'local' ? 'pre-review' : environment;
   const tests = cycleTests(cycle).filter(test => testCheckpoint(test) === checkpoint);
@@ -540,15 +557,17 @@ export function assurancePending(cycle, records) {
     records.some(record => record.type === 'assurance-marker' &&
       record.workItemId === cycle?.workItemId));
 }
-export function reviewPassed(cycle, records, clock = Date) {
+export function reviewPassed(cycle, records, clock = Date, reviewCurrentness) {
   if (!stagePassed(cycle, records, 'local', clock)) return false;
   const review = activeEvents(records, { cycleId: cycle?.id, clock }).find(record =>
     record.id === cycle?.reviewRef && record.kind === 'review-result');
-  return Boolean(review && review.effect.status === 'Passed' && boundToCycle(review.effect, cycle));
+  return Boolean(review && review.effect.status === 'Passed' && boundToCycle(review.effect, cycle) &&
+    reviewEventCurrent(review, reviewCurrentness));
 }
-export function hasStageCompletion(records, cycle, stage, clock = Date) {
+export function hasStageCompletion(records, cycle, stage, clock = Date, reviewCurrentness) {
   return activeEvents(records, { cycleId: cycle?.id, clock }).some(event =>
     event.effect.completedStage === stage && boundToCycle(event.effect, cycle) &&
+    (event.kind !== 'review-result' || reviewEventCurrent(event, reviewCurrentness)) &&
     (!['DEV', 'STAGING'].includes(stage) ||
       (currentDeployment(cycle, records,
         records.find(record => record.id === cycle?.deployments?.[stage]), stage) &&

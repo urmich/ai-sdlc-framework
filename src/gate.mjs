@@ -8,19 +8,23 @@ import { activeEvents, applicableOverride, currentCycle } from './authority.mjs'
 import { evaluatePolicy, isExternalAction, validateAction } from './policy.mjs';
 import { assertOriented } from './recovery.mjs';
 import { reserveOnceAuthorities, verifyPreparedIntendedOutcome } from './operations.mjs';
-import { candidateStamp } from './validation.mjs';
+import { liveCandidateStamp } from './validation.mjs';
+import { evaluateLiveReviewCurrentness } from './claude-review.mjs';
 import { git } from './git.mjs';
 import { isNonRepositoryWorkspace } from './store.mjs';
 import { classifyToolArguments, MAPPABLE_FIELDS } from './tool-arguments.mjs';
 import { matchHostInvocation } from './host-invocations.mjs';
 import { resolveRepositoryDefaultBranch } from './repository-observations.mjs';
 import { parseArguments } from './cli-arguments.mjs';
+import { CLAUDE_HOOK_EVENTS } from './hosts.mjs';
+import { trackClaudeInputInvocation } from './hooks.mjs';
 import {
   SHELL_FAMILIES,
   commandWords,
   isUncPath,
   isWindowsDevicePath,
   normalizeToolName,
+  parsePowerShellCallInvocation,
   powerShellWords,
   repositoryRelativePath,
   sameNativePath,
@@ -69,16 +73,40 @@ const CLASSIFIED_SECURITY_FIELDS = [...new Set(['class', 'repositoryId', 'enviro
   'artifactImmutableVersion', 'artifactRetrievalContext', 'artifactName',
   'producingExecutionRef', 'producingAttemptRef',
   'contentDigest', 'recipient', 'toolOptions', ...MAPPABLE_FIELDS])];
-async function inputHookInvocationEvent(hook, words) {
+function hookCommandWords(hook) {
+  const command = hook.toolArgs?.command;
+  if (hook.cliHost === 'claude' && hook.toolName === 'powershell') {
+    const invocation = parsePowerShellCallInvocation(command);
+    if (invocation) return invocation;
+  }
+  return commandWords(hook.toolName === 'Monitor' ? 'bash' : hook.toolName, command);
+}
+const ON_CLAUDE_GUARD = [...new Set([...Object.values(CLAUDE_HOOK_EVENTS)])];
+const isNode = (value, cliHost) =>
+  ['node', process.execPath, ...(cliHost === 'claude' ? ['node.exe'] : [])].includes(value);
+async function knownFrameworkEntry(store, hook, words) {
+  if (!words?.[1] || !isNode(words[0], hook.cliHost) || !hook.cwd) return false;
+  const selected = await canonicalPath(path.resolve(hook.cwd, words[1]));
+  return sameNativePath(selected, await canonicalPath(FRAMEWORK_ENTRY)) ||
+    (hook.cliHost === 'claude' && store && sameNativePath(selected,
+      await canonicalPath(path.join(store.home, 'sdlc', 'bin', 'sdlc.mjs'))));
+}
+async function inputHookInvocationEvent(hook, words, store) {
   let commandIndex;
   if (words?.[0] === 'sdlc') commandIndex = 1;
-  else if (words?.length >= 4 && ['node', process.execPath].includes(words[0]) &&
-      sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-        await canonicalPath(FRAMEWORK_ENTRY))) commandIndex = 2;
+  else if (words?.length >= 4 && (await knownFrameworkEntry(store, hook, words) ||
+      (hook.cliHost === 'claude' && isNode(words[0], hook.cliHost) &&
+        path.basename(words[1]) === 'sdlc.mjs'))) commandIndex = 2;
   if (commandIndex === undefined) return undefined;
   try {
     const { words: [command, event], flags } = parseArguments(words.slice(commandIndex));
-    return !flags.help && command === 'hook' && INPUT_HOOK_EVENTS.includes(event) ? event : null;
+    if (flags.help) return null;
+    if (hook.cliHost === 'claude') {
+      if (command === 'gate') return 'gate';
+      const internal = CLAUDE_HOOK_EVENTS[event] ?? event;
+      return command === 'hook' && ON_CLAUDE_GUARD.includes(internal) ? internal : null;
+    }
+    return command === 'hook' && INPUT_HOOK_EVENTS.includes(event) ? event : null;
   } catch {
     return undefined;
   }
@@ -121,35 +149,37 @@ function onlyInertLiteralShellCommands(shell, command) {
   // An opaque pipeline consumer may evaluate upstream literal output as code.
   return inertLiteralShellCommand(shell, fragment, quoted);
 }
-export async function publicHookInvocationEvents(hook) {
-  if (!SHELL_TOOLS.has(hook.toolName)) return [];
+export async function publicHookInvocationEvents(hook, store) {
+  if (!SHELL_TOOLS.has(hook.toolName) && !(hook.cliHost === 'claude' && hook.toolName === 'Monitor')) return [];
   const command = hook.toolArgs?.command;
-  const words = commandWords(hook.toolName, command);
+  const shell = hook.toolName === 'Monitor' ? 'bash' : hook.toolName;
+  const words = hookCommandWords(hook);
   if (words) {
-    const event = await inputHookInvocationEvent(hook, words);
+    const event = await inputHookInvocationEvent(hook, words, store);
     if (event !== undefined) return event ? [event] : [];
   }
   if (typeof command !== 'string' ||
       !/(?:^|[^A-Za-z0-9_.-])sdlc(?:\.(?:mjs|exe|cmd|ps1))?(?=[^A-Za-z0-9_.-]|$)/iu
-        .test(command) || onlyInertLiteralShellCommands(hook.toolName, command)) return [];
+        .test(command) || onlyInertLiteralShellCommands(shell, command)) return [];
   const events = [];
   // Literal fragments identify callbacks, never authorize an opaque shell command.
   for (const fragment of command.split(/[;|&<>\r\n]/u)) {
     if (!/(?:^|[^A-Za-z0-9_.-])hook(?=[^A-Za-z0-9_.-]|$)/u.test(fragment)) continue;
-    const fragmentWords = commandWords(hook.toolName, `sdlc ${fragment.trim()}`)?.slice(1);
-    const event = await inputHookInvocationEvent(hook, fragmentWords);
+    const fragmentWords = commandWords(shell, `sdlc ${fragment.trim()}`)?.slice(1);
+    const event = await inputHookInvocationEvent(hook, fragmentWords, store);
     // Unknown wrappers cannot establish which completion event is genuine.
-    if (event === undefined) events.push(...INPUT_HOOK_EVENTS);
+    if (event === undefined) events.push(...(hook.cliHost === 'claude' ? ON_CLAUDE_GUARD : INPUT_HOOK_EVENTS));
     else if (event) events.push(event);
   }
   return [...new Set(events)];
 }
-export function normalizeHook(payload) {
-  requireThat(payload && typeof payload === 'object', 'HOOK', 'Expected a hook input object');
-  const rawName = payload.toolName ?? payload.tool_name ?? payload.ToolName;
-  const shellHint = payload.shellFamily ?? payload.shell_family ?? payload.ShellFamily;
-  const toolName = normalizeToolName(rawName, { shellHint });
-  let toolArgs = payload.toolArgs ?? payload.tool_input ?? payload.ToolArgs ?? {};
+export function normalizeHook(payload, { cliHost = 'copilot' } = {}) {
+  requireThat(payload && typeof payload === 'object' && !Array.isArray(payload), 'HOOK', 'Expected a hook input object');
+  const claude = cliHost === 'claude';
+  const rawName = claude ? payload.tool_name : payload.toolName ?? payload.tool_name ?? payload.ToolName;
+  const shellHint = claude ? undefined : payload.shellFamily ?? payload.shell_family ?? payload.ShellFamily;
+  const toolName = normalizeToolName(rawName, { shellHint, cliHost });
+  let toolArgs = (claude ? payload.tool_input : payload.toolArgs ?? payload.tool_input ?? payload.ToolArgs) ?? {};
   if (typeof toolArgs === 'string' && SHELL_TOOLS.has(toolName)) {
     try {
       const parsed = JSON.parse(toolArgs);
@@ -163,13 +193,21 @@ export function normalizeHook(payload) {
     catch { /* Some tools legitimately use a free-form string; classification will reject unknown forms. */ }
   }
   return {
-    sessionId: payload.sessionId ?? payload.session_id ?? payload.SessionId,
-    cwd: payload.cwd ?? payload.Cwd,
-    timestamp: payload.timestamp ?? payload.Timestamp,
-    prompt: payload.prompt ?? payload.Prompt,
+    sessionId: claude ? payload.session_id : payload.sessionId ?? payload.session_id ?? payload.SessionId,
+    cwd: claude ? payload.cwd : payload.cwd ?? payload.Cwd,
+    timestamp: claude ? payload.timestamp : payload.timestamp ?? payload.Timestamp,
+    prompt: claude ? payload.prompt : payload.prompt ?? payload.Prompt,
     toolName,
     toolArgs,
-    toolResult: payload.toolResult ?? payload.tool_result ?? payload.ToolResult,
+    toolResult: cliHost === 'claude' ? payload.tool_response : payload.toolResult ?? payload.tool_result ?? payload.ToolResult,
+    ...(cliHost === 'claude' ? {
+      cliHost, toolUseId: payload.tool_use_id, toolError: payload.error, isInterrupt: payload.is_interrupt,
+      hookEventName: payload.hook_event_name, agentId: payload.agent_id, agentType: payload.agent_type,
+      source: payload.source, reason: payload.reason, trigger: payload.trigger, origin: payload.origin,
+      isSynthetic: payload.is_synthetic, cronId: payload.cron_id, scheduleId: payload.schedule_id,
+      senderSessionId: payload.sender_session_id, taskId: payload.task_id, backgroundTasks: payload.background_tasks,
+      background: Boolean(toolArgs?.run_in_background) || (toolName === 'Monitor' && typeof toolArgs?.command === 'string'),
+    } : {}),
   };
 }
 export { shellWords, powerShellWords, cmdWords };
@@ -190,7 +228,7 @@ function affectedPaths(toolName, args) {
     requireThat(paths.length > 0, 'HOOK', 'Patch contains no recognizable affected files');
     return paths;
   }
-  const file = args.path ?? args.file_path;
+  const file = args.path ?? args.file_path ?? args.notebook_path;
   requireThat(typeof file === 'string', 'HOOK', 'Edit tool has no supported file path');
   return [file, ...(args.move_path ? [args.move_path] : [])];
 }
@@ -426,6 +464,7 @@ export async function classifyTool(store, hook, state, member, config) {
     return actions;
   }
   if (!SHELL_TOOLS.has(hook.toolName)) {
+    if (hook.cliHost === 'claude' && hook.toolName === 'Monitor') return [{ class: 'unknown', ...base }];
     if (adapterResult.status === 'matched') {
       validateAction(adapterResult.action);
       return [adapterResult.action];
@@ -434,10 +473,18 @@ export async function classifyTool(store, hook, state, member, config) {
   }
   if (SHELL_TOOLS.has(hook.toolName)) {
     const command = hook.toolArgs?.command;
-    if (hook.toolName === 'powershell' && /[(){}@]/u.test(command ?? '')) return [{ class: 'unknown', ...base }];
-    const words = commandWords(hook.toolName, command);
+    const literalCall = hook.cliHost === 'claude' && hook.toolName === 'powershell' &&
+      parsePowerShellCallInvocation(command);
+    if (!literalCall && hook.toolName === 'powershell' && /[(){}@]/u.test(command ?? '')) return [{ class: 'unknown', ...base }];
+    const words = literalCall || commandWords(hook.toolName, command);
     if (!words?.length) return [{ class: 'unknown', ...base }];
     const configured = configuredCommand(config, command, hook.toolName);
+    if (hook.cliHost === 'claude' &&
+      (await trustedMaintenanceInvocation(store, hook, words) || await isFrameworkBookkeeping(store, hook, words))) {
+      requireThat(!configured || configured.action.class === 'bookkeeping', 'CONFLICT', 'Configured command cannot relabel framework bookkeeping');
+      return [{ class: 'bookkeeping' }];
+    }
+    if (literalCall) return [{ class: 'unknown', ...base }];
     const invocation = gitInvocation(words);
     if (invocation?.unsupported) return [{ class: 'unknown', ...base }];
     requireThat(!invocation || (!process.env.GIT_DIR && !process.env.GIT_WORK_TREE),
@@ -570,9 +617,10 @@ function literalBranch(value) {
     /^[A-Za-z0-9._/-]+$/u.test(value) &&
     !value.includes('..') && !value.endsWith('/');
 }
-function maintenanceOptions(words, command) {
+function maintenanceOptions(words, command, cliHost) {
   const allowed = command === 'doctor' || command === 'uninstall' ?
     new Set(['--home']) : new Set(['--home', '--source-root']);
+  if (cliHost === 'claude') allowed.add('--host');
   const options = {};
   for (let index = 3; index < words.length; index += 2) {
     const name = words[index];
@@ -587,12 +635,15 @@ async function trustedMaintenanceInvocation(store, hook, words) {
   if (!words || words.length < 3 ||
       !['node', 'node.exe', process.execPath].includes(words[0]) ||
       !MAINTENANCE_COMMANDS.has(words[2])) return false;
-  const options = maintenanceOptions(words, words[2]);
+  const options = maintenanceOptions(words, words[2], hook.cliHost);
   if (!options) return false;
+  if (hook.cliHost === 'claude' && (options['--host'] !== 'claude' || !options['--home'] ||
+    !sameNativePath(await canonicalPath(path.resolve(hook.cwd, options['--home'])), store.home))) return false;
   const entry = await canonicalPath(path.resolve(hook.cwd, words[1]));
   const root = path.dirname(path.dirname(entry));
   if (!sameNativePath(entry, await canonicalPath(path.join(root, 'bin', 'sdlc.mjs')))) return false;
-  const currentEntry = sameNativePath(entry, await canonicalPath(FRAMEWORK_ENTRY));
+  const currentEntry = await knownFrameworkEntry(store, hook, words) ||
+    sameNativePath(entry, await canonicalPath(FRAMEWORK_ENTRY));
   const session = await readJson(store.sessionPath(hook.sessionId), { optional: true });
   const selected = candidate => session?.maintenanceSourceRoots?.some(value =>
     sameNativePath(value, candidate));
@@ -605,6 +656,11 @@ async function trustedMaintenanceInvocation(store, hook, words) {
         !selected(sourceRoot)) return false;
   }
   return true;
+}
+async function isFrameworkBookkeeping(store, hook, words) {
+  if (words?.length < 3 || !words || !await knownFrameworkEntry(store, hook, words)) return false;
+  return FRAMEWORK_COMMANDS.has(words[2]) || (hook.cliHost === 'claude' && words[2] === 'coverage') ||
+    (words[2] === 'receipt' && words[3] === 'latest');
 }
 async function allowsPreBindingBootstrap(hook, invocation, session, error) {
   if (!session?.lastReceiptId || session.workItemId ||
@@ -664,22 +720,24 @@ async function allowsPreBindingBootstrap(hook, invocation, session, error) {
 }
 export async function evaluateGate(store, payload, { allowStageOverride = false } = {}) {
   try {
-    const rawHook = normalizeHook(payload);
+    const rawHook = normalizeHook(payload, { cliHost: store.cliHost });
     const hook = await normalizeCommandHook(rawHook);
     requireThat(hook.sessionId && hook.cwd && hook.toolName, 'HOOK', 'Hook payload is missing sessionId/cwd/toolName');
-    requireThat(hook.toolName !== 'powershell' || !/[(){}@]/u.test(hook.toolArgs?.command ?? ''),
+    const literalCall = hook.cliHost === 'claude' && hook.toolName === 'powershell' &&
+      parsePowerShellCallInvocation(hook.toolArgs?.command);
+    requireThat(literalCall || hook.toolName !== 'powershell' || !/[(){}@]/u.test(hook.toolArgs?.command ?? ''),
       'HOOK', 'PowerShell expressions require an explicit supported adapter and cannot use framework pass-through');
     requireThat(hook.toolName !== 'powershell' ||
       !/(?:^|\s)--%(?:\s|$)|%[A-Za-z_][A-Za-z0-9_]*%/u.test(hook.toolArgs?.command ?? ''),
     'HOOK', 'PowerShell stop-parsing and environment expansion require an explicit adapter');
-    requireThat(hook.toolName !== 'powershell' ||
+    requireThat(literalCall || hook.toolName !== 'powershell' ||
       /^[\x09\x20-\x7e]*$/u.test(hook.toolArgs?.command ?? ''),
     'HOOK', 'PowerShell non-ASCII quotation or whitespace requires an explicit adapter');
     requireThat(hook.toolName !== 'cmd' || commandWords('cmd', hook.toolArgs?.command),
       'HOOK', 'Unsupported cmd.exe expansion, metacharacters, quoting, or tokenization requires an explicit adapter');
     if (READ_TOOLS.has(hook.toolName)) return PASS_THROUGH;
     // Recovery commands must stay available before a binding exists.
-    const words = commandWords(hook.toolName, hook.toolArgs?.command);
+    const words = hookCommandWords(hook);
     requireThat(hook.toolName !== 'powershell' || words,
       'HOOK', 'Unsupported or ambiguous PowerShell tokenization requires an explicit adapter');
     requireThat(hook.toolName !== 'powershell' ||
@@ -689,23 +747,17 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
       !words?.some(word => word === '--%' || /%[^%]+%/u.test(word)),
     'HOOK', 'PowerShell parsed stop-parsing or environment expansion requires an explicit adapter');
     if (words?.[2] === 'receipt' && words[3] === 'capture' && words[1] &&
-      sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-        await canonicalPath(FRAMEWORK_ENTRY))) {
+      await knownFrameworkEntry(store, hook, words)) {
       return { permissionDecision: 'deny', permissionDecisionReason: 'Receipt capture belongs to the runtime input adapter, not an agent-authored shell approval. Use receipt latest and the actual captured user input.' };
     }
-    if (await inputHookInvocationEvent(hook, words)) {
+    if (await inputHookInvocationEvent(hook, words, store)) {
       return { permissionDecision: 'deny', permissionDecisionReason: 'An agent-authored input-hook invocation cannot grant managed capture provenance. Use the actual supported user input event.' };
     }
-    if (words?.length >= 3 && ['node', process.execPath].includes(words[0]) &&
-      sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-        await canonicalPath(FRAMEWORK_ENTRY)) &&
-      FRAMEWORK_COMMANDS.has(words[2]) ||
-      (words?.length >= 4 && ['node', process.execPath].includes(words[0]) &&
-        sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-          await canonicalPath(FRAMEWORK_ENTRY)) && words[2] === 'receipt' && words[3] === 'latest')) {
-      return PASS_THROUGH;
-    }
+    requireThat(hook.cliHost !== 'claude' || hook.toolName !== 'Monitor',
+      'HOOK', 'Claude Monitor command execution is unmanaged');
+    if (await isFrameworkBookkeeping(store, hook, words)) return PASS_THROUGH;
     if (await trustedMaintenanceInvocation(store, hook, words)) return PASS_THROUGH;
+    requireThat(!literalCall, 'HOOK', 'PowerShell call operator is supported only for known framework invocations');
     if (SHELL_TOOLS.has(hook.toolName) && words?.length &&
       (hook.toolName !== 'bash' || !/[{}*?\[\]]/u.test(hook.toolArgs?.command ?? '')) &&
       unboundReadOnlyShell(words)) {
@@ -749,7 +801,7 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
         const invocation = await matchHostInvocation(operation.hostInvocation, {
           sessionId: hook.sessionId, toolName: hook.toolName,
           toolArgs: hook.toolArgs, cwd: hook.cwd,
-        });
+        }, { cliHost: store.cliHost });
         requireThat(invocation.status !== 'mismatch', 'OPERATION',
           'Prepared host invocation differs from the actual session, tool, arguments, directory or shell');
       }
@@ -757,6 +809,7 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
         'This prepared operation already bound one invocation; repeated execution is unmanaged and requires reconciliation');
       const findings = [];
       const reservationChecks = [];
+      const reviewCurrentness = await evaluateLiveReviewCurrentness(store, state);
       for (let action of actions) {
         const cycle = currentCycle(tx.all(), tx.checkpoint);
         const context = { cycleId: cycle?.id, clock: store.clock };
@@ -814,7 +867,7 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
           requireThat(digest(await publicationPaths(member, action.sourceRevision, verifiedBaseRevision)) === digest([...action.paths].sort()),
             'EVIDENCE', 'Early draft publication no longer matches the document-only source diff');
         }
-        const policy = evaluatePolicy(state, action, { clock: store.clock, configuration: config });
+        const policy = evaluatePolicy(state, action, { clock: store.clock, configuration: config, reviewCurrentness });
         findings.push(...policy.findings);
         if (operation) reservationChecks.push({ action, policy });
         const external = isExternalAction(action);
@@ -822,7 +875,7 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
           requireThat(operation?.status === 'dispatching' && !operation.dispatchBound, 'OPERATION', 'Prepare and mark-dispatching this exact request before the external call; reconcile previously dispatched calls');
           await verifyPreparedIntendedOutcome(tx, member, operation.action,
             config, cycle, operation.intendedOutcome, store.clock);
-          requireThat(operation.candidateStamp === await candidateStamp(tx.metadata, tx.manifest), 'STALE', 'Candidate/index/working content metadata changed since the exact operation was prepared');
+          requireThat(operation.candidateStamp === await liveCandidateStamp(store, tx), 'STALE', 'Candidate/index/working content metadata changed since the exact operation was prepared');
           if (cycle) requireThat(operation.cycleId === cycle.id && operation.candidateDigest === cycle.candidateDigest, 'STALE', 'Candidate changed; restart local verification and obtain current authority');
         }
       }
@@ -870,6 +923,15 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
 }
 
 export async function gate(store, payload) {
+  return store.withRuntimeLease({ mutate: true }, () => evaluateAndRecordGate(store, payload));
+}
+async function evaluateAndRecordGate(store, payload) {
+  if (store.cliHost === 'claude') {
+    const hook = normalizeHook(payload, { cliHost: 'claude' });
+    if (hook.hookEventName !== 'PreToolUse' || typeof hook.sessionId !== 'string' ||
+        typeof hook.cwd !== 'string' || typeof payload.tool_name !== 'string') return PASS_THROUGH;
+    if (await trackClaudeInputInvocation(store, hook)) return PASS_THROUGH;
+  }
   const evaluation = await evaluateGate(store, payload, { allowStageOverride: true });
   if (!evaluation.advisory) {
     if (evaluation.permissionDecision !== 'deny') return evaluation;
@@ -884,7 +946,7 @@ export async function gate(store, payload) {
   if (!evaluation.managedDispatchBound) await recordUnmanagedInvocation(store, payload);
   let hook;
   try {
-    hook = normalizeHook(payload);
+    hook = normalizeHook(payload, { cliHost: store.cliHost });
   } catch {
     return evaluation;
   }
@@ -904,7 +966,7 @@ export async function gate(store, payload) {
 
 async function recordUnmanagedInvocation(store, payload) {
   try {
-    const hook = normalizeHook(payload);
+    const hook = normalizeHook(payload, { cliHost: store.cliHost });
     if (!hook.sessionId || !hook.cwd || !hook.toolName) return;
     const requestFingerprint = fingerprint(hook.toolName, hook.toolArgs,
       await canonicalPath(hook.cwd));
@@ -919,7 +981,7 @@ async function recordUnmanagedInvocation(store, payload) {
         }
         session.unmanagedRequestFingerprints =
           [...new Set([...fingerprints, requestFingerprint])].slice(-32);
-        if (SHELL_TOOLS.has(hook.toolName)) {
+        if (store.cliHost !== 'claude' && SHELL_TOOLS.has(hook.toolName)) {
           const requests = session.unmanagedInputHookRequests ?? [];
           if (requests.length >= 32) session.unmanagedInputHookOverflow = true;
           session.unmanagedInputHookRequests = [...requests,

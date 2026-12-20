@@ -4,6 +4,7 @@ import { types } from 'node:util';
 import { LIMITS, canonical, choice, createSummarySanitizer, digest, id, object, recordLimit, requireThat,
   safeRecord, safeSummary } from './core.mjs';
 import { readBytes, readJson, readJsonEntries, safePath } from './files.mjs';
+import { assertWorkItemEvent } from './hosts.mjs';
 import { validateRecord } from './schemas.mjs';
 import { bindCycleCatalog, buildTestCatalog, cycleTests, OUTCOME_PAGE_SIZE,
   prepareValidationObjectRead, readValidationObject, stageValidationObject,
@@ -255,7 +256,7 @@ export function sanitizeExecutionPayload(bytes) {
   validateRetainedPayload(sanitized);
   return sanitized;
 }
-export async function prepareValidationHistory(store, workItemId, active) {
+export async function prepareValidationHistory(store, workItemId, active, binding) {
   const history = new Map();
   const evidence = new Map();
   const events = new Map();
@@ -265,6 +266,7 @@ export async function prepareValidationHistory(store, workItemId, active) {
       requireThat(record.workItemId === workItemId && record.id === name.slice(0, -5),
         'BINDING', 'Archived evidence or event identity differs from its locator');
       validateRecord(record); safeRecord(record, recordLimit(record));
+      if (record.type === 'event') assertWorkItemEvent(record, binding ??= await store.metadata(workItemId));
       (record.type === 'event' ? events : evidence).set(record.id, record);
       continue;
     }
@@ -879,31 +881,45 @@ export async function prepareCycleEvidence(store, cycle, context) {
     previous = historical.previous;
   }
 }
-export function stageCycleEvidence(tx, cycle) {
-  if (cycle.storageVersion !== 2) return;
-  const view = viewFor(cycle);
-  if (!view.dirty.size && !view.dirtyRoot && digest(view.root.selectionSources) === digest(cycle.sources)) return;
+export function projectCycleEvidence(cycle, liveCycle = cycle) {
+  const objects = new Map();
+  if (cycle.storageVersion !== 2) return { cycle, objects };
+  const view = viewFor(liveCycle);
+  if (!view.dirty.size && !view.dirtyRoot && digest(view.root.selectionSources) === digest(cycle.sources)) return { cycle, objects };
+  const context = { validationObjects: objects };
+  const prefixes = new Map(view.prefixes), pageRefs = [...view.pageRefs], slotHistoryRefs = new Map();
   for (const index of view.dirty) {
     const page = view.pages[index];
     const slots = page.slots.map(slot => {
-      let prefix = view.prefixes.get(slot.testId) ?? { ref: null, length: 0 };
+      let prefix = prefixes.get(slot.testId) ?? { ref: null, length: 0 };
       const through = Math.max(prefix.length, slot.history.length - OUTCOME_PAGE_SIZE);
       for (let from = prefix.length; from < through; from += OUTCOME_PAGE_SIZE) {
         const next = Math.min(through, from + OUTCOME_PAGE_SIZE);
-        prefix = { ref: stageValidationObject(tx, {
+        prefix = { ref: stageValidationObject(context, {
           schemaVersion: 1, kind: 'test-history', workItemId: cycle.workItemId,
           cycleId: cycle.id, testId: slot.testId, previous: prefix.ref,
           history: slot.history.slice(from, next),
         }), length: next };
       }
-      view.prefixes.set(slot.testId, prefix);
-      slot.historyRef = prefix.ref;
-      return { ...slot, history: slot.history.slice(prefix.length) };
+      prefixes.set(slot.testId, prefix);
+      slotHistoryRefs.set(slot.testId, prefix.ref);
+      return { ...slot, historyRef: prefix.ref, history: slot.history.slice(prefix.length) };
     });
-    view.pageRefs[index] = stageValidationObject(tx, { ...page, slots });
+    pageRefs[index] = stageValidationObject(context, { ...page, slots });
   }
-  const root = rootValue(cycle, view.pageRefs, cycle.testOutcomeRef);
-  cycle.testOutcomeRef = stageValidationObject(tx, root);
+  const root = rootValue(cycle, pageRefs, cycle.testOutcomeRef);
+  return { cycle: { ...cycle, testOutcomeRef: stageValidationObject(context, root) },
+    objects, prefixes, pageRefs, slotHistoryRefs, root };
+}
+export function stageCycleEvidence(tx, cycle) {
+  const { cycle: projected, objects, prefixes, pageRefs, slotHistoryRefs, root } = projectCycleEvidence(cycle);
+  if (projected === cycle) return;
+  const view = viewFor(cycle);
+  for (const [key, value] of objects) tx.validationObjects.set(key, value);
+  for (const [testId, ref] of slotHistoryRefs) view.slots.get(testId).historyRef = ref;
+  cycle.testOutcomeRef = projected.testOutcomeRef;
+  view.prefixes = prefixes;
+  view.pageRefs = pageRefs;
   view.root = root; view.dirty.clear(); view.dirtyRoot = false;
   tx.put(cycle);
 }
@@ -1084,6 +1100,9 @@ export async function retainTestEvidence(store, input) {
   });
 }
 export async function readTestEvidence(store, input) {
+  return store.withRuntimeLease({ mutate: false }, () => readTestEvidenceLeased(store, input));
+}
+async function readTestEvidenceLeased(store, input) {
   object(input, ['workItemId', 'cycleId', 'testId'], ['workItemId', 'cycleId', 'testId']);
   id(input.cycleId); id(input.testId);
   const state = await store.load(input.workItemId);
@@ -1101,10 +1120,12 @@ export async function readTestEvidence(store, input) {
   const test = cycleTests(cycle).find(item => item.id === input.testId);
   requireThat(test, 'INPUT', 'Test is not part of this complete specification');
   const { currentTestEvidence } = await import('./authority.mjs');
+  const { evaluateLiveReviewCurrentness } = await import('./claude-review.mjs');
+  const reviewCurrentness = historicalOnly ? undefined : await evaluateLiveReviewCurrentness(store, state);
   const history = testHistory(cycle, state.records, test.id);
   return { cycleId: cycle.id, testId: test.id, historicalOnly,
     status: historicalOnly ? 'NotRun' :
-      currentTestEvidence(cycle, state.records, test, store.clock)?.status ?? 'NotRun',
+      currentTestEvidence(cycle, state.records, test, store.clock, reviewCurrentness)?.status ?? 'NotRun',
     observations: history, sourceSelection: cycle.sources,
     reportedEvents: cycle.storageVersion === 2 ? await Promise.all(viewFor(cycle).slots.get(test.id).events
       .map(async ref => (await readValidationObject(store, input.workItemId, ref)).event)) : [],

@@ -176,6 +176,14 @@ decision and exit zero without repeated user-facing warnings. Timeouts also
 fall through to normal permissions.
 Hooks and writable local files are not a security boundary.
 
+With `--host claude`, the framework installs native exec-form handlers in
+`settings.json`, requests `onFailure: "continue"`, and emits one non-blocking
+JSON object. Claude Code controls startup and timeouts. Only native
+`UserPromptSubmit` with the matching event and supported origin can capture a
+credited receipt. `AskUserQuestion` is not credited; the offline ledger cannot
+distinguish all host-initiated turns from typed prompts. See the
+[Claude Code guide](../installation/claude-code.md).
+
 ## Command conventions
 
 The package bin is `sdlc`; examples may use `node /absolute/path/bin/sdlc.mjs`.
@@ -191,10 +199,11 @@ Common options:
 
 | Option | Meaning |
 | --- | --- |
-| `--home PATH` | Override `COPILOT_HOME` for this command |
+| `--host copilot\|claude` | Select the integration; defaults to `copilot`. Non-npm channels are Copilot-only. |
+| `--home PATH` | Override the selected `COPILOT_HOME` or `CLAUDE_CONFIG_DIR` |
 | `--cwd PATH` | Repository/worktree context, default current directory |
 | `--work-item ID` | Explicit logical work item |
-| `--session ID` | Runtime session ID, or `SDLC_SESSION_ID` |
+| `--session ID` | Runtime session ID, or `SDLC_SESSION_ID`; Claude alone falls back to `CLAUDE_CODE_SESSION_ID` |
 | `--repository ID` | Logical member repository |
 | `--input-file PATH` | Structured input instead of stdin |
 | `--token TOKEN` | Current token for `context ack` |
@@ -206,6 +215,10 @@ Common options:
 In JSON commands, the equivalent context fields are `workItemId`, `sessionId`,
 `repositoryId` and (where relevant) `cwd`. Do not reuse a session identifier
 between independent sessions.
+
+The `sdlc/runtime/host.json` record identifies the home owner. Do not point
+both integrations at the same runtime or reuse native session IDs to transfer
+framework decisions. Legacy Copilot homes remain supported without a marker.
 
 ### Identity, artifacts and recovery
 
@@ -575,6 +588,43 @@ Historical producer records without that attempt proof remain readable but
 cannot make an artifact current. Artifact discovery is observation, not consent.
 `handoff staging` returns actual deployment/candidate/test details plus the
 effective STAGING owner/location and owner-specific execution guidance.
+
+### Candidate Review through Claude Code
+
+Run native `/code-review` (alias `/review`) after the local checkpoint. Review
+every changed path since the comparison base, including commits, staged and
+unstaged changes, both sides of renames, deletions, and untracked files.
+For `decision prepare`, provide the normal `review-result` effect and a
+top-level `review` object:
+
+```json
+{
+  "command": "/code-review",
+  "attestation": "user-confirmed",
+  "reviewedPaths": {"primary": ["src/changed.mjs"]},
+  "findings": [{"severity": "Nit", "summary": "Consider a clearer name", "path": "src/changed.mjs"}]
+}
+```
+
+Use `comparisonBases` to supply full, lowercase ancestral commit IDs keyed by
+repository when the target cannot be inferred uniquely. Use `unborn-head`
+for an unborn checkout or `empty-tree` for an explicit from-scratch review of a
+checkout with commits. `reviewedPaths` lists normalized repository-relative
+paths in each member. `Important` findings always block; `Pre-existing` and
+`Nit` block only with `blocking: true`. The effect's `blockingFindings` must
+match the blocking summaries, and `evidenceRef` identifies the attestation
+with the `claude-code:/code-review/` prefix.
+
+Preparation derives `effect.reviewScope` with the host, canonical command,
+`user-attested-native-review` provenance, comparison bases, candidate,
+configuration, specification and path digests, and path and severity counts.
+Apply the prepared result with the matching captured user confirmation. If
+native Review is unavailable, use `Blocked` with empty findings and send
+`review: {"command":"/code-review","attestation":"user-confirmed","unavailableReason":"..."}`.
+The resulting scope has `native-review-unavailable` provenance and a reason,
+not passing path evidence. Neither result demonstrates live vendor execution.
+An explicit stage override does not turn a missing or blocked Review into a
+pass or authorize an external action.
 
 ### Exact external operations
 

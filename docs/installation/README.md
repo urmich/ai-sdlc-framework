@@ -241,6 +241,12 @@ engineering instructions, templates and installation manifest.
 `sdlc/runtime/` holds local state and evidence references, not disposable package
 files. See [installation ownership and CLI details](../reference/cli.md).
 
+## Claude Code installation
+
+Use the [Claude Code installation guide](claude-code.md) for npm installation,
+verification, updates and removal. Standalone, Homebrew and WinGet remain
+GitHub Copilot CLI channels.
+
 ## Offline and native channels
 
 For an offline `.tgz`, verify exact release checksum/inventory before extraction,

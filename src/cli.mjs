@@ -23,6 +23,7 @@ import { sameNativePath } from './platform.mjs';
 import { runCoverageCommand } from './coverage-cli.mjs';
 import { runReadinessCommand } from './readiness-cli.mjs';
 import { parseArguments } from './cli-arguments.mjs';
+import { resolveHostHome, resolveSessionId, validateCliHost } from './hosts.mjs';
 export { parseArguments };
 async function stdinJson(stream) {
   if (stream.isTTY) return {};
@@ -54,11 +55,13 @@ Commands:
   audit format|record|replay | gate | hook EVENT
   check artifacts|state|history|evidence|all [--offset N --limit N] [--finding N] | prune
 JSON mutations read stdin or --input-file FILE. No network, commit or push commands.
-Use --home for isolated COPILOT_HOME; --cwd, --session, --repository identify context.
-See docs/reference/cli.md (installed: <COPILOT_HOME>/sdlc/cli.md) for contracts.`;
+Use --host copilot|claude (default: copilot) and optionally --home for the selected configuration home.
+Use --cwd, --session, --repository to identify context.
+See docs/reference/cli.md (installed: <config-home>/sdlc/cli.md) for contracts.`;
 
 export async function runCli(argv = process.argv.slice(2), io = process, { createStore } = {}) {
   const { flags, words } = parseArguments(argv);
+  const cliHost = validateCliHost(flags.host);
   const [command, subcommand] = words;
   if (!command || flags.help || command === 'help') return { result: { help: HELP }, exitCode: 0, human: true };
   requireThat(words.length <= 2, 'INPUT', 'Unexpected positional arguments');
@@ -94,11 +97,11 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   } : undefined;
   requireThat(createStore === undefined || typeof createStore === 'function',
     'ADAPTER', 'Trusted CLI Store factory must be a function');
-  const store = createStore ? await createStore(flags.home) : new Store(flags.home);
-  const selectedHome = await canonicalPath(new Store(flags.home).home);
-  requireThat(store instanceof Store &&
+  const selectedHome = await canonicalPath(resolveHostHome(cliHost, flags.home));
+  const store = createStore ? await createStore(selectedHome, { cliHost }) : new Store(selectedHome, { cliHost });
+  requireThat(store instanceof Store && store.cliHost === cliHost &&
     sameNativePath(await canonicalPath(store.home), selectedHome),
-  'ADAPTER', 'Trusted CLI Store must use the selected Copilot home');
+  'ADAPTER', 'Trusted CLI Store must use the selected host and home');
   if (command === 'doctor') return { result: await doctor(store), exitCode: 0, human: flags.human };
   if (['install', 'update'].includes(command)) {
     const options = flags['source-root'] ?
@@ -132,14 +135,25 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     return { ...execution,
       human: flags.human };
   }
-  await store.ready();
+  await store.ready({ create: false });
+  const readOnly = ['status', 'check'].includes(command) ||
+    (command === 'receipt' && subcommand === 'latest') ||
+    (command === 'op' && subcommand === 'show') ||
+    (command === 'monitor' && subcommand === 'due') ||
+    (command === 'audit' && ['format', 'replay'].includes(subcommand));
+  return store.withRuntimeLease({ mutate: !readOnly }, () =>
+    runOperationalCommand(store, command, subcommand, flags, io, pageOptions));
+}
+
+async function runOperationalCommand(store, command, subcommand, flags, io, pageOptions) {
+  const { cliHost } = store;
   const cwd = path.resolve(flags.cwd ?? process.cwd());
-  const sessionId = flags.session ?? process.env.SDLC_SESSION_ID;
+  const sessionId = resolveSessionId(flags, cliHost);
   const needsInput = ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
   const body = needsInput ? flags['input-file'] ? parseJson((await readBytes(path.resolve(cwd, flags['input-file']))).toString('utf8')) : await stdinJson(io.stdin) : {};
   requireThat(body && typeof body === 'object' && !Array.isArray(body), 'INPUT', 'Command input must be a JSON object');
-  if (command === 'gate') return { result: await gate(store, body), exitCode: 0 };
-  if (command === 'hook') return { result: await handleHook(store, subcommand, body), exitCode: 0 };
+  if (command === 'gate') return { result: await gate(store, body), exitCode: 0, cliHost };
+  if (command === 'hook') return { result: await handleHook(store, subcommand, body), exitCode: 0, cliHost, hookEvent: subcommand };
   let workItemId = flags['work-item'] ?? body.workItemId;
   const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance'].includes(command);
   if (!independent && !workItemId) {
@@ -148,6 +162,9 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   }
   const work = { ...body, ...(workItemId ? { workItemId } : {}) };
   const session = { ...work, sessionId: body.sessionId ?? sessionId };
+  if (flags['work-item'] && ['check', 'status', 'member', 'op'].includes(command)) {
+    await store.requireKnownWorkItem(workItemId, cwd);
+  }
   requireThat(!flags['evidence-file'] || (command === 'monitor' && subcommand === 'observe'),
     'INPUT', '--evidence-file is supported only with monitor observe');
   requireThat(command !== 'monitor' || subcommand !== 'observe' ||
