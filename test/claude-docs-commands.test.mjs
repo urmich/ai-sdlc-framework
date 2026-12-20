@@ -1,6 +1,6 @@
 export const validationDeclarations = {
   "schemaVersion": 1,
-  "surfaces": [{"coverage": "process", "paths": ["src/hosts.mjs"]}],
+  "surfaces": [{"coverage": "process", "paths": ["src/hosts.mjs", "src/cli.mjs"]}],
   "plannedCases": [{"id": "T-CCS05", "selectors": [{"name": "T-CCS05 CLI guides and documented commands", "parents": []}]}]
 };
 
@@ -62,6 +62,13 @@ test('T-CCS05 CLI guides and documented commands', async t => {
     assert.deepEqual(packaged.diagnostics, [], `${host} installed documentation`);
     assert.ok(packaged.edges.has(instructionsFile));
     assert.equal((await run(checkout, ['install', ...flags], env)).installed, true);
+    const { stdout: help, stderr: helpError } = await execute(process.execPath,
+      [installed, 'help', ...flags], { cwd: repo, env });
+    const [selectedHome, otherHome] = host === 'claude' ?
+      ['CLAUDE_CONFIG_DIR', 'COPILOT_HOME'] : ['COPILOT_HOME', 'CLAUDE_CONFIG_DIR'];
+    assert.equal(helpError, '');
+    assert.ok(help.includes(`installed: <${selectedHome}>/sdlc/cli.md`));
+    assert.ok(!help.includes(`<${otherHome}>/sdlc/cli.md`));
     const inspection = await run(installed, ['doctor', ...flags], env);
     assert.equal(inspection.home, home);
     assert.deepEqual(inspection.findings, []);

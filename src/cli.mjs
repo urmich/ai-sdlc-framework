@@ -23,7 +23,7 @@ import { sameNativePath } from './platform.mjs';
 import { runCoverageCommand } from './coverage-cli.mjs';
 import { runReadinessCommand } from './readiness-cli.mjs';
 import { parseArguments } from './cli-arguments.mjs';
-import { resolveHostHome, resolveSessionId, validateCliHost } from './hosts.mjs';
+import { DEFAULT_HOST, HOSTS, resolveHostHome, resolveSessionId, validateCliHost } from './hosts.mjs';
 export { parseArguments };
 async function stdinJson(stream) {
   if (stream.isTTY) return {};
@@ -38,7 +38,7 @@ async function stdinJson(stream) {
   return input ? parseJson(input) : {};
 }
 const packageMetadata = await readJson(new URL('../package.json', import.meta.url));
-export const HELP = `AI SDLC Framework ${packageMetadata.version}
+const helpFor = ({ homeVariable }) => `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]
 Commands:
   doctor | install [--purge-existing] | update | uninstall [--purge] | maintenance select
@@ -55,15 +55,19 @@ Commands:
   audit format|record|replay | gate | hook EVENT
   check artifacts|state|history|evidence|all [--offset N --limit N] [--finding N] | prune
 JSON mutations read stdin or --input-file FILE. No network, commit or push commands.
-Use --host copilot|claude (default: copilot) and optionally --home for the selected configuration home.
-Use --cwd, --session, --repository to identify context.
-See docs/reference/cli.md (installed: <config-home>/sdlc/cli.md) for contracts.`;
+Use --host copilot|claude (default: copilot) to select the integration.
+Use --home for isolated ${homeVariable}; --cwd, --session, --repository identify context.
+See docs/reference/cli.md (installed: <${homeVariable}>/sdlc/cli.md) for contracts.`;
+export const HELP = helpFor(HOSTS[DEFAULT_HOST]);
 
 export async function runCli(argv = process.argv.slice(2), io = process, { createStore } = {}) {
   const { flags, words } = parseArguments(argv);
   const cliHost = validateCliHost(flags.host);
   const [command, subcommand] = words;
-  if (!command || flags.help || command === 'help') return { result: { help: HELP }, exitCode: 0, human: true };
+  if (!command || flags.help || command === 'help') {
+    const help = cliHost === DEFAULT_HOST ? HELP : helpFor(HOSTS[cliHost]);
+    return { result: { help }, exitCode: 0, human: true };
+  }
   requireThat(words.length <= 2, 'INPUT', 'Unexpected positional arguments');
   if (['doctor', 'install', 'update', 'uninstall', 'init', 'create',
     'adopt', 'status', 'resume', 'gate', 'prune'].includes(command)) {

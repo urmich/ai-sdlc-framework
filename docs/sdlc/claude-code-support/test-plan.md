@@ -942,8 +942,8 @@ classification, live `/code-review` execution, or live vendor session restart):
 ### T-CCS05 - CLI guides and documented commands
 
 Implement in `test/claude-docs-commands.test.mjs` with literal
-`validationDeclarations` mapping `src/hosts.mjs` (`process`) and run on all 4
-native OSes:
+`validationDeclarations` mapping `src/hosts.mjs` and `src/cli.mjs` (`process`)
+and run on all 4 native OSes:
 
 1. Run both `checkDocumentation()` (`scripts/check-docs.mjs`) and
    `checkPackagedDocumentation()` (matching `T-PRD046`, verifying both
@@ -960,7 +960,9 @@ native OSes:
    macOS/Linux) and execute their install, `doctor`, update, and uninstall
    operations via argument arrays for both CLIs against the **local candidate
    checkout** (never public GitHub downloads or `npm @latest`) in isolated homes.
-   Verify expected exits and installed state. The existing `T-36` package verification
+   Verify expected exits and installed state, and that installed CLI help
+   identifies the reference under `<COPILOT_HOME>` by default and under
+   `<CLAUDE_CONFIG_DIR>` when Claude is selected. The existing `T-36` package verification
    independently exercises installation, Doctor, idempotent update, and
    uninstall for both hosts from the actual local npm archive.
 
