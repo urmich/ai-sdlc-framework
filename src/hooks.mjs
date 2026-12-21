@@ -409,9 +409,8 @@ export async function handleHook(store, event, payload, options = {}) {
       visited.set(value, includeText);
       if (Array.isArray(value)) return value.forEach(visitSameRole);
       failureAliases.forEach(field => visit(value[field], includeText, 'alias'));
-      // Discard standalone verdict claims, not metadata on explicit execution envelopes.
-      if (declaredVerdict && !ackAliasMetadataOnly && states.length === 0 && role !== 'block') return;
-      sources.push(value);
+      // A statusless verdict cannot establish transport metadata, but its nested blocks can veto it.
+      if (!declaredVerdict || states.length || role === 'block' || ackAliasMetadataOnly) sources.push(value);
       if (ackAliasMetadataOnly) return;
       // Alternate representations can contradict the failure but cannot classify it.
       let primary = true;

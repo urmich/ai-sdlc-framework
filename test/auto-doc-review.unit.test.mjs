@@ -909,8 +909,19 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
       assert.deepEqual((await backgroundHandles())[multipartAgent], multipartHandle);
     }
   }
+  const multipartAlternate = {
+    textResultForLlm: JSON.stringify(multipartCompletion),
+    text_result_for_llm: JSON.stringify({ ...cleanVerdict, content: [conflictingBlock] }),
+  };
+  await handleHook(f.store, 'postToolUse', { ...multipartRequest, toolResult: multipartAlternate });
+  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, multipartReview.attemptId), null);
+  assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, multipartReview.attemptId)), multipartBefore);
+  assert.deepEqual((await backgroundHandles())[multipartAgent], multipartHandle);
   await handleHook(f.store, 'postToolUse', { ...multipartRequest,
-    toolResult: JSON.stringify({ ...multipartCompletion, content: [{ ...conflictingBlock, status: 'completed' }] }),
+    toolResult: {
+      ...multipartAlternate,
+      text_result_for_llm: JSON.stringify({ ...cleanVerdict, content: [{ ...conflictingBlock, status: 'completed' }] }),
+    },
   });
   assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, multipartReview.attemptId))?.status, 'Passed');
   assert.equal((await backgroundHandles())[multipartAgent], undefined);
