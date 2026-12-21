@@ -167,6 +167,7 @@ import { inflateSync } from 'node:zlib';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { execFile, spawn } from 'node:child_process';
 import fsSync from 'node:fs';
+import { restoreAutoDocReviewQualificationSource } from './fixtures/auto-doc-review-qualification.mjs';
 import { atomicWrite } from '../src/files.mjs';
 import { canonical, digest, requireThat, SdlcError } from '../src/core.mjs';
 import { normalizeExecutionReport, evaluateReadiness, validationInventoryDigest,
@@ -4405,6 +4406,7 @@ function preFunctionalFixtureSource(contents, file) {
 }
 
 function preCommandInputQualificationSource(contents, file) {
+  contents = restoreAutoDocReviewQualificationSource(contents, file);
   contents = preFunctionalFixtureSource(contents, file);
   if (file === 'test/npm-oidc.test.mjs') {
     assert.equal(digest(contents), 'a1b62183a5da49625491df0aefbda74486c81ae0efc13ba841018d1d0705e45e');
