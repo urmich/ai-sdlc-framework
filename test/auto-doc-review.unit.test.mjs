@@ -918,6 +918,11 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     ['contradictory running identity', { ...cleanVerdict, agentId: 'different-agent', background: true }],
     ['text running result', { ...cleanVerdict, message: `Running in background (agent_id: ${wrappedAgent})` }],
     ['wrapped running flag', { ...cleanVerdict, message: JSON.stringify({ background: true, agentId: wrappedAgent }) }],
+    ['alternate running flag', { ...completedAck, textResultForLlm: JSON.stringify(cleanVerdict),
+      summary: JSON.stringify({ ...cleanVerdict, agentId: wrappedAgent, background: true }) }],
+    ['block running flag', { ...completedAck,
+      content: [{ text: JSON.stringify(cleanVerdict), agentId: wrappedAgent, background: true }] }],
+    ['nested alias running flag', { ...completedAck, toolError: { detail: { background: true } } }],
   ]) {
     await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent',
       toolArgs: { agent_id: wrappedAgent }, ...payload, toolResult,
@@ -926,14 +931,22 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     assert.deepEqual(await ackRecord(), initialAck, name);
     assert.deepEqual(await backgroundHandles(), confirmedHandles, name);
   }
-  const aliasFailure = await handleHook(f.store, 'postToolUseFailure', {
-    ...dispatch, toolArgs: { ...ackArgs, mode: 'sync' }, error: rejection,
-    toolResult: { ...cleanVerdict, status: 'failed', toolError: {
-      findingsCount: 0, cause: { model: hostDefaultModel },
-    } },
+  for (const outer of [{ status: 'failed' }, {}]) {
+    const aliasFailure = await handleHook(f.store, 'postToolUseFailure', {
+      ...dispatch, toolArgs: { ...ackArgs, mode: 'sync' }, error: rejection,
+      toolResult: { ...cleanVerdict, ...outer, toolError: {
+        ...cleanVerdict, cause: { model: hostDefaultModel },
+      } },
+    });
+    assert.doesNotMatch(aliasFailure.additionalContext ?? '', /Retry this attempt once/u);
+    assert.deepEqual(await ackRecord(), initialAck);
+  }
+  const matchingFailure = await handleHook(f.store, 'postToolUseFailure', {
+    ...dispatch, toolArgs: { ...ackArgs, mode: 'sync' },
+    error: { message: 'Task failed', cause: { model: parentModel, message: rejection } },
+    reason: { ...cleanVerdict, model: hostDefaultModel, reasoningEffort: 'high' },
   });
-  assert.doesNotMatch(aliasFailure.additionalContext ?? '', /Retry this attempt once/u);
-  assert.deepEqual(await ackRecord(), initialAck);
+  assert.match(matchingFailure.additionalContext, /Retry this attempt once/u);
 
   for (const toolResult of [
     { status: 'Passed', textResultForLlm: JSON.stringify({

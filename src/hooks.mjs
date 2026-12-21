@@ -251,6 +251,9 @@ export async function handleHook(store, event, payload, options = {}) {
   };
   const hasReviewFields = value => value?.verdict !== undefined || VALID_VERDICTS.has(value?.status) ||
     value?.findingsCount !== undefined || value?.findings !== undefined;
+  const structuredReviewStates = value => [
+    reviewExecutionState(value?.status), ...(value?.background === true ? ['running'] : []),
+  ].filter(Boolean);
   const transportAliases = {
     agentId: ['agent_id', 'agentId'],
     agentType: ['agent_type', 'agentType'],
@@ -391,7 +394,10 @@ export async function handleHook(store, event, payload, options = {}) {
       }
       if (!value || typeof value !== 'object') return;
       if (hasReviewFields(value)) {
-        if (!ackAliasMetadataOnly && role === 'plain') return;
+        if (!ackAliasMetadataOnly && role === 'plain') {
+          executionStates.push(...structuredReviewStates(value));
+          return;
+        }
         includeText = false;
       }
       const visited = visitedByRole[role];
@@ -399,8 +405,12 @@ export async function handleHook(store, event, payload, options = {}) {
       if (previous === true || previous === includeText) return;
       visited.set(value, includeText);
       if (Array.isArray(value)) return value.forEach(visitSameRole);
-      sources.push(value);
       failureAliases.forEach(field => visit(value[field], includeText, 'alias'));
+      // A bare verdict in a failure alias is not host metadata; its explicit nested aliases still matter.
+      if (role === 'alias' && !ackAliasMetadataOnly &&
+          (VALID_VERDICTS.has(value.verdict) || VALID_VERDICTS.has(value.status)) &&
+          structuredReviewStates(value).length === 0) return;
+      sources.push(value);
       if (ackAliasMetadataOnly) return;
       // Alternate representations can contradict the failure but cannot classify it.
       let primary = true;
@@ -527,7 +537,8 @@ export async function handleHook(store, event, payload, options = {}) {
     const readResultDiagnostics = wrappedResult || includeResultFailure;
     const validateOuterTransport = readResultDiagnostics || statuslessCollectionCompletion ||
       (failureCallback && outerExecutionState !== null);
-    const resultFailureAliases = validateOuterTransport ? failureAliases.map(field => result?.[field]) : [];
+    const resultFailureAliases = validateOuterTransport || failureCallback ?
+      failureAliases.map(field => result?.[field]) : [];
     const structuredPrimary = !native && parsedEnvelope && (backgroundDispatch || innerAcknowledgment ||
       innerExecutionState === 'interrupted' ||
       (!hasReviewFields(parsedEnvelope) && (reviewExecutionState(parsedEnvelope.status) ||
@@ -560,7 +571,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const supplementalStates = [
       ...supplemental.executionStates,
       ...errors.executionStates,
-      ...supplementalSources.map(source => reviewExecutionState(source?.status)),
+      ...supplementalSources.flatMap(structuredReviewStates),
     ].filter(Boolean);
     const primaryStates = new Set([
       ...(failureCallback ? ['failed'] : []),
@@ -569,7 +580,7 @@ export async function handleHook(store, event, payload, options = {}) {
       ...(acknowledgedRunning ? ['running'] : []),
       ...(nativeEnvelope?.executionStates ?? []),
       ...primaryFailure.executionStates,
-      ...primarySources.map(source => reviewExecutionState(source?.status)),
+      ...primarySources.flatMap(structuredReviewStates),
     ].filter(Boolean));
     const executionStates = new Set([...primaryStates, ...supplementalStates]);
     const allowsExecutionState = expected =>
@@ -602,8 +613,8 @@ export async function handleHook(store, event, payload, options = {}) {
           ...reportedValues(primarySources, field), ...(field === 'agentId' ? primaryIds : []), ...aliases,
         ]);
       }) ||
-      [...ackMetadata.executionStates, ...ackMetadata.sources.map(source => reviewExecutionState(source.status))]
-        .some(state => state && state !== 'running'));
+      [...ackMetadata.executionStates, ...ackMetadata.sources.flatMap(structuredReviewStates)]
+        .some(state => state !== 'running'));
     const supplementalAgrees = primaryModelMismatch ?
       matchesTransport(allSources, primaryIds, terminalReportedModel) : matchesTransport(supplementalSources);
     const expectedState = failureCallback ? 'failed' : executionState ??
