@@ -766,6 +766,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     textResultForLlm: nativeWithoutModelText(agentId),
     summary: JSON.stringify({ model: parentModel }),
   });
+  const backgroundHandles = async () => (await readJson(f.store.sessionPath(f.sessionId))).backgroundDocReviewAgents;
   const fallbackCollections = {};
   for (const [name, completion, includeOuterStatus = true, echoAgentId = true] of [
     ['directVerdictWithRejectedOuterModel', () => ({ ...cleanVerdict, model: parentModel })],
@@ -800,7 +801,6 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   ]) {
     const { prep, args } = await retryWithoutRejectedModel();
     const agentId = `fixture-fallback-${name}`;
-    const backgroundHandles = async () => (await readJson(f.store.sessionPath(f.sessionId))).backgroundDocReviewAgents;
     await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: { ...args, mode: 'background' },
       toolResult: { agentId, status: 'running' } });
     assert.equal((await backgroundHandles())?.[agentId]?.attemptId, prep.attemptId, name);
