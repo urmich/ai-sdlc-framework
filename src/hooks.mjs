@@ -501,17 +501,12 @@ export async function handleHook(store, event, payload, options = {}) {
     const outerAgentId = result?.agent_id ?? result?.agentId;
     const echoedCollection = Boolean(collectionAgentId && outerAgentId === collectionAgentId);
     const wrappedVerdict = !native && hasReviewFields(parsedEnvelope);
-    const inlineVerdict = VALID_VERDICTS.has(result?.verdict);
-    const terminalOuterStatus = COMPLETED_REVIEW_STATUSES.has(structuredStatus);
-    const inlineTaskCompletion = terminalOuterStatus && event === 'postToolUse' &&
-      isBackgroundMode === false && result?.background !== true && !nativeEnvelope && inlineVerdict;
-    const correlatedOuterCompletion = terminalOuterStatus &&
-      (Boolean(collectionAgentId ?? outerAgentId) || wrappedVerdict || inlineTaskCompletion);
+    const correlatedOuterCompletion = !failureCallback && outerExecutionState === 'completed';
     const correlatedNativeCompletion = matchesCollection && !native.invalid &&
       native.executionStates[0] === 'completed' && COMPLETED_REVIEW_STATUSES.has(native.status);
     const correlatedCompletion = correlatedOuterCompletion || correlatedNativeCompletion;
-    const statuslessCollectionCompletion = event === 'postToolUse' && Boolean(collectionAgentId &&
-      result?.status === undefined && (wrappedVerdict || (!nativeEnvelope && inlineVerdict)));
+    const statuslessCollectionCompletion = !failureCallback && Boolean(collectionAgentId &&
+      outerExecutionState === null && (wrappedVerdict || hasReviewFields(result)));
     const nativeModel = matchesCollection ? native.fields.model : undefined;
     const terminalReportedModel = nativeModel ??
       (correlatedCompletion || statuslessCollectionCompletion ? result?.model : undefined);
@@ -525,21 +520,19 @@ export async function handleHook(store, event, payload, options = {}) {
           (result?.background === true || parsedEnvelope?.background === true || !primaryText.trim() ||
             Boolean(parsedEnvelope) || /\b(?:started|running|dispatched) in background\b/iu.test(primaryText)))
       );
-    const structuredHostResult = inlineTaskCompletion ||
-      (Boolean(outerAgentId) && (Boolean(collectionAgentId) || result.background === true)) ||
-      (Boolean(collectionAgentId ?? outerAgentId) && outerExecutionState !== null);
+    const structuredHostResult = outerExecutionState !== null ||
+      (Boolean(outerAgentId) && (Boolean(collectionAgentId) || result.background === true));
     const wrappedResult = hostText !== undefined || nativeEnvelope || backgroundDispatch || structuredHostResult ||
       hasReviewFields(parsedEnvelope) || innerFailureStatus;
-    const structuredFailure = outerFailureStatus && (wrappedResult || !hasReviewFields(result));
     const innerHostFailure = innerFailureStatus && !hasReviewFields(parsedEnvelope);
-    const explicitHostFailure = structuredFailure || innerHostFailure || nativeFailure;
+    const explicitHostFailure = outerFailureStatus || innerHostFailure || nativeFailure;
     const includeResultFailure = explicitHostFailure ||
       (failureCallback && !hasReviewFields(result));
     const readResultDiagnostics = wrappedResult || includeResultFailure;
-    const validateOuterTransport = readResultDiagnostics || statuslessCollectionCompletion ||
-      (failureCallback && outerExecutionState !== null);
-    const resultFailureAliases = validateOuterTransport || failureCallback ?
-      failureAliases.map(field => result?.[field]) : [];
+    const validateOuterTransport = readResultDiagnostics || statuslessCollectionCompletion;
+    const resultFailureAliases = failureAliases.map(field => result?.[field]);
+    const wrappedFailureAliases = !nativeEnvelope && parsedEnvelope ?
+      failureAliases.map(field => parsedEnvelope[field]) : [];
     const structuredPrimary = !native && parsedEnvelope && (backgroundDispatch || innerAcknowledgment ||
       innerExecutionState === 'interrupted' ||
       (!hasReviewFields(parsedEnvelope) && (reviewExecutionState(parsedEnvelope.status) ||
@@ -550,13 +543,11 @@ export async function handleHook(store, event, payload, options = {}) {
       ...(readResultDiagnostics ? resultFailureAliases : []),
     ], { rootsAreAliases: true });
     const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || acknowledgedRunning);
-    const primaryAckAliases = inspectAcknowledgment && structuredPrimary ?
-      failureAliases.map(field => parsedEnvelope[field]) : [];
     // Supplemental metadata can veto a verdict or handle, but cannot supply a rejection reason.
     const supplemental = readReviewFailure([], {
       metadataAliases: [
         ...(readResultDiagnostics ? [] : resultFailureAliases),
-        ...primaryAckAliases,
+        ...wrappedFailureAliases,
       ],
       textGroups: [trailingParts, ...alternateGroups], blocks,
     });
@@ -604,7 +595,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const identitiesAgree = matchesTransport(allSources, primaryIds);
     // Explicit ACK aliases can veto a handle but cannot classify a terminal response.
     const ackMetadata = inspectAcknowledgment && !failureCallback ?
-      readReviewFailure([...resultFailureAliases, ...primaryAckAliases], { ackAliasMetadataOnly: true }) : null;
+      readReviewFailure([...resultFailureAliases, ...wrappedFailureAliases], { ackAliasMetadataOnly: true }) : null;
     const ackSources = [...supplementalSources, ...(ackMetadata?.sources ?? [])];
     const ackAliasVeto = ackMetadata && (ackMetadata.invalid ||
       !matchesTransport(ackSources) ||
@@ -667,9 +658,8 @@ export async function handleHook(store, event, payload, options = {}) {
       supplementalVeto,
       reportedFailure: outerFailureStatus || innerFailureStatus ||
         executionStates.has('failed') || executionStates.has('interrupted'),
-      hostFailed: structuredFailure || nativeFailure,
-      correlatedHostFailure: (matchesCollection && nativeFailure) || (structuredFailure && Boolean(collectionAgentId) &&
-        outerAgentId === collectionAgentId),
+      hostFailed: outerFailureStatus || nativeFailure,
+      correlatedHostFailure: (matchesCollection && nativeFailure) || (outerFailureStatus && echoedCollection),
       failureText: failureCallback || explicitHostFailure ?
         [primaryFailure.text, errors.text].filter(Boolean).join(': ') : '',
     };

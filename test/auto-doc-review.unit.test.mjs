@@ -742,6 +742,11 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     explicitReview, { ...originalArgs, prompt: explicitReview.dispatchPlan.prompt },
     { ...cleanVerdict, status: 'completed', model: hostDefaultModel },
   );
+  const backgroundReview = await prepareReview();
+  synchronous.backgroundWithoutIdOverrideMismatch = await synchronousOutcome(
+    backgroundReview, { ...originalArgs, prompt: backgroundReview.dispatchPlan.prompt, mode: 'background' },
+    { ...cleanVerdict, status: 'completed', model: hostDefaultModel },
+  );
   const confirmedCompletion = { status: 'Passed', model: hostDefaultModel, confirmed: true, confirmedByHost: true };
   const synchronousDiagnostics = Object.entries(synchronous).map(([name, outcome]) =>
     `${name}: ${typeof outcome === 'string' ? outcome : `${outcome.status}/${outcome.model}/${outcome.confirmed}`}`);
@@ -756,6 +761,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     inlineWithoutIdCompatible: unconfirmed,
     bareReviewerClaim: unconfirmed,
     inlineWithoutIdOverrideMismatch: 'Blocked',
+    backgroundWithoutIdOverrideMismatch: 'Blocked',
   }, new Error(`Synchronous fallback outcomes (verdict/model/confirmed): ${synchronousDiagnostics.join('; ')}`));
 
   const nativeWithoutModelText = agentId => [
@@ -798,6 +804,12 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     }), false, false],
     ['statuslessInlineRejectedOuterModel', () => ({ ...cleanVerdict, model: parentModel }), false, false],
     ['statuslessInlineCompatibleOuterModel', () => ({ ...cleanVerdict, model: hostDefaultModel }), false, false],
+    ['splitStatusRejectedOuterModel', () => ({
+      status: 'Passed', model: parentModel, message: JSON.stringify({ findingsCount: 0, findings: [] }),
+    }), false, false],
+    ['splitStatusCompatibleOuterModel', () => ({
+      status: 'Passed', model: hostDefaultModel, message: JSON.stringify({ findingsCount: 0, findings: [] }),
+    }), false, false],
   ]) {
     const { prep, args } = await retryWithoutRejectedModel();
     const agentId = `fixture-fallback-${name}`;
@@ -909,6 +921,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   }
   const confirmedHandles = await backgroundHandles();
   const completedAck = { agentId: wrappedAgent, status: 'completed', ...cleanVerdict };
+  const nestedRunning = JSON.stringify({ status: 'completed', findingsCount: 0, toolError: { detail: { background: true } } });
   for (const [name, toolResult, payload = {}] of [
     ['block alias', { ...completedAck, content: [supplementalBlock] }],
     ['sibling alias', completedAck, { toolError: { agentId: wrappedAgent, cause: mixedIdentity('different-agent') } }],
@@ -921,7 +934,10 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     ['alternate running flag', { ...completedAck, textResultForLlm: JSON.stringify(cleanVerdict),
       summary: JSON.stringify({ ...cleanVerdict, agentId: wrappedAgent, background: true }) }],
     ['nested alternate running flag', { ...completedAck, textResultForLlm: JSON.stringify(cleanVerdict),
-      summary: JSON.stringify({ status: 'completed', findingsCount: 0, toolError: { detail: { background: true } } }) }],
+      summary: nestedRunning }],
+    ['nested primary running flag', { ...completedAck, summary: nestedRunning }],
+    ['nested primary alias identity', { ...completedAck,
+      summary: JSON.stringify({ ...cleanVerdict, toolError: mixedIdentity('different-agent') }) }],
     ['block running flag', { ...completedAck,
       content: [{ text: JSON.stringify(cleanVerdict), agentId: wrappedAgent, background: true }] }],
     ['nested alias running flag', { ...completedAck, toolError: { detail: { background: true } } }],
@@ -976,6 +992,21 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   });
   assert.deepEqual(await backgroundHandles(), confirmedHandles);
   assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, unownedAck.attemptId), null);
+
+  const mixedFailure = await prepareReview();
+  const mixedRequest = { ...dispatch, toolArgs: { ...originalArgs, prompt: mixedFailure.dispatchPlan.prompt, mode: 'sync' } };
+  const mixedBefore = await readJson(f.store.recordPath(f.workItemId, mixedFailure.attemptId));
+  for (const model of [hostDefaultModel, parentModel]) {
+    const reply = await handleHook(f.store, 'postToolUse', { ...mixedRequest,
+      toolResult: { status: 'failed', findingsCount: 0, model, toolError: { message: rejection } },
+    });
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId), null);
+    if (model === parentModel) assert.match(reply.additionalContext ?? '', /Retry this attempt once/u);
+    else {
+      assert.doesNotMatch(reply.additionalContext ?? '', /Retry this attempt once/u);
+      assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, mixedFailure.attemptId)), mixedBefore);
+    }
+  }
 
   const effortReview = await prepareDocReview(f.store, { ...actor, scope: 'per-doc',
     role: 'requirements', parentSessionModel: parentModel });
@@ -1132,6 +1163,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     statuslessWrappedCompatibleOuterModel: unconfirmedCollection,
     statuslessInlineRejectedOuterModel: blockedCollection,
     statuslessInlineCompatibleOuterModel: unconfirmedCollection,
+    splitStatusRejectedOuterModel: blockedCollection,
+    splitStatusCompatibleOuterModel: unconfirmedCollection,
     contradictoryFailureResult: { state: 'prepared', fallback: false, retry: false },
     matchingFailureResult: { state: 'prepared', fallback: true, retry: true },
     authoredFailureClaim: { state: 'prepared', fallback: true, retry: true },
