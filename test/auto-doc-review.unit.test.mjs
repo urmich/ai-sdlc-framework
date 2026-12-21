@@ -853,11 +853,12 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   }
 
   const callbackOutcomes = {};
-  for (const [name, model, serialized = false] of [
+  for (const [name, model, representation] of [
     ['countOnlyPrimaryModelMismatch', hostDefaultModel],
     ['countOnlyPrimaryModelMatches', parentModel],
-    ['serializedVerdictModelMismatch', hostDefaultModel, true],
-    ['serializedVerdictModelMatches', parentModel, true],
+    ['serializedVerdictModelMismatch', hostDefaultModel, 'serialized'],
+    ['serializedVerdictModelMatches', parentModel, 'serialized'],
+    ['statuslessDuplicateModelMismatch', hostDefaultModel, 'statusless'],
   ]) {
     const prep = await prepareReview();
     const agentId = `fixture-${name}`;
@@ -865,12 +866,22 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
       toolArgs: { ...originalArgs, prompt: prep.dispatchPlan.prompt, mode: 'background' },
       toolResult: { agentId, status: 'running' },
     });
-    await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent',
-      toolArgs: { agent_id: agentId },
-      toolResult: serialized ? JSON.stringify({ ...cleanVerdict, agentId, status: 'completed', model }) :
-        { ...cleanVerdict, agentId, status: 'completed',
-          summary: JSON.stringify({ status: 'completed', findingsCount: 0, model }) },
-    });
+    const request = { ...context, toolName: 'read_agent', toolArgs: { agent_id: agentId } };
+    const toolResult = representation === 'serialized' ? JSON.stringify({ ...cleanVerdict, agentId, status: 'completed', model }) :
+      representation === 'statusless' ? {
+        agentId, model, textResultForLlm: JSON.stringify(cleanVerdict), summary: JSON.stringify({ model }),
+      } : { ...cleanVerdict, agentId, status: 'completed',
+        summary: JSON.stringify({ status: 'completed', findingsCount: 0, model }) };
+    if (representation === 'statusless') {
+      const before = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
+      const saved = (await backgroundHandles())[agentId];
+      await handleHook(f.store, 'postToolUse', { ...request, toolResult: {
+        ...toolResult, summary: JSON.stringify({ model, agentId: 'different-agent' }),
+      } });
+      assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, prep.attemptId)), before);
+      assert.deepEqual((await backgroundHandles())[agentId], saved);
+    }
+    await handleHook(f.store, 'postToolUse', { ...request, toolResult });
     const attempt = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
     const observation = await readObservedReviewVerdict(f.store, f.workItemId, prep.attemptId);
     callbackOutcomes[name] = {
@@ -878,6 +889,30 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
       consumed: (await backgroundHandles())?.[agentId] === undefined,
     };
   }
+  const multipartReview = await prepareReview();
+  const multipartAgent = 'fixture-serialized-multipart';
+  await handleHook(f.store, 'postToolUse', { ...dispatch,
+    toolArgs: { ...originalArgs, prompt: multipartReview.dispatchPlan.prompt, mode: 'background' },
+    toolResult: { agentId: multipartAgent, status: 'running' },
+  });
+  const multipartRequest = { ...context, toolName: 'read_agent', toolArgs: { agent_id: multipartAgent } };
+  const multipartBefore = await readJson(f.store.recordPath(f.workItemId, multipartReview.attemptId));
+  const multipartHandle = (await backgroundHandles())[multipartAgent];
+  const multipartCompletion = { ...cleanVerdict, agentId: multipartAgent, status: 'completed' };
+  const conflictingBlock = { text: 'Diagnostic text', status: 'failed', agentId: multipartAgent };
+  for (const toolResult of [{ ...multipartCompletion, content: [conflictingBlock] },
+    JSON.stringify({ ...multipartCompletion, content: [conflictingBlock] })]) {
+    await handleHook(f.store, 'postToolUse', { ...multipartRequest, toolResult });
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, multipartReview.attemptId), null);
+    assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, multipartReview.attemptId)), multipartBefore);
+    assert.deepEqual((await backgroundHandles())[multipartAgent], multipartHandle);
+  }
+  await handleHook(f.store, 'postToolUse', { ...multipartRequest,
+    toolResult: JSON.stringify({ ...multipartCompletion, content: [{ ...conflictingBlock, status: 'completed' }] }),
+  });
+  assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, multipartReview.attemptId))?.status, 'Passed');
+  assert.equal((await backgroundHandles())[multipartAgent], undefined);
+
   for (const [name, status, model] of [
     ['contradictoryFailureResult', 'failed', hostDefaultModel],
     ['matchingFailureResult', 'failed', parentModel],
@@ -1171,10 +1206,13 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   for (const [name, status, diagnostic, representation = 'serialized'] of [
     ['serializedVerdictFailureRetry', 'failed', rejection],
+    ['serializedNestedHostRejection', 'failed', undefined, 'host-alias'],
     ['serializedAuthoredFailureText', 'failed', undefined],
     ['structuredAuthoredFailureText', 'failed', undefined, 'structured'],
     ['serializedAliasOnlyFailure', 'failed', rejection, 'alias-only'],
     ['interruptedCollectionFailure', 'interrupted', rejection],
+    ['interruptOnlyInCallbackError', 'interrupted', { status: 'interrupted', model: parentModel, message: rejection },
+      'error-only'],
   ]) {
     const prep = await prepareReview();
     await handleHook(f.store, 'postToolUse', { ...dispatch,
@@ -1184,7 +1222,10 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     const request = { ...context, toolName: 'read_agent', toolArgs: { agent_id: name } };
     const terminal = { status, verdict: 'Blocked', findingsCount: 0, message: rejection,
       ...(representation === 'alias-only' ? { toolError: { agentId: name } } : { agentId: name }) };
-    if (status === 'interrupted') {
+    if (representation === 'host-alias') {
+      terminal.toolError = { status: 'failed', agentId: name, model: parentModel, message: rejection };
+    }
+    if (name === 'interruptedCollectionFailure') {
       const before = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
       const saved = (await backgroundHandles())[name];
       for (const conflict of [
@@ -1198,7 +1239,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
       }
     }
     const reply = await handleHook(f.store, 'postToolUseFailure', { ...request, error: diagnostic,
-      toolResult: representation === 'structured' ? terminal : JSON.stringify(terminal) });
+      toolResult: representation === 'structured' ? terminal :
+        representation === 'error-only' ? undefined : JSON.stringify(terminal) });
     const attempt = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, prep.attemptId), null, name);
     callbackOutcomes[name] = {
@@ -1387,6 +1429,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     countOnlyPrimaryModelMatches: { status: null, observation: 'Passed', consumed: true },
     serializedVerdictModelMismatch: { status: 'Blocked', observation: null, consumed: true },
     serializedVerdictModelMatches: { status: null, observation: 'Passed', consumed: true },
+    statuslessDuplicateModelMismatch: { status: 'Blocked', observation: null, consumed: true },
     contradictoryFailureResult: { state: 'prepared', fallback: false, retry: false },
     matchingFailureResult: { state: 'prepared', fallback: true, retry: true },
     authoredFailureClaim: { state: 'prepared', fallback: true, retry: true },
@@ -1398,10 +1441,12 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     serializedAliasWithConflictingHostModel: { state: 'prepared', fallback: false, retry: false },
     serializedAliasWithMatchingHostFailure: { state: 'prepared', fallback: true, retry: true },
     serializedVerdictFailureRetry: { status: null, retry: true, consumed: true },
+    serializedNestedHostRejection: { status: null, retry: true, consumed: true },
     serializedAuthoredFailureText: { status: 'Blocked', retry: false, consumed: true },
     structuredAuthoredFailureText: { status: 'Blocked', retry: false, consumed: true },
     serializedAliasOnlyFailure: { status: 'Blocked', retry: false, consumed: true },
     interruptedCollectionFailure: { status: 'Blocked', retry: false, consumed: true },
+    interruptOnlyInCallbackError: { status: 'Blocked', retry: false, consumed: true },
     lateWrappedAck: { saved: true, status: 'Blocked', fallback: false, blocked: true, consumed: true },
     contradictoryAckAlias: { saved: false, retry: false },
     matchingAckAlias: { saved: true, retry: false },

@@ -539,6 +539,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const resultFailureAliases = failureAliases.map(field => result?.[field]);
     const wrappedFailureAliases = !nativeEnvelope && parsedEnvelope ?
       failureAliases.map(field => parsedEnvelope[field]) : [];
+    const decodedText = structuredPrimary ? extractReviewTextSources(parsedEnvelope) : { groups: [], blocks: [] };
     const nativeModel = matchesCollection ? native.fields.model : undefined;
     const outerReportedModel = correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined;
     const terminalReportedModel = nativeModel ?? outerReportedModel ??
@@ -549,15 +550,17 @@ export async function handleHook(store, event, payload, options = {}) {
     const errors = readReviewFailure([
       payload?.error, payload?.toolError, payload?.reason,
       ...(readResultAliasDiagnostics ? resultFailureAliases : []),
+      ...(innerHostFailure ? wrappedFailureAliases : []),
     ], { rootsAreAliases: true, readDiagnostics: failureCallback || explicitHostFailure });
     const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || acknowledgedRunning);
     // Supplemental metadata can veto a verdict or handle, but cannot supply a rejection reason.
     const supplemental = readReviewFailure([], {
       metadataAliases: [
         ...(readResultAliasDiagnostics ? [] : resultFailureAliases),
-        ...wrappedFailureAliases,
+        ...(innerHostFailure ? [] : wrappedFailureAliases),
       ],
-      textGroups: [trailingParts, ...alternateGroups], blocks,
+      textGroups: [trailingParts, ...alternateGroups, ...decodedText.groups],
+      blocks: [...blocks, ...decodedText.blocks],
     });
     const primarySources = [
       ...(validateOuterTransport ? [result] : []),
@@ -568,13 +571,14 @@ export async function handleHook(store, event, payload, options = {}) {
       ...supplemental.sources,
       ...errors.sources,
     ];
-    const supplementalStates = [
-      ...supplemental.executionStates,
-      ...errors.executionStates,
-      ...supplementalSources.flatMap(structuredReviewStates),
-    ].filter(Boolean);
+    const reportedStates = ({ executionStates, sources }) =>
+      [...executionStates, ...sources.flatMap(structuredReviewStates)].filter(Boolean);
+    const errorStates = reportedStates(errors);
+    const supplementalStates = [...reportedStates(supplemental), ...errorStates];
     // The notification rules out success or running but does not override a reported interruption.
-    const callbackState = failureCallback ? (executionState === 'interrupted' ? 'interrupted' : 'failed') : null;
+    const callbackInterrupted = (executionState ?? (errorStates.includes('interrupted') ? 'interrupted' : null)) ===
+      'interrupted';
+    const callbackState = failureCallback ? (callbackInterrupted ? 'interrupted' : 'failed') : null;
     const primaryStates = new Set([
       callbackState,
       outerExecutionState,
@@ -595,9 +599,10 @@ export async function handleHook(store, event, payload, options = {}) {
     const primaryCollectionUnambiguous = !nativeEnvelope?.invalid && primaryStates.size <= 1 &&
       agreesWith([...reportedValues(primarySources, 'agentId'), ...primaryIds], collectionAgentId) &&
       agreesWith(reportedValues(primarySources, 'model'));
+    const primaryCompletion = (correlatedCompletion && primaryStates.has('completed')) ||
+      (unreportedTransportCompletion && primaryStates.size === 0);
     // An exact completed collection's independently wrong model still blocks if echoed in supplemental metadata.
-    const primaryModelMismatch = Boolean(collectionAgentId && primaryCollectionUnambiguous &&
-      primaryStates.has('completed') && correlatedCompletion &&
+    const primaryModelMismatch = Boolean(collectionAgentId && primaryCollectionUnambiguous && primaryCompletion &&
       typeof dispatch?.model === 'string' && typeof terminalReportedModel === 'string' &&
       dispatch.model !== terminalReportedModel && matchesTransport(primarySources, primaryIds, terminalReportedModel));
     const allSources = [...primarySources, ...supplementalSources];
