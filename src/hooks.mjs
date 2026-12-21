@@ -370,6 +370,7 @@ export async function handleHook(store, event, payload, options = {}) {
   const failureAliases = ['cause', 'error', 'toolError', 'detail', 'reason'];
   const readReviewFailure = (roots, {
     metadataAliases = [], textGroups = [], blocks = [], ackAliasMetadataOnly = false, rootsAreAliases = false,
+    readDiagnostics = true,
   } = {}) => {
     const sources = [];
     const executionStates = [];
@@ -394,11 +395,9 @@ export async function handleHook(store, event, payload, options = {}) {
         return;
       }
       if (!value || typeof value !== 'object') return;
-      const hasVerdictBody = hasReviewFields(value);
       const states = structuredReviewStates(value);
       const declaredVerdict = hasDeclaredVerdict(value);
-      const failureDiagnostic = role === 'alias' && !declaredVerdict && states.includes('failed');
-      if (hasVerdictBody && !failureDiagnostic) includeText = false;
+      if (declaredVerdict || (role !== 'alias' && hasReviewFields(value))) includeText = false;
       const visited = visitedByRole[role];
       const previous = visited.get(value);
       if (previous === true || previous === includeText) return;
@@ -406,8 +405,7 @@ export async function handleHook(store, event, payload, options = {}) {
       if (Array.isArray(value)) return value.forEach(visitSameRole);
       failureAliases.forEach(field => visit(value[field], includeText, 'alias'));
       // Discard standalone verdict claims, not metadata on explicit execution envelopes.
-      if (hasVerdictBody && !ackAliasMetadataOnly && states.length === 0 &&
-          (role === 'plain' || (role === 'alias' && declaredVerdict))) return;
+      if (declaredVerdict && !ackAliasMetadataOnly && states.length === 0 && role !== 'block') return;
       sources.push(value);
       if (ackAliasMetadataOnly) return;
       // Alternate representations can contradict the failure but cannot classify it.
@@ -439,7 +437,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const visitBlockMetadata = item => {
       if (item && typeof item === 'object') visit(item, false, typeof item.text === 'string' ? 'block' : 'plain');
     };
-    roots.forEach(root => visit(root, !ackAliasMetadataOnly, rootsAreAliases ? 'alias' : 'plain'));
+    roots.forEach(root => visit(root, readDiagnostics && !ackAliasMetadataOnly, rootsAreAliases ? 'alias' : 'plain'));
     metadataAliases.forEach(alias => visit(alias, false, 'alias'));
     textGroups.forEach(parts => visitTextParts(parts, false));
     blocks.forEach(visitBlockMetadata);
@@ -508,9 +506,10 @@ export async function handleHook(store, event, payload, options = {}) {
     const nativeModel = matchesCollection ? native.fields.model : undefined;
     const terminalReportedModel = nativeModel ??
       (correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined);
-    const transportAgentId = nativeEnvelope?.fields.agentId ?? outerAgentId;
+    // Only the primary host envelope can supply a collectable handle.
     const parsedAck = innerAcknowledgment || !hasReviewFields(parsedEnvelope) ? parsedEnvelope : null;
-    const effectiveAgentId = transportAgentId ?? parsedAck?.agent_id ?? parsedAck?.agentId ?? null;
+    const effectiveAgentId = nativeEnvelope?.fields.agentId ?? outerAgentId ??
+      parsedAck?.agent_id ?? parsedAck?.agentId ?? null;
     const backgroundDispatch = !collectionAgentId && (!executionState || executionState === 'running') && (
         executionState === 'running' ||
         (isBackgroundMode && !hasReviewFields(result) && !hasReviewFields(parsedEnvelope) &&
@@ -540,7 +539,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const errors = readReviewFailure([
       payload?.error, payload?.toolError, payload?.reason,
       ...(readResultAliasDiagnostics ? resultFailureAliases : []),
-    ], { rootsAreAliases: true });
+    ], { rootsAreAliases: true, readDiagnostics: failureCallback || explicitHostFailure });
     const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || acknowledgedRunning);
     // Supplemental metadata can veto a verdict or handle, but cannot supply a rejection reason.
     const supplemental = readReviewFailure([], {
@@ -650,7 +649,6 @@ export async function handleHook(store, event, payload, options = {}) {
       verdict,
       terminalModel,
       effectiveAgentId,
-      transportAgentId,
       backgroundDispatch: identityMatches && backgroundDispatch && allowsExecutionState('running'),
       running: executionStates.has('running'),
       identityMatches,
@@ -675,7 +673,6 @@ export async function handleHook(store, event, payload, options = {}) {
       verdict,
       terminalModel,
       effectiveAgentId: bgAgentId,
-      transportAgentId,
       backgroundDispatch: isBackgroundDispatch,
       identityMatches,
       supplementalVeto,
@@ -687,8 +684,7 @@ export async function handleHook(store, event, payload, options = {}) {
     if (supplementalVeto || (reportedFailure && !identityMatches)) return null;
     const isExplicitFailure = FAILED_REVIEW_STATUSES.has(statusLower);
     const attemptId = extractDocReviewAttemptId(correlation.attemptId, correlation.prompt);
-    if (isBackgroundDispatch && preparedReviewAttempt(correlation) &&
-        (!correlation.failureOnly || (!verdict && transportAgentId === bgAgentId)) && typeof bgAgentId === 'string' &&
+    if (isBackgroundDispatch && preparedReviewAttempt(correlation) && typeof bgAgentId === 'string' &&
         /^[A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127}$/u.test(bgAgentId)) {
       try {
         await updateJson(store.sessionPath(sessionId), {}, current => {

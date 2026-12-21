@@ -815,6 +815,14 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     ['statuslessInlineCompatibleOuterModel', () => ({ ...cleanVerdict, model: hostDefaultModel }), false, false],
     ['splitStatusRejectedOuterModel', () => splitCompletion(parentModel), false, false],
     ['splitStatusCompatibleOuterModel', () => splitCompletion(hostDefaultModel), false, false],
+    ['statuslessAlternateIdentityMismatch', () => ({
+      textResultForLlm: JSON.stringify(cleanVerdict),
+      summary: JSON.stringify({ findingsCount: 0, agentId: 'different-agent' }),
+    })],
+    ['statuslessAlternateIdentityMatches', agentId => ({
+      textResultForLlm: JSON.stringify(cleanVerdict),
+      summary: JSON.stringify({ findingsCount: 0, agentId }),
+    })],
   ]) {
     const { prep, args } = await retryWithoutRejectedModel();
     const agentId = `fixture-fallback-${name}`;
@@ -848,6 +856,25 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     const reply = await handleHook(f.store, 'postToolUseFailure', {
       ...dispatch, toolArgs: { ...originalArgs, prompt: prep.dispatchPlan.prompt },
       toolResult: { ...cleanVerdict, status, model }, error: rejection,
+    });
+    const record = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
+    callbackOutcomes[name] = {
+      state: record.state, fallback: Boolean(record.fallbackDispatched),
+      retry: /Retry this attempt once/u.test(reply.additionalContext ?? ''),
+    };
+  }
+  for (const [name, failed, model] of [
+    ['statuslessAliasWithoutHostFailure', false, parentModel],
+    ['statuslessAliasWithConflictingHostModel', true, hostDefaultModel],
+    ['statuslessAliasWithMatchingHostFailure', true, parentModel],
+  ]) {
+    const prep = await prepareReview();
+    const reply = await handleHook(f.store, 'postToolUse', {
+      ...dispatch, toolArgs: { ...originalArgs, prompt: prep.dispatchPlan.prompt },
+      toolResult: {
+        ...(failed ? { status: 'failed', findingsCount: 0 } : cleanVerdict), model,
+        toolError: { findingsCount: 0, model: parentModel, message: rejection },
+      },
     });
     const record = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
     callbackOutcomes[name] = {
@@ -1187,9 +1214,42 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   }
 
   await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
+    env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: parentModel,
+      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max' },
+  });
+  await resume(f.store, { ...actor, cwd: f.repo });
+  const late = await prepareSpecialist();
+  const lateArgs = { ...specialistArgs(late), mode: 'background' };
+
+  await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
     env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_REASONING_EFFORT_ENV]: 'high' },
   });
   await resume(f.store, { ...actor, cwd: f.repo });
+  const lateAgentId = 'late-wrapped-ack';
+  const lateAckRequest = { ...dispatch, toolArgs: lateArgs };
+  const lateHandles = await backgroundHandles();
+  for (const response of [
+    { status: 'running', toolError: { agentId: lateAgentId } },
+    { textResultForLlm: JSON.stringify({ status: 'running', agentId: lateAgentId }),
+      summary: JSON.stringify({ findingsCount: 0, agentId: 'different-agent' }) },
+  ]) {
+    await handleHook(f.store, 'postToolUse', { ...lateAckRequest, toolResult: response });
+    assert.deepEqual(await backgroundHandles(), lateHandles);
+  }
+  await handleHook(f.store, 'postToolUse', { ...lateAckRequest, toolResult: wrappedAck(lateAgentId, lateAgentId) });
+  const lateHandle = (await backgroundHandles())?.[lateAgentId];
+  await collect(lateAgentId, { ...cleanVerdict, status: 'completed', agentId: lateAgentId });
+  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, late.attemptId), null);
+  assert.deepEqual((await backgroundHandles())?.[lateAgentId], lateHandle);
+  const lateFailure = await collect(lateAgentId, { status: 'failed', agentId: lateAgentId, model: parentModel,
+    message: rejection });
+  const lateRecord = await readJson(f.store.recordPath(f.workItemId, late.attemptId));
+  callbackOutcomes.lateWrappedAck = {
+    saved: lateHandle?.attemptId === late.attemptId,
+    status: lateRecord.status ?? null, fallback: Boolean(lateRecord.fallbackDispatched),
+    blocked: /recorded as Blocked/u.test(lateFailure.additionalContext ?? ''),
+    consumed: (await backgroundHandles())?.[lateAgentId] === undefined,
+  };
   const effortOnly = await prepareReview(null);
   const rejectedEffort = await finalizeViaCli({
     ...actor,
@@ -1230,9 +1290,17 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     statuslessInlineCompatibleOuterModel: unconfirmedCollection,
     splitStatusRejectedOuterModel: blockedCollection,
     splitStatusCompatibleOuterModel: unconfirmedCollection,
+    statuslessAlternateIdentityMismatch: {
+      observation: null, attemptState: 'prepared', attemptStatus: null, handleConsumed: false,
+    },
+    statuslessAlternateIdentityMatches: unconfirmedCollection,
     contradictoryFailureResult: { state: 'prepared', fallback: false, retry: false },
     matchingFailureResult: { state: 'prepared', fallback: true, retry: true },
     authoredFailureClaim: { state: 'prepared', fallback: true, retry: true },
+    statuslessAliasWithoutHostFailure: { state: 'prepared', fallback: false, retry: false },
+    statuslessAliasWithConflictingHostModel: { state: 'prepared', fallback: false, retry: false },
+    statuslessAliasWithMatchingHostFailure: { state: 'prepared', fallback: true, retry: true },
+    lateWrappedAck: { saved: true, status: 'Blocked', fallback: false, blocked: true, consumed: true },
     contradictoryAckAlias: { saved: false, retry: false },
     matchingAckAlias: { saved: true, retry: false },
     contradictoryMixedAckAlias: { saved: false, retry: false },
