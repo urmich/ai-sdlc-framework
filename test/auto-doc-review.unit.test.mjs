@@ -887,6 +887,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   const supplementalBlock = {
     text: 'Diagnostic text', toolError: mixedIdentity('different-agent'),
   };
+  const mixedAlternate = status => JSON.stringify({ status, findingsCount: 0, agentId: 'different-agent' });
   const wrappedAck = (agentId, nestedAgentId) => ({
     status: 'Passed',
     textResultForLlm: JSON.stringify({
@@ -899,6 +900,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   for (const [name, toolResult] of Object.entries({
     verdictCannotMaskAck: wrappedAck('wrapped-running-ack', 'different-agent'),
     mixedSupplementalBlock: { status: 'running', agentId: 'block-ack', content: [supplementalBlock] },
+    mixedAlternateAck: { status: 'running', agentId: 'alternate-ack', textResultForLlm: 'Review started',
+      summary: mixedAlternate('running') },
     textTransportConflict: { status: 'running', message: 'Started in background (agent_id: text-ack)',
       toolError: mixedIdentity('different-agent') },
     twoIndependentMismatches: { status: 'running', agentId: 'wrong-model-ack', model: hostDefaultModel,
@@ -940,6 +943,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
       summary: JSON.stringify({ ...cleanVerdict, agentId: wrappedAgent, background: true }) }],
     ['nested alternate running flag', { ...completedAck, textResultForLlm: JSON.stringify(cleanVerdict),
       summary: nestedRunning }],
+    ['mixed alternate identity', { ...completedAck, textResultForLlm: JSON.stringify(cleanVerdict),
+      summary: mixedAlternate('completed') }],
     ['nested primary running flag', { ...completedAck, summary: nestedRunning }],
     ['nested primary alias identity', { ...completedAck,
       summary: JSON.stringify({ ...cleanVerdict, toolError: mixedIdentity('different-agent') }) }],
@@ -970,6 +975,14 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     reason: { ...cleanVerdict, model: hostDefaultModel, reasoningEffort: 'high' },
   });
   assert.match(matchingFailure.additionalContext, /Retry this attempt once/u);
+  assert.deepEqual(await backgroundHandles(), confirmedHandles);
+  const fallbackArgs = { ...toolArgs, prompt: ackReview.dispatchPlan.prompt };
+  await completeWithFakeHost(fallbackArgs, { reportModel: true });
+  const fallbackObservation = await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId);
+  assert.equal(fallbackObservation?.status, 'Passed');
+  assert.equal(fallbackObservation?.effectiveModel, hostDefaultModel);
+  assert.equal(fallbackObservation?.modelConfirmedByHost, true);
+  assert.deepEqual(await backgroundHandles(), confirmedHandles);
 
   for (const toolResult of [
     { status: 'Passed', textResultForLlm: JSON.stringify({
@@ -1003,7 +1016,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   const mixedBefore = await readJson(f.store.recordPath(f.workItemId, mixedFailure.attemptId));
   for (const model of [hostDefaultModel, parentModel]) {
     const reply = await handleHook(f.store, 'postToolUse', { ...mixedRequest,
-      toolResult: { status: 'failed', findingsCount: 0, model, toolError: { message: rejection } },
+      toolResult: { status: 'failed', findingsCount: 0, model, toolError: {
+        status: 'failed', findingsCount: 0, model: parentModel, message: rejection,
+      } },
     });
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId), null);
     if (model === parentModel) assert.match(reply.additionalContext ?? '', /Retry this attempt once/u);
@@ -1012,6 +1027,21 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
       assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, mixedFailure.attemptId)), mixedBefore);
     }
   }
+  const currentAgent = 'current-fallback-handle';
+  const mixedFallbackArgs = { ...toolArgs, prompt: mixedFailure.dispatchPlan.prompt };
+  await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: { ...mixedFallbackArgs, mode: 'background' },
+    toolResult: { status: 'running', agentId: currentAgent } });
+  const currentHandle = (await backgroundHandles())[currentAgent];
+  assert.equal(currentHandle?.attemptId, mixedFailure.attemptId);
+  await completeWithFakeHost(mixedFallbackArgs, { reportModel: true });
+  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId), null);
+  assert.deepEqual((await backgroundHandles())[currentAgent], currentHandle);
+  await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent', toolArgs: { agent_id: currentAgent },
+    toolResult: { status: 'completed', agentId: currentAgent, model: hostDefaultModel,
+      textResultForLlm: JSON.stringify(cleanVerdict) },
+  });
+  assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId))?.status, 'Passed');
+  assert.equal((await backgroundHandles())[currentAgent], undefined);
 
   const effortReview = await prepareDocReview(f.store, { ...actor, scope: 'per-doc',
     role: 'requirements', parentSessionModel: parentModel });

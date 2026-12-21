@@ -249,7 +249,8 @@ export async function handleHook(store, event, payload, options = {}) {
     if (COMPLETED_REVIEW_STATUSES.has(status)) return 'completed';
     return null;
   };
-  const hasReviewFields = value => value?.verdict !== undefined || VALID_VERDICTS.has(value?.status) ||
+  const hasDeclaredVerdict = value => value?.verdict !== undefined || VALID_VERDICTS.has(value?.status);
+  const hasReviewFields = value => hasDeclaredVerdict(value) ||
     value?.findingsCount !== undefined || value?.findings !== undefined;
   const structuredReviewStates = value => [
     reviewExecutionState(value?.status), ...(value?.background === true ? ['running'] : []),
@@ -394,23 +395,19 @@ export async function handleHook(store, event, payload, options = {}) {
       }
       if (!value || typeof value !== 'object') return;
       const hasVerdictBody = hasReviewFields(value);
-      if (hasVerdictBody) includeText = false;
+      const states = structuredReviewStates(value);
+      const declaredVerdict = hasDeclaredVerdict(value);
+      const failureDiagnostic = role === 'alias' && !declaredVerdict && states.includes('failed');
+      if (hasVerdictBody && !failureDiagnostic) includeText = false;
       const visited = visitedByRole[role];
       const previous = visited.get(value);
       if (previous === true || previous === includeText) return;
       visited.set(value, includeText);
       if (Array.isArray(value)) return value.forEach(visitSameRole);
       failureAliases.forEach(field => visit(value[field], includeText, 'alias'));
-      if (hasVerdictBody && !ackAliasMetadataOnly) {
-        // Verdict identity is not host evidence. Explicit states and nested failure metadata can veto it.
-        const states = structuredReviewStates(value);
-        const bareAliasVerdict = role === 'alias' && states.length === 0 &&
-          (VALID_VERDICTS.has(value.verdict) || VALID_VERDICTS.has(value.status));
-        if (role === 'plain' || bareAliasVerdict) {
-          executionStates.push(...states);
-          return;
-        }
-      }
+      // Discard standalone verdict claims, not metadata on explicit execution envelopes.
+      if (hasVerdictBody && !ackAliasMetadataOnly && states.length === 0 &&
+          (role === 'plain' || (role === 'alias' && declaredVerdict))) return;
       sources.push(value);
       if (ackAliasMetadataOnly) return;
       // Alternate representations can contradict the failure but cannot classify it.
@@ -718,9 +715,10 @@ export async function handleHook(store, event, payload, options = {}) {
       );
     }
     if (verdict && !isBackgroundDispatch) {
-      if (terminalModel && !correlation.collectionAgentId &&
-          Object.values(reviewSession.backgroundDocReviewAgents ?? {}).some(entry => entry.attemptId === attemptId)) {
-        return null;
+      if (terminalModel && !correlation.collectionAgentId) {
+        const currentAttempt = preparedReviewAttempt(correlation);
+        if (currentAttempt && Object.values(reviewSession.backgroundDocReviewAgents ?? {}).some(entry =>
+          entry?.attemptId === attemptId && matchesPreparedReviewDispatch(currentAttempt, entry.dispatch))) return null;
       }
       try {
         const observed = await recordObservedReviewVerdict(
