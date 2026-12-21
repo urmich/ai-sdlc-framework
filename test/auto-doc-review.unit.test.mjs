@@ -897,30 +897,43 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     toolResult: wrappedAck(wrappedAgent, wrappedAgent) });
   assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
   assert.equal((await backgroundHandles())[wrappedAgent]?.attemptId, ackReview.attemptId);
-  for (const [runningAgent, transport] of [
-    ['text-running-ack', { textResultForLlm: 'Running in background (agent_id: text-running-ack)' }],
+  for (const [runningAgent, transport, mode = 'background'] of [
+    ['text-running-ack', { textResultForLlm: 'Running in background (agent_id: text-running-ack)' }, 'sync'],
     ['flagged-running-ack', { agentId: 'flagged-running-ack', background: true }],
   ]) {
-    await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: ackArgs,
+    await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: { ...ackArgs, mode },
       toolResult: { ...cleanVerdict, status: 'Passed', ...transport },
     });
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
     assert.equal((await backgroundHandles())[runningAgent]?.attemptId, ackReview.attemptId);
   }
   const confirmedHandles = await backgroundHandles();
-  for (const [payload, supplement] of [
-    [{}, { content: [supplementalBlock] }],
-    [{ toolError: { agentId: wrappedAgent, cause: mixedIdentity('different-agent') } }, {}],
-    [{ toolError: { findingsCount: 0, cause: mixedIdentity('different-agent') } }, {}],
+  const completedAck = { agentId: wrappedAgent, status: 'completed', ...cleanVerdict };
+  for (const [name, toolResult, payload = {}] of [
+    ['block alias', { ...completedAck, content: [supplementalBlock] }],
+    ['sibling alias', completedAck, { toolError: { agentId: wrappedAgent, cause: mixedIdentity('different-agent') } }],
+    ['mixed sibling alias', completedAck, { toolError: { findingsCount: 0, cause: mixedIdentity('different-agent') } }],
+    ['statusless result alias', { ...cleanVerdict, toolError: mixedIdentity('different-agent') }],
+    ['flagged running result', { ...completedAck, background: true }],
+    ['contradictory running identity', { ...cleanVerdict, agentId: 'different-agent', background: true }],
+    ['text running result', { ...cleanVerdict, message: `Running in background (agent_id: ${wrappedAgent})` }],
+    ['wrapped running flag', { ...cleanVerdict, message: JSON.stringify({ background: true, agentId: wrappedAgent }) }],
   ]) {
     await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent',
-      toolArgs: { agent_id: wrappedAgent }, ...payload,
-      toolResult: { agentId: wrappedAgent, status: 'completed', ...cleanVerdict, ...supplement },
+      toolArgs: { agent_id: wrappedAgent }, ...payload, toolResult,
     });
-    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
-    assert.deepEqual(await ackRecord(), initialAck);
-    assert.deepEqual(await backgroundHandles(), confirmedHandles);
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null, name);
+    assert.deepEqual(await ackRecord(), initialAck, name);
+    assert.deepEqual(await backgroundHandles(), confirmedHandles, name);
   }
+  const aliasFailure = await handleHook(f.store, 'postToolUseFailure', {
+    ...dispatch, toolArgs: { ...ackArgs, mode: 'sync' }, error: rejection,
+    toolResult: { ...cleanVerdict, status: 'failed', toolError: {
+      findingsCount: 0, cause: { model: hostDefaultModel },
+    } },
+  });
+  assert.doesNotMatch(aliasFailure.additionalContext ?? '', /Retry this attempt once/u);
+  assert.deepEqual(await ackRecord(), initialAck);
 
   for (const toolResult of [
     { status: 'Passed', textResultForLlm: JSON.stringify({
