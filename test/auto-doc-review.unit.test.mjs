@@ -715,6 +715,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     [wrapper]: JSON.stringify({ verdict: 'Passed', ...(hybrid ? {} : { findingsCount: 0 }),
       findings: [], model: 'reviewer-authored-claim' }),
   });
+  const splitCompletion = model => ({
+    status: 'Passed', model, message: JSON.stringify({ findingsCount: 0, findings: [] }),
+  });
   const synchronousOutcome = async (prep, args, toolResult) => {
     await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: args, toolResult });
     const observation = await readObservedReviewVerdict(f.store, f.workItemId, prep.attemptId);
@@ -728,6 +731,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     summary: wrappedCompletion('summary', hostDefaultModel),
     hybridMessage: wrappedCompletion('message', parentModel, true),
     hybridSummary: wrappedCompletion('summary', hostDefaultModel, true),
+    splitRejected: splitCompletion(parentModel),
+    splitCompatible: splitCompletion(hostDefaultModel),
+    statuslessWrappedRejected: { ...wrappedCompletion('summary', parentModel), status: undefined },
     inlineRejected: { ...cleanVerdict, status: 'completed', agent_id: 'fixture-inline-review', model: parentModel },
     inlineCompatible: { ...cleanVerdict, status: 'completed', agentId: 'fixture-inline-review', model: hostDefaultModel },
     inlineWithoutIdRejected: { ...cleanVerdict, status: 'completed', model: parentModel },
@@ -755,6 +761,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     summary: confirmedCompletion,
     hybridMessage: 'Blocked',
     hybridSummary: confirmedCompletion,
+    splitRejected: 'Blocked',
+    splitCompatible: unconfirmed,
+    statuslessWrappedRejected: 'Blocked',
     inlineRejected: 'Blocked',
     inlineCompatible: unconfirmed,
     inlineWithoutIdRejected: 'Blocked',
@@ -804,12 +813,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     }), false, false],
     ['statuslessInlineRejectedOuterModel', () => ({ ...cleanVerdict, model: parentModel }), false, false],
     ['statuslessInlineCompatibleOuterModel', () => ({ ...cleanVerdict, model: hostDefaultModel }), false, false],
-    ['splitStatusRejectedOuterModel', () => ({
-      status: 'Passed', model: parentModel, message: JSON.stringify({ findingsCount: 0, findings: [] }),
-    }), false, false],
-    ['splitStatusCompatibleOuterModel', () => ({
-      status: 'Passed', model: hostDefaultModel, message: JSON.stringify({ findingsCount: 0, findings: [] }),
-    }), false, false],
+    ['splitStatusRejectedOuterModel', () => splitCompletion(parentModel), false, false],
+    ['splitStatusCompatibleOuterModel', () => splitCompletion(hostDefaultModel), false, false],
   ]) {
     const { prep, args } = await retryWithoutRejectedModel();
     const agentId = `fixture-fallback-${name}`;

@@ -505,11 +505,12 @@ export async function handleHook(store, event, payload, options = {}) {
     const correlatedNativeCompletion = matchesCollection && !native.invalid &&
       native.executionStates[0] === 'completed' && COMPLETED_REVIEW_STATUSES.has(native.status);
     const correlatedCompletion = correlatedOuterCompletion || correlatedNativeCompletion;
-    const statuslessCollectionCompletion = !failureCallback && Boolean(collectionAgentId &&
-      outerExecutionState === null && (wrappedVerdict || hasReviewFields(result)));
+    // A wrapper or a saved collection handle separates outer model metadata from the verdict.
+    const unreportedTransportCompletion = !failureCallback && outerExecutionState === null &&
+      (wrappedVerdict || (Boolean(collectionAgentId) && hasReviewFields(result)));
     const nativeModel = matchesCollection ? native.fields.model : undefined;
     const terminalReportedModel = nativeModel ??
-      (correlatedCompletion || statuslessCollectionCompletion ? result?.model : undefined);
+      (correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined);
     const transportAgentId = nativeEnvelope?.fields.agentId ?? outerAgentId;
     const parsedAck = innerAcknowledgment || !hasReviewFields(parsedEnvelope) ? parsedEnvelope : null;
     const effectiveAgentId = transportAgentId ?? parsedAck?.agent_id ?? parsedAck?.agentId ?? null;
@@ -529,7 +530,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const includeResultFailure = explicitHostFailure ||
       (failureCallback && !hasReviewFields(result));
     const readResultDiagnostics = wrappedResult || includeResultFailure;
-    const validateOuterTransport = readResultDiagnostics || statuslessCollectionCompletion;
+    const validateOuterTransport = readResultDiagnostics || unreportedTransportCompletion;
     const resultFailureAliases = failureAliases.map(field => result?.[field]);
     const wrappedFailureAliases = !nativeEnvelope && parsedEnvelope ?
       failureAliases.map(field => parsedEnvelope[field]) : [];
