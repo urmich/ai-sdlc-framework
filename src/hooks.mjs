@@ -245,6 +245,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const status = typeof value === 'string' ? value.toLowerCase() : '';
     if (NONTERMINAL_REVIEW_STATUSES.has(status)) return 'running';
     if (FAILED_REVIEW_STATUSES.has(status)) return 'failed';
+    if (status === 'interrupted') return 'interrupted';
     if (COMPLETED_REVIEW_STATUSES.has(status)) return 'completed';
     return null;
   };
@@ -359,12 +360,12 @@ export async function handleHook(store, event, payload, options = {}) {
   };
   const failureAliases = ['cause', 'error', 'toolError', 'detail', 'reason'];
   const readReviewFailure = (roots, {
-    metadataRoots = [], textGroups = [], blocks = [], ackAliasMetadataOnly = false,
+    metadataRoots = [], textGroups = [], blocks = [], ackAliasMetadataOnly = false, siblingRoots = false,
   } = {}) => {
     const sources = [];
     const executionStates = [];
     const messages = new Set();
-    const visitedByRole = { plain: new Map(), block: new Map(), alias: new Map() };
+    const visitedByRole = { plain: new Map(), block: new Map(), sibling: new Map(), alias: new Map() };
     let invalid = false;
     const visit = (value, includeText, role = 'plain') => {
       const visitChild = child => visit(child, includeText);
@@ -383,15 +384,20 @@ export async function handleHook(store, event, payload, options = {}) {
         if (includeText && value.trim()) messages.add(value.trim());
         return;
       }
-      if (!value || typeof value !== 'object' ||
-          (!ackAliasMetadataOnly && role === 'plain' && hasReviewFields(value))) return;
+      if (!value || typeof value !== 'object') return;
+      const mixed = hasReviewFields(value);
+      if (mixed) {
+        if (!ackAliasMetadataOnly && role === 'plain') return;
+        includeText = false;
+      }
       const visited = visitedByRole[role];
       const previous = visited.get(value);
       if (previous === true || previous === includeText) return;
       visited.set(value, includeText);
       if (Array.isArray(value)) return value.forEach(visitSameRole);
+      failureAliases.forEach(field => visit(value[field], includeText, 'alias'));
+      if (role === 'sibling' && mixed) return;
       sources.push(value);
-      failureAliases.forEach(field => visit(value[field], includeText, role === 'plain' ? 'plain' : 'alias'));
       if (ackAliasMetadataOnly) return;
       // Alternate representations can contradict the failure but cannot classify it.
       let primary = true;
@@ -422,7 +428,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const visitBlockMetadata = item => {
       if (item && typeof item === 'object') visit(item, false, typeof item.text === 'string' ? 'block' : 'plain');
     };
-    roots.forEach(root => visit(root, !ackAliasMetadataOnly));
+    roots.forEach(root => visit(root, !ackAliasMetadataOnly, siblingRoots ? 'sibling' : 'plain'));
     metadataRoots.forEach(root => visit(root, false));
     textGroups.forEach(parts => visitTextParts(parts, false));
     blocks.forEach(visitBlockMetadata);
@@ -461,15 +467,24 @@ export async function handleHook(store, event, payload, options = {}) {
     const matchesCollection = Boolean(collectionAgentId && native?.fields.agentId === collectionAgentId);
     const parsedEnvelope = parseJsonObjectFromText(native ?
       (matchesCollection ? native.body : null) : primaryText);
+    const textAckId = !collectionAgentId && isBackgroundMode && !nativeEnvelope && !parsedEnvelope ?
+      /^(?:Agent )?(?:started|running|dispatched) in background \(\s*agent_id:\s*([A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127})\s*\)[.!]?$/iu
+        .exec(primaryText.trim())?.[1] : undefined;
     const outerStatus = typeof result?.status === 'string' ? result.status : '';
     const innerStatus = typeof parsedEnvelope?.status === 'string' ? parsedEnvelope.status : '';
     const structuredStatus = outerStatus.toLowerCase();
     const outerExecutionState = reviewExecutionState(outerStatus);
     const failureCallback = event === 'postToolUseFailure';
-    const innerAcknowledgment = !native && reviewExecutionState(innerStatus) === 'running';
-    const statuses = [outerStatus, native?.status, !native && innerStatus].filter(Boolean).map(status => status.toLowerCase());
+    const innerExecutionState = native ? null : reviewExecutionState(innerStatus);
+    const explicitlyBackground = !collectionAgentId && result?.background === true;
+    const innerAcknowledgment = innerExecutionState === 'running' ||
+      (!collectionAgentId && !nativeEnvelope && parsedEnvelope?.background === true);
+    const acknowledgedRunning = Boolean(textAckId || explicitlyBackground || innerAcknowledgment);
+    const statuses = [outerStatus, native?.status, !native && innerStatus, acknowledgedRunning && 'running']
+      .filter(Boolean).map(status => status.toLowerCase());
     const statusLower = statuses.find(status => FAILED_REVIEW_STATUSES.has(status)) ??
       statuses.find(status => reviewExecutionState(status)) ?? '';
+    const executionState = reviewExecutionState(statusLower);
     const outerFailureStatus = FAILED_REVIEW_STATUSES.has(structuredStatus);
     const innerFailureStatus = !native && FAILED_REVIEW_STATUSES.has(innerStatus.toLowerCase());
     const nativeFailure = native?.executionStates.includes('failed') === true;
@@ -491,14 +506,11 @@ export async function handleHook(store, event, payload, options = {}) {
     const terminalReportedModel = nativeModel ??
       (correlatedCompletion || statuslessCollectionCompletion ? result?.model : undefined);
     const transportAgentId = native?.fields.agentId ?? outerAgentId;
-    const textAckId = !collectionAgentId && isBackgroundMode && !nativeEnvelope && !parsedEnvelope ?
-      /^(?:Agent )?(?:started|running|dispatched) in background \(\s*agent_id:\s*([A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127})\s*\)[.!]?$/iu
-        .exec(primaryText.trim())?.[1] : undefined;
-    const effectiveAgentId = transportAgentId ?? parsedEnvelope?.agent_id ?? parsedEnvelope?.agentId ??
+    const parsedAck = innerAcknowledgment || !hasReviewFields(parsedEnvelope) ? parsedEnvelope : null;
+    const effectiveAgentId = transportAgentId ?? parsedAck?.agent_id ?? parsedAck?.agentId ??
       textAckId ?? null;
-    const backgroundDispatch = !collectionAgentId && !FAILED_REVIEW_STATUSES.has(statusLower) &&
-      !COMPLETED_REVIEW_STATUSES.has(statusLower) && (
-        NONTERMINAL_REVIEW_STATUSES.has(statusLower) ||
+    const backgroundDispatch = !collectionAgentId && (!executionState || executionState === 'running') && (
+        executionState === 'running' ||
         (isBackgroundMode && !hasReviewFields(result) && !hasReviewFields(parsedEnvelope) &&
           typeof effectiveAgentId === 'string' &&
           (result?.background === true || parsedEnvelope?.background === true || !primaryText.trim() ||
@@ -506,8 +518,7 @@ export async function handleHook(store, event, payload, options = {}) {
       );
     const structuredHostResult = inlineTaskCompletion ||
       (Boolean(outerAgentId) && (Boolean(collectionAgentId) || result.background === true)) ||
-      (Boolean(collectionAgentId ?? outerAgentId) &&
-        (NONTERMINAL_REVIEW_STATUSES.has(structuredStatus) || outerFailureStatus || terminalOuterStatus));
+      (Boolean(collectionAgentId ?? outerAgentId) && outerExecutionState !== null);
     const wrappedResult = hostText !== undefined || native || backgroundDispatch || structuredHostResult ||
       hasReviewFields(parsedEnvelope) || innerFailureStatus;
     const structuredFailure = outerFailureStatus && (wrappedResult || !hasReviewFields(result));
@@ -520,14 +531,15 @@ export async function handleHook(store, event, payload, options = {}) {
       (failureCallback && outerExecutionState !== null);
     const resultFailureAliases = validateOuterTransport ? failureAliases.map(field => result?.[field]) : [];
     const structuredPrimary = !native && parsedEnvelope && (backgroundDispatch || innerAcknowledgment ||
+      innerExecutionState === 'interrupted' ||
       (!hasReviewFields(parsedEnvelope) && (reviewExecutionState(parsedEnvelope.status) ||
         Object.values(transportAliases).some(aliases => aliases.some(alias => Object.hasOwn(parsedEnvelope, alias))))));
     const primaryFailure = readReviewFailure(includeResultFailure ? [primaryText, diagnostic] : []);
     const errors = readReviewFailure([
       payload?.error, payload?.toolError, payload?.reason,
       ...(readResultDiagnostics ? resultFailureAliases : []),
-    ]);
-    const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || innerAcknowledgment);
+    ], { siblingRoots: true });
+    const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || acknowledgedRunning);
     const primaryAckAliases = inspectAcknowledgment && structuredPrimary ?
       failureAliases.map(field => parsedEnvelope[field]) : [];
     // Supplemental metadata can veto a verdict or handle, but cannot supply a rejection reason.
@@ -555,6 +567,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const primaryStates = new Set([
       ...(failureCallback ? ['failed'] : []),
       outerExecutionState,
+      ...(acknowledgedRunning ? ['running'] : []),
       ...(native?.executionStates ?? []),
       ...primaryFailure.executionStates,
       ...primarySources.map(source => reviewExecutionState(source?.status)),
@@ -569,7 +582,7 @@ export async function handleHook(store, event, payload, options = {}) {
       agreesWith(reportedValues(sources, 'reasoningEffort'), dispatch?.effort);
     const primaryIds = [
       ...reportedValues(native ? [] : [parsedEnvelope], 'agentId'),
-      ...(backgroundDispatch && textAckId ? [textAckId] : []),
+      ...(textAckId ? [textAckId] : []),
     ];
     const primaryCollectionUnambiguous = !native?.invalid && primaryStates.size <= 1 &&
       agreesWith([...reportedValues(primarySources, 'agentId'), ...primaryIds], collectionAgentId) &&
@@ -584,7 +597,7 @@ export async function handleHook(store, event, payload, options = {}) {
     // Explicit ACK aliases can veto a handle but cannot classify a terminal response.
     const ackMetadata = inspectAcknowledgment && !failureCallback ?
       readReviewFailure([...resultFailureAliases, ...primaryAckAliases], { ackAliasMetadataOnly: true }) : null;
-    const ackSources = [...supplementalSources, ...ackMetadata?.sources ?? []];
+    const ackSources = [...supplementalSources, ...(ackMetadata?.sources ?? [])];
     const ackAliasVeto = ackMetadata && (ackMetadata.invalid ||
       !matchesTransport(ackSources) ||
       Object.keys(transportAliases).some(field => {
@@ -597,7 +610,7 @@ export async function handleHook(store, event, payload, options = {}) {
         .some(state => state && state !== 'running'));
     const supplementalAgrees = primaryModelMismatch ?
       matchesTransport(allSources, primaryIds, terminalReportedModel) : matchesTransport(supplementalSources);
-    const expectedState = failureCallback ? 'failed' : reviewExecutionState(statusLower) ??
+    const expectedState = failureCallback ? 'failed' : executionState ??
       (backgroundDispatch ? 'running' : hasReviewFields(result) || hasReviewFields(parsedEnvelope) ? 'completed' : null);
     const supplementalVeto = errors.invalid || supplemental.invalid || ackAliasVeto ||
       supplementalStates.some(state => state !== expectedState) ||
@@ -643,7 +656,8 @@ export async function handleHook(store, event, payload, options = {}) {
       backgroundDispatch: identityMatches && backgroundDispatch && allowsExecutionState('running'),
       identityMatches,
       supplementalVeto,
-      reportedFailure: outerFailureStatus || innerFailureStatus || executionStates.has('failed'),
+      reportedFailure: outerFailureStatus || innerFailureStatus ||
+        executionStates.has('failed') || executionStates.has('interrupted'),
       hostFailed: structuredFailure || nativeFailure,
       correlatedHostFailure: (matchesCollection && nativeFailure) || (structuredFailure && Boolean(collectionAgentId) &&
         outerAgentId === collectionAgentId),

@@ -897,14 +897,49 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     toolResult: wrappedAck(wrappedAgent, wrappedAgent) });
   assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
   assert.equal((await backgroundHandles())[wrappedAgent]?.attemptId, ackReview.attemptId);
+  for (const [runningAgent, transport] of [
+    ['text-running-ack', { textResultForLlm: 'Running in background (agent_id: text-running-ack)' }],
+    ['flagged-running-ack', { agentId: 'flagged-running-ack', background: true }],
+  ]) {
+    await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: ackArgs,
+      toolResult: { ...cleanVerdict, status: 'Passed', ...transport },
+    });
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
+    assert.equal((await backgroundHandles())[runningAgent]?.attemptId, ackReview.attemptId);
+  }
   const confirmedHandles = await backgroundHandles();
-  await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent',
-    toolArgs: { agent_id: wrappedAgent },
-    toolResult: { agentId: wrappedAgent, status: 'completed', ...cleanVerdict, content: [supplementalBlock] },
-  });
-  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
-  assert.deepEqual(await ackRecord(), initialAck);
-  assert.deepEqual(await backgroundHandles(), confirmedHandles);
+  for (const [payload, supplement] of [
+    [{}, { content: [supplementalBlock] }],
+    [{ toolError: { agentId: wrappedAgent, cause: mixedIdentity('different-agent') } }, {}],
+    [{ toolError: { findingsCount: 0, cause: mixedIdentity('different-agent') } }, {}],
+  ]) {
+    await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent',
+      toolArgs: { agent_id: wrappedAgent }, ...payload,
+      toolResult: { agentId: wrappedAgent, status: 'completed', ...cleanVerdict, ...supplement },
+    });
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
+    assert.deepEqual(await ackRecord(), initialAck);
+    assert.deepEqual(await backgroundHandles(), confirmedHandles);
+  }
+
+  for (const toolResult of [
+    { status: 'Passed', textResultForLlm: JSON.stringify({
+      status: 'interrupted', agentId: 'interrupted-wrapped', findingsCount: 0, findings: [],
+    }) },
+    { ...cleanVerdict, status: 'interrupted', agentId: 'interrupted-inline', message: rejection },
+    { status: 'running', agentId: 'mismatched-primary-only', model: hostDefaultModel },
+  ]) {
+    const rejected = await prepareReview();
+    const reply = await handleHook(f.store, 'postToolUse', {
+      ...dispatch, toolArgs: { ...ackArgs, prompt: rejected.dispatchPlan.prompt }, toolResult,
+    });
+    const record = await readJson(f.store.recordPath(f.workItemId, rejected.attemptId));
+    assert.equal(record.status, 'Blocked');
+    assert.equal(record.fallbackDispatched, undefined);
+    assert.doesNotMatch(reply.additionalContext ?? '', /Retry this attempt once/u);
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, rejected.attemptId), null);
+    assert.deepEqual(await backgroundHandles(), confirmedHandles);
+  }
 
   const unownedAck = await prepareReview();
   await handleHook(f.store, 'postToolUse', {
