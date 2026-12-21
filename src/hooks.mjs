@@ -576,7 +576,8 @@ export async function handleHook(store, event, payload, options = {}) {
     const ackMetadata = backgroundDispatch && !failureCallback ?
       readReviewFailure([...resultFailureAliases, ...primaryAckAliases], { ackAliasMetadataOnly: true }) : null;
     const ackAliasVeto = ackMetadata && (ackMetadata.invalid ||
-      !matchesTransport([...allSources, ...ackMetadata.sources], primaryIds) ||
+      !matchesTransport(ackMetadata.sources) ||
+      (identitiesAgree && !matchesTransport([...allSources, ...ackMetadata.sources], primaryIds)) ||
       [...ackMetadata.executionStates, ...ackMetadata.sources.map(source => reviewExecutionState(source.status))]
         .some(state => state && state !== 'running'));
     const supplementalAgrees = primaryModelMismatch ?
