@@ -17,13 +17,13 @@ const INVALID_LOCK_STALE_MS = 1000;
 const REQUIRED_INSTALLED_FILES = [
   'sdlc/bin/sdlc.mjs',
   ...['artifacts', 'audit', 'authority', 'checks', 'cli', 'cli-arguments', 'core', 'decisions',
-    'coverage', 'coverage-cli', 'current-evidence', 'evidence', 'external-results', 'files', 'gate', 'git', 'hooks',
+    'coverage', 'coverage-cli', 'current-evidence', 'doc-review', 'evidence', 'external-results', 'files', 'gate', 'git', 'hooks',
     'documentation-links', 'host-invocations', 'install', 'install-progress', 'monitor-evidence', 'monitors',
     'observation-retention', 'operations',
     'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
     'validation', 'validation-catalog', 'validation-evidence', 'validation-readiness',
-    'validation-report'].map(name => `sdlc/src/${name}.mjs`),
+    'validation-report', 'runtime-validation'].map(name => `sdlc/src/${name}.mjs`),
   'sdlc/src/github.mjs',
   ...['connection', 'execution-adapter', 'host', 'repository', 'schemas',
     'store-bridge', 'transport']

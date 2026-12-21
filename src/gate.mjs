@@ -1,13 +1,15 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest, fingerprint, requireThat } from './core.mjs';
-import { canonicalPath, readJson, updateJson } from './files.mjs';
+import { canonicalPath, exists, readJson, updateJson } from './files.mjs';
 import { bindingKey, identity, publicationPaths, verifyPublicationBase } from './git.mjs';
 import { artifactPath, artifactRepositoryId, loadConfig } from './artifacts.mjs';
 import { activeEvents, applicableOverride, currentCycle } from './authority.mjs';
-import { evaluatePolicy, isExternalAction, validateAction } from './policy.mjs';
+import { evaluateCurrentPolicy, isExternalAction, validateAction } from './policy.mjs';
 import { assertOriented } from './recovery.mjs';
 import { reserveOnceAuthorities, verifyPreparedIntendedOutcome } from './operations.mjs';
+import { requirePrDescriptionAtomicContract, requirePrDescriptionRequest } from './pr-description.mjs';
 import { candidateStamp } from './validation.mjs';
 import { git } from './git.mjs';
 import { isNonRepositoryWorkspace } from './store.mjs';
@@ -15,6 +17,8 @@ import { classifyToolArguments, MAPPABLE_FIELDS } from './tool-arguments.mjs';
 import { matchHostInvocation } from './host-invocations.mjs';
 import { resolveRepositoryDefaultBranch } from './repository-observations.mjs';
 import { parseArguments } from './cli-arguments.mjs';
+import { automaticReviewMode, computeDelegatedProvenanceMap, isAutonomousDocReviewActive, matchesSelectedReviewDispatch,
+  readDocReviewSession } from './doc-review.mjs';
 import {
   SHELL_FAMILIES,
   commandWords,
@@ -29,7 +33,14 @@ import {
   cmdWords,
 } from './platform.mjs';
 
-const READ_TOOLS = new Set(['view', 'rg', 'grep', 'glob', 'web_fetch', 'web_search', 'ask_user', 'update_todo']);
+const READ_TOOLS = new Set(['view', 'rg', 'grep', 'glob', 'web_fetch', 'web_search', 'ask_user', 'update_todo', 'read_agent']);
+const READ_ONLY_REVIEW_AGENT_TYPES = new Set(['code-review', 'explore', 'security-review']);
+export function isReadOnlyReviewTask(hook) {
+  const agentType = hook?.toolArgs?.agent_type ?? hook?.toolArgs?.agentType;
+  return hook?.toolName === 'task' &&
+    typeof agentType === 'string' &&
+    READ_ONLY_REVIEW_AGENT_TYPES.has(agentType);
+}
 const EDIT_TOOLS = new Set(['edit', 'create', 'apply_patch', 'str_replace_editor']);
 const SHELL_TOOLS = new Set(SHELL_FAMILIES);
 const INERT_LITERAL_SHELL_COMMANDS = {
@@ -39,10 +50,161 @@ const INERT_LITERAL_SHELL_COMMANDS = {
   cmd: new Set(['echo', 'type', 'find', 'find.exe', 'findstr', 'findstr.exe']),
 };
 const FRAMEWORK_ENTRY = fileURLToPath(new URL('../bin/sdlc.mjs', import.meta.url));
+const FRAMEWORK_LAUNCHERS = new Set(['sdlc', 'sdlc.cmd', 'sdlc.ps1', 'sdlc.exe']);
 const FRAMEWORK_COMMANDS = new Set(['status', 'resume', 'context', 'decision',
-  'op', 'conflict', 'pr', 'monitor', 'audit', 'check', 'artifact', 'cycle',
-  'evidence', 'handoff', 'prune', 'init', 'create', 'adopt', 'member',
+  'doc-review', 'candidate-review', 'op', 'conflict', 'pr', 'monitor', 'audit', 'check', 'artifact',
+  'cycle', 'evidence', 'handoff', 'prune', 'init', 'create', 'adopt', 'member',
   'maintenance']);
+async function frameworkCommandIndex(hook, words) {
+  if (!words?.length) return -1;
+  const head = words[0];
+  const base = path.basename(head).toLowerCase();
+  if (head === 'node' || head === process.execPath || base === 'node' || base === 'node.exe') {
+    if (words[1] && sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
+      await canonicalPath(FRAMEWORK_ENTRY))) {
+      return 2;
+    }
+    return -1;
+  }
+  if (FRAMEWORK_LAUNCHERS.has(head.toLowerCase())) {
+    return 1;
+  }
+  if (head.toLowerCase() === 'sdlc.mjs') {
+    const canonEntry = await canonicalPath(FRAMEWORK_ENTRY);
+    const pathEntries = (process.env.PATH ?? process.env.Path ?? '')
+      .split(path.delimiter)
+      .filter(Boolean);
+    for (const dir of pathEntries) {
+      const candidate = path.resolve(hook.cwd, dir, head);
+      try {
+        const stat = await fs.stat(candidate);
+        if (!stat.isFile()) continue;
+        return sameNativePath(await canonicalPath(candidate), canonEntry) ? 1 : -1;
+      } catch {
+        // Not present in this PATH directory; keep searching.
+      }
+    }
+    return -1;
+  }
+  if (FRAMEWORK_LAUNCHERS.has(base)) {
+    const resolved = path.resolve(hook.cwd, head);
+    const canonLauncher = await canonicalPath(resolved);
+    const canonEntry = await canonicalPath(FRAMEWORK_ENTRY);
+    const launcherDir = path.dirname(canonLauncher);
+    if (base.endsWith('.cmd') || base.endsWith('.ps1')) {
+      try {
+        const shim = await fs.readFile(canonLauncher, 'utf8');
+        if (shim.length <= 4096) {
+          const isCmd = base.endsWith('.cmd');
+          for (const rawLine of shim.split(/\r?\n/u)) {
+            let line = rawLine.trim();
+            if (!line) continue;
+            if (isCmd) {
+              if (/^(?:@?rem\b|::|@?echo\b)/iu.test(line)) continue;
+              // Strip inline `& rem ...` comments in batch files.
+              line = line.replace(/(?:&|&&)\s*rem\b.*$/iu, '').trim();
+              if (!/^(?:@?(?:call\s+)?)?(?:["']?[^"'\s]*node(?:\.exe)?["']?|%_prog%)\s+/iu.test(line)) continue;
+            } else {
+              if (line.startsWith('#')) continue;
+              // Strip unquoted inline `# ...` comments in PowerShell scripts.
+              let inSingle = false;
+              let inDouble = false;
+              let commentIdx = -1;
+              for (let idx = 0; idx < line.length; idx += 1) {
+                const ch = line[idx];
+                if (ch === "'" && !inDouble) inSingle = !inSingle;
+                else if (ch === '"' && !inSingle) inDouble = !inDouble;
+                else if (ch === '#' && !inSingle && !inDouble) { commentIdx = idx; break; }
+              }
+              if (commentIdx >= 0) line = line.slice(0, commentIdx).trim();
+              if (!/^(?:&\s*)?(?:["']?[^"'\s]*node(?:\.exe)?["']?|\$exe)\s+/iu.test(line)) continue;
+            }
+            const matches = [...line.matchAll(/["']([^"'\r\n]*sdlc\.mjs)["']|(\S*sdlc\.mjs)(?=\s|$)/giu)];
+            for (const match of matches) {
+              const rawTarget = (match[1] ?? match[2] ?? '').trim();
+              if (!rawTarget) continue;
+              const expanded = rawTarget
+                .replace(/%~dp0\\?/giu, `${launcherDir}${path.sep}`)
+                .replace(/\$(?:PSScriptRoot|basedir)[\\/]?/giu, `${launcherDir}${path.sep}`);
+              const resolvedTarget = path.resolve(launcherDir, expanded);
+              if (sameNativePath(await canonicalPath(resolvedTarget), canonEntry)) return 1;
+            }
+          }
+        }
+      } catch {
+        // Non-existent or unreadable launcher path is not recognized as a framework shim.
+      }
+    }
+  }
+  if (sameNativePath(await canonicalPath(path.resolve(hook.cwd, head)),
+    await canonicalPath(FRAMEWORK_ENTRY))) {
+    return 1;
+  }
+  return -1;
+}
+async function powershellCanonicalFrameworkWords(hook, command) {
+  if (hook?.toolName !== 'powershell' || typeof command !== 'string') return null;
+  const match = /^\s*&\s+([\s\S]+)$/u.exec(command);
+  if (!match) return null;
+  // Prefix an unquoted placeholder so powerShellWords tokenizes a quoted executable after `&`
+  // while keeping all metacharacter, quote, and parameter-colon rejections intact.
+  const candidate = commandWords('powershell', `x ${match[1]}`)?.slice(1);
+  if (!candidate?.length) return null;
+  if (await frameworkCommandIndex(hook, candidate) < 0) return null;
+  return candidate;
+}
+async function parseFrameworkInvocation(hook, words) {
+  const index = await frameworkCommandIndex(hook, words);
+  if (index < 0) return null;
+  try {
+    return parseArguments(words.slice(index));
+  } catch {
+    return null;
+  }
+}
+async function isLiteralInlineReviewInvocation(hook) {
+  const command = hook.toolArgs?.command;
+  const powershell = hook.toolName === 'powershell';
+  if (typeof command !== 'string' ||
+      !(powershell || hook.toolName === 'bash') || /[\r\n]/u.test(command)) return false;
+  const literal = (powershell ? /^(.+[ \t]--input-json[ \t]+)'((?:[^']|'')*)'[ \t]*$/u :
+    /^(.+[ \t]--input-json[ \t]+)'((?:[^']|'\\'')*)'[ \t]*$/u).exec(command);
+  if (!literal) return false;
+  const [, prefix, input] = literal;
+  if (powershell) {
+    // PowerShell can interpret smart quotes as delimiters even in a quoted argument.
+    if (/[^\x09\x20-\x7e]|[(){}@#]|%[^%]+%/u.test(prefix) ||
+        /[\x00-\x08\x0a-\x1f\x7f-\x9f\u2018-\u201f\u2028\u2029\ud800-\udfff]/u.test(input)) return false;
+  } else if (/[(){}#~*?[\]!]/u.test(prefix)) return false;
+  // Validate the quoted data separately from executable shell syntax.
+  const shellPrefix = `${prefix}'sdlc-inline-json'`;
+  const words = commandWords(hook.toolName, shellPrefix) ??
+    await powershellCanonicalFrameworkWords(hook, shellPrefix);
+  if (!words || (powershell && (/\.cmd$/iu.test(words[0]) ||
+      words.some(word => word.includes('"') || word === '--%' || /%[^%]+%/u.test(word))))) return false;
+  const parsed = await parseFrameworkInvocation(hook, words);
+  if (parsed?.flags['input-json'] !== 'sdlc-inline-json' || parsed.flags['input-file'] ||
+      parsed.words.length !== 2) return false;
+  const [name, subcommand] = parsed.words;
+  if (!(['doc-review', 'candidate-review'].includes(name) && ['prepare', 'finalize'].includes(subcommand)) &&
+      !(name === 'decision' && parsed.flags.delegated && ['prepare', 'apply'].includes(subcommand))) return false;
+  try {
+    const value = JSON.parse(input.replaceAll(powershell ? "''" : "'\\''", "'"));
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+async function isFrameworkBookkeepingInvocation(hook, words) {
+  const parsed = await parseFrameworkInvocation(hook, words);
+  if (!parsed?.words[0]) return false;
+  const [command, subcommand] = parsed.words;
+  return FRAMEWORK_COMMANDS.has(command) || (command === 'receipt' && subcommand === 'latest');
+}
+async function isReceiptCaptureInvocation(hook, words) {
+  const parsed = await parseFrameworkInvocation(hook, words);
+  return parsed?.words[0] === 'receipt' && parsed.words[1] === 'capture';
+}
 const MAINTENANCE_COMMANDS = new Set(['doctor', 'install', 'update', 'uninstall']);
 const SOFT_STAGE_RULES = new Set([
   'active-work',
@@ -58,7 +220,7 @@ const SOFT_STAGE_RULES = new Set([
   'staging-completion',
 ]);
 const PASS_THROUGH = Object.freeze({});
-const INPUT_HOOK_EVENTS = ['userPromptSubmitted', 'postToolUse', 'postToolUseFailure'];
+const INPUT_HOOK_EVENTS = ['sessionStart', 'userPromptSubmitted', 'postToolUse', 'postToolUseFailure'];
 const CLASSIFIED_SECURITY_FIELDS = [...new Set(['class', 'repositoryId', 'environment', 'target', 'configDigest', 'stages',
   'sourceRef', 'targetRef', 'draft', 'sourceRevision', 'targetRevision', 'policyVersion', 'prRecordId',
   'artifactId', 'testId', 'owner', 'host', 'implicitEnvironments', 'externalPermission',
@@ -70,15 +232,13 @@ const CLASSIFIED_SECURITY_FIELDS = [...new Set(['class', 'repositoryId', 'enviro
   'producingExecutionRef', 'producingAttemptRef',
   'contentDigest', 'recipient', 'toolOptions', ...MAPPABLE_FIELDS])];
 async function inputHookInvocationEvent(hook, words) {
-  let commandIndex;
-  if (words?.[0] === 'sdlc') commandIndex = 1;
-  else if (words?.length >= 4 && ['node', process.execPath].includes(words[0]) &&
-      sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-        await canonicalPath(FRAMEWORK_ENTRY))) commandIndex = 2;
-  if (commandIndex === undefined) return undefined;
+  const commandIndex = await frameworkCommandIndex(hook, words);
+  if (commandIndex < 0) return undefined;
   try {
     const { words: [command, event], flags } = parseArguments(words.slice(commandIndex));
-    return !flags.help && command === 'hook' && INPUT_HOOK_EVENTS.includes(event) ? event : null;
+    if (flags.help || command !== 'hook') return null;
+    if (INPUT_HOOK_EVENTS.includes(event)) return event;
+    return ['preCompact', 'agentStop', 'sessionEnd'].includes(event) ? null : undefined;
   } catch {
     return undefined;
   }
@@ -283,7 +443,7 @@ function unboundReadOnlyShell(words) {
     !words.some(word => word.startsWith('-exec'));
 }
 export function isReadOnlyHook(hook) {
-  if (READ_TOOLS.has(hook.toolName)) return true;
+  if (READ_TOOLS.has(hook.toolName) || isReadOnlyReviewTask(hook)) return true;
   if (!SHELL_TOOLS.has(hook.toolName)) return false;
   return unboundReadOnlyShell(commandWords(hook.toolName,
     hook.toolArgs?.command));
@@ -388,11 +548,13 @@ export async function classifyTool(store, hook, state, member, config) {
       `${match.actionDigest}:${match.meaningDigest}`).join(', ')})${adapterResult.protectedActionDigest ?
       `; protected action ${adapterResult.protectedActionDigest}` : ''}`);
   if (matchingAdapters.length && (READ_TOOLS.has(hook.toolName) ||
+      isReadOnlyReviewTask(hook) ||
       EDIT_TOOLS.has(hook.toolName) || SHELL_TOOLS.has(hook.toolName))) {
     requireThat(false, 'CONFLICT',
       'Tool adapters cannot replace independently classified read, edit or shell actions');
   }
-  if (READ_TOOLS.has(hook.toolName)) return [{ class: 'read' }];
+  if (READ_TOOLS.has(hook.toolName) || isReadOnlyReviewTask(hook) ||
+      await matchesSelectedReviewDispatch(store, hook)) return [{ class: 'read' }];
   if (EDIT_TOOLS.has(hook.toolName)) {
     const paths = affectedPaths(hook.toolName, hook.toolArgs);
     const actions = [];
@@ -434,8 +596,14 @@ export async function classifyTool(store, hook, state, member, config) {
   }
   if (SHELL_TOOLS.has(hook.toolName)) {
     const command = hook.toolArgs?.command;
+    if (await isLiteralInlineReviewInvocation(hook)) {
+      const configured = configuredCommand(config, command, hook.toolName);
+      requireThat(!configured || configured.action.class === 'bookkeeping', 'CONFLICT', 'Configured command cannot relabel framework bookkeeping');
+      return [{ class: 'bookkeeping' }];
+    }
     if (hook.toolName === 'powershell' && /[(){}@]/u.test(command ?? '')) return [{ class: 'unknown', ...base }];
-    const words = commandWords(hook.toolName, command);
+    const words = commandWords(hook.toolName, command) ??
+      await powershellCanonicalFrameworkWords(hook, command);
     if (!words?.length) return [{ class: 'unknown', ...base }];
     const configured = configuredCommand(config, command, hook.toolName);
     const invocation = gitInvocation(words);
@@ -514,15 +682,9 @@ export async function classifyTool(store, hook, state, member, config) {
     if (['switch', 'worktree', 'init', 'clone'].includes(gitOperation)) {
       return [{ class: 'destructive', ...base }];
     }
-    if (path.basename(words[0]) === 'node' || path.resolve(words[0]) === process.execPath) {
-      if (words[1] && sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-        await canonicalPath(FRAMEWORK_ENTRY))) {
-        if (FRAMEWORK_COMMANDS.has(words[2]) ||
-            (words[2] === 'receipt' && words[3] === 'latest')) {
-          requireThat(!configured || configured.action.class === 'bookkeeping', 'CONFLICT', 'Configured command cannot relabel framework bookkeeping');
-          return [{ class: 'bookkeeping' }];
-        }
-      }
+    if (await isFrameworkBookkeepingInvocation(hook, words)) {
+      requireThat(!configured || configured.action.class === 'bookkeeping', 'CONFLICT', 'Configured command cannot relabel framework bookkeeping');
+      return [{ class: 'bookkeeping' }];
     }
     if (invocation) {
       const args = invocation.args;
@@ -640,12 +802,19 @@ async function allowsPreBindingBootstrap(hook, invocation, session, error) {
     const observed = await identity(repository, 'bootstrap');
     if (!await literalBootstrapTarget(hook.cwd, observed.root)) return false;
     if (invocation.operation === 'switch') {
+      if (isAutonomousDocReviewActive(session)) return false;
       if (invocation.args.length === 1) return literalBranch(invocation.args[0]);
       return invocation.args.length === 2 &&
         ['-c', '--create'].includes(invocation.args[0]) &&
         literalBranch(invocation.args[1]);
     }
     if (invocation.args[0] !== 'add') return false;
+    if (isAutonomousDocReviewActive(session)) {
+      return invocation.args.length === 5 && ['-b', '--branch'].includes(invocation.args[1]) &&
+        literalBranch(invocation.args[2]) && literalBranch(invocation.args[4]) &&
+        await literalBootstrapTarget(repository, invocation.args[3], hook.cwd) &&
+        !await exists(path.resolve(repository, invocation.args[3]));
+    }
     if (invocation.args.length === 2) {
       return await literalBootstrapTarget(repository, invocation.args[1], hook.cwd);
     }
@@ -667,6 +836,7 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
     const rawHook = normalizeHook(payload);
     const hook = await normalizeCommandHook(rawHook);
     requireThat(hook.sessionId && hook.cwd && hook.toolName, 'HOOK', 'Hook payload is missing sessionId/cwd/toolName');
+    if (await isLiteralInlineReviewInvocation(hook)) return PASS_THROUGH;
     requireThat(hook.toolName !== 'powershell' || !/[(){}@]/u.test(hook.toolArgs?.command ?? ''),
       'HOOK', 'PowerShell expressions require an explicit supported adapter and cannot use framework pass-through');
     requireThat(hook.toolName !== 'powershell' ||
@@ -677,9 +847,11 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
     'HOOK', 'PowerShell non-ASCII quotation or whitespace requires an explicit adapter');
     requireThat(hook.toolName !== 'cmd' || commandWords('cmd', hook.toolArgs?.command),
       'HOOK', 'Unsupported cmd.exe expansion, metacharacters, quoting, or tokenization requires an explicit adapter');
-    if (READ_TOOLS.has(hook.toolName)) return PASS_THROUGH;
+    if (READ_TOOLS.has(hook.toolName) || isReadOnlyReviewTask(hook) ||
+        await matchesSelectedReviewDispatch(store, hook)) return PASS_THROUGH;
     // Recovery commands must stay available before a binding exists.
-    const words = commandWords(hook.toolName, hook.toolArgs?.command);
+    const words = commandWords(hook.toolName, hook.toolArgs?.command) ??
+      await powershellCanonicalFrameworkWords(hook, hook.toolArgs?.command);
     requireThat(hook.toolName !== 'powershell' || words,
       'HOOK', 'Unsupported or ambiguous PowerShell tokenization requires an explicit adapter');
     requireThat(hook.toolName !== 'powershell' ||
@@ -688,21 +860,13 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
     requireThat(hook.toolName !== 'powershell' ||
       !words?.some(word => word === '--%' || /%[^%]+%/u.test(word)),
     'HOOK', 'PowerShell parsed stop-parsing or environment expansion requires an explicit adapter');
-    if (words?.[2] === 'receipt' && words[3] === 'capture' && words[1] &&
-      sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-        await canonicalPath(FRAMEWORK_ENTRY))) {
+    if (await isReceiptCaptureInvocation(hook, words)) {
       return { permissionDecision: 'deny', permissionDecisionReason: 'Receipt capture belongs to the runtime input adapter, not an agent-authored shell approval. Use receipt latest and the actual captured user input.' };
     }
     if (await inputHookInvocationEvent(hook, words)) {
       return { permissionDecision: 'deny', permissionDecisionReason: 'An agent-authored input-hook invocation cannot grant managed capture provenance. Use the actual supported user input event.' };
     }
-    if (words?.length >= 3 && ['node', process.execPath].includes(words[0]) &&
-      sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-        await canonicalPath(FRAMEWORK_ENTRY)) &&
-      FRAMEWORK_COMMANDS.has(words[2]) ||
-      (words?.length >= 4 && ['node', process.execPath].includes(words[0]) &&
-        sameNativePath(await canonicalPath(path.resolve(hook.cwd, words[1])),
-          await canonicalPath(FRAMEWORK_ENTRY)) && words[2] === 'receipt' && words[3] === 'latest')) {
+    if (await isFrameworkBookkeepingInvocation(hook, words)) {
       return PASS_THROUGH;
     }
     if (await trustedMaintenanceInvocation(store, hook, words)) return PASS_THROUGH;
@@ -720,7 +884,7 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
     } catch (error) {
       const invocation = SHELL_TOOLS.has(hook.toolName) ?
         gitInvocation(words) : null;
-      const session = await readJson(store.sessionPath(hook.sessionId), { optional: true });
+      const session = await readDocReviewSession(store, hook.sessionId);
       if (await allowsPreBindingBootstrap(hook, invocation, session, error)) return PASS_THROUGH;
       throw error;
     }
@@ -729,6 +893,12 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
       const state = { ...tx, records: tx.all() };
       const config = await loadConfig(tx.metadata, member.repositoryId);
       const actions = await classifyTool(store, hook, state, member, config);
+      if (actions.some(action => action.class !== 'read')) {
+        const session = await readDocReviewSession(store, hook.sessionId);
+        const automatic = isAutonomousDocReviewActive(session) ||
+          automaticReviewMode(tx.all(), tx.checkpoint, currentCycle(tx.all(), tx.checkpoint), session);
+        await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic });
+      }
       if (fallbackFromNonRepository && SHELL_TOOLS.has(hook.toolName) &&
           !isReadOnlyHook(hook)) {
         const invocation = gitInvocation(words);
@@ -745,6 +915,7 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
       const operations = tx.all().filter(r => r.type === 'operation' && r.requestFingerprint === exactFingerprint && r.status === 'dispatching');
       requireThat(operations.length <= 1, 'CONFLICT', 'Multiple operations bind the same exact tool call');
       const operation = operations[0];
+      if (operation) requirePrDescriptionAtomicContract(operation.action);
       if (operation?.hostInvocation) {
         const invocation = await matchHostInvocation(operation.hostInvocation, {
           sessionId: hook.sessionId, toolName: hook.toolName,
@@ -755,8 +926,10 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
       }
       requireThat(!operation?.dispatchBound, 'OPERATION',
         'This prepared operation already bound one invocation; repeated execution is unmanaged and requires reconciliation');
+      if (operation) requirePrDescriptionRequest(operation.action, actions);
       const findings = [];
       const reservationChecks = [];
+      const delegatedProvenance = await computeDelegatedProvenanceMap(store, tx.all(), tx.all());
       for (let action of actions) {
         const cycle = currentCycle(tx.all(), tx.checkpoint);
         const context = { cycleId: cycle?.id, clock: store.clock };
@@ -814,14 +987,16 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
           requireThat(digest(await publicationPaths(member, action.sourceRevision, verifiedBaseRevision)) === digest([...action.paths].sort()),
             'EVIDENCE', 'Early draft publication no longer matches the document-only source diff');
         }
-        const policy = evaluatePolicy(state, action, { clock: store.clock, configuration: config });
+        const policy = await evaluateCurrentPolicy(store, state, action, {
+          clock: store.clock, configuration: config, delegatedProvenance,
+        });
         findings.push(...policy.findings);
         if (operation) reservationChecks.push({ action, policy });
         const external = isExternalAction(action);
         if (external) {
           requireThat(operation?.status === 'dispatching' && !operation.dispatchBound, 'OPERATION', 'Prepare and mark-dispatching this exact request before the external call; reconcile previously dispatched calls');
-          await verifyPreparedIntendedOutcome(tx, member, operation.action,
-            config, cycle, operation.intendedOutcome, store.clock);
+          await verifyPreparedIntendedOutcome(store, tx, member, operation.action,
+            config, cycle, operation.intendedOutcome, operation.sessionId);
           requireThat(operation.candidateStamp === await candidateStamp(tx.metadata, tx.manifest), 'STALE', 'Candidate/index/working content metadata changed since the exact operation was prepared');
           if (cycle) requireThat(operation.cycleId === cycle.id && operation.candidateDigest === cycle.candidateDigest, 'STALE', 'Candidate changed; restart local verification and obtain current authority');
         }
@@ -842,7 +1017,7 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
         }
         for (const check of reservationChecks) {
           reserveOnceAuthorities(tx, operation, check.policy,
-            currentCycleRecord, store.clock, check.action);
+            currentCycleRecord, store.clock, check.action, delegatedProvenance);
         }
         operation.dispatchBound = true;
         operation.stageOverride = false;

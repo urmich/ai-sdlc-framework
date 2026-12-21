@@ -238,11 +238,20 @@ export function phaseAuthority(records, checkpoint, action = null, context = {})
   }
   const event = records.filter(record => record.type === 'event' && record.effect.transition)
     .sort((left, right) => right.sequence - left.sequence)[0];
+  const delegatedVerified = !event?.delegatedDocReview ||
+    context.delegatedProvenance?.[event.id] === 'verified';
   const transitionAuthority = event?.kind === 'approval' || (event?.kind === 'override' &&
     event.effect.rules?.includes('phase') && (!action || applicableOverride(records, 'phase', action, context)?.id === event.id));
-  const active = event && activeEvents(records, context).some(candidate => candidate.id === event.id) &&
+  const active = event && delegatedVerified &&
+    activeEvents(records, context).some(candidate => candidate.id === event.id) &&
     (!action || matchesScope(event, action, records)) && transitionAuthority;
-  return { active: Boolean(active), eventId: event?.id ?? null };
+  return {
+    active: Boolean(active),
+    eventId: event?.id ?? null,
+    ...(event?.delegatedDocReview && !delegatedVerified ? {
+      delegatedProvenance: context.delegatedProvenance?.[event.id] ?? 'unverified',
+    } : {}),
+  };
 }
 export function boundToCycle(effect, cycle) {
   return cycle && effect.cycleId === cycle.id && effect.candidateDigest === cycle.candidateDigest &&
@@ -300,6 +309,9 @@ export function testCheckpoint(test) {
   if (test.environment === 'STAGING') return 'STAGING';
   return test.level === 'review' ? 'review' : 'pre-review';
 }
+export function isInteractiveReviewTest(test) {
+  return testCheckpoint(test) === 'review' && /(?:^|[\s/])\/review(?:$|[\s/:])/u.test(test.implementation);
+}
 function unexpiredTestEvidence(evidence, clock) {
   if (evidence?.sourceObservedAt !== undefined &&
       (!Number.isFinite(Date.parse(evidence.sourceObservedAt)) ||
@@ -340,7 +352,7 @@ export function currentTestEvidence(cycle, records, test, clock = Date) {
         ['succeeded', 'failed', 'cancelled'].includes(lookupOperation(records, result.operationId)?.status)) &&
       executionSourceEligible(cycle, result) && observationAfterReset(cycle, records, result),
   });
-  if (testCheckpoint(test) === 'review' && /(?:^|[\s/])\/review(?:$|[\s/:])/u.test(test.implementation)) {
+  if (isInteractiveReviewTest(test)) {
     const review = activeEvents(records, { cycleId: cycle?.id, clock }).find(record =>
       record.id === cycle?.reviewRef && record.kind === 'review-result' && boundToCycle(record.effect, cycle));
     if (!review) return null;
@@ -540,13 +552,65 @@ export function assurancePending(cycle, records) {
     records.some(record => record.type === 'assurance-marker' &&
       record.workItemId === cycle?.workItemId));
 }
+export function candidateReviewIdentity(cycle, records, comparisonBasesDigest, clock = Date) {
+  if (!cycle?.automaticReview || !cycle.reviewSpecDigest ||
+      !/^[a-f0-9]{64}$/u.test(comparisonBasesDigest) ||
+      !stagePassed(cycle, records, 'local', clock)) return null;
+  return digest({
+    cycleId: cycle.id, candidate: cycle.candidateDigest, specification: cycle.reviewSpecDigest,
+    sources: cycle.sources, comparisonBasesDigest,
+    tests: cycle.testSpecDigest, configuration: cycle.configDigest,
+    localResults: cycleTests(cycle).filter(test => testCheckpoint(test) === 'pre-review')
+      .map(test => [test.id, currentTestEvidence(cycle, records, test, clock)?.id]).sort(),
+  });
+}
+export function latestCandidateReviewAttempt(cycle, records) {
+  if (!cycle?.automaticReview) return null;
+  return records.filter(record => record.type === 'doc-review' && record.scope === 'candidate' &&
+    record.candidateCycleId === cycle.id && record.sequence >= (cycle.candidateReviewSequence ?? 0))
+    .sort((left, right) => right.sequence - left.sequence)[0] ?? null;
+}
+const candidateReviewEvidence = new WeakMap();
+export function bindCandidateReviewEvidence(records, evidence) {
+  candidateReviewEvidence.set(records, evidence);
+  return records;
+}
+export function candidateReviewObservation(review, records) {
+  const proof = candidateReviewEvidence.get(records)?.proof;
+  return proof && proof.reviewDigest === digest(review) ? proof.observed : null;
+}
+export function phaseGeneration(records, checkpoint) {
+  return Math.max(0, ...records.filter(record =>
+    record.type === 'event' && record.effect?.transition?.to === checkpoint.phase)
+    .map(record => record.sequence));
+}
+export function currentAutomaticReview(cycle, records, clock = Date) {
+  const latest = latestCandidateReviewAttempt(cycle, records);
+  if (!latest || candidateReviewEvidence.get(records)?.phase !== 'coding' ||
+      latest.phaseGeneration !== phaseGeneration(records, { phase: 'coding' })) return null;
+  if (latest.state === 'finalized' &&
+      (latest.status !== 'Blocked' || latest.observedReview === true || latest.terminalObservationDigest) &&
+      !candidateReviewObservation(latest, records)) return null;
+  const identity = candidateReviewIdentity(cycle, records, latest?.comparisonBasesDigest, clock);
+  return identity && latest.candidateIdentity === identity ? latest : null;
+}
+export function isQualifyingReviewPass(review) {
+  return review?.state === 'finalized' && review.status === 'Passed' &&
+    (review.passKind === 'full' || review.passKind === undefined);
+}
 export function reviewPassed(cycle, records, clock = Date) {
+  if (cycle?.automaticReview) {
+    const review = currentAutomaticReview(cycle, records, clock);
+    return isQualifyingReviewPass(review) && review.observedReview === true &&
+      review.observedPassKind === 'full';
+  }
   if (!stagePassed(cycle, records, 'local', clock)) return false;
   const review = activeEvents(records, { cycleId: cycle?.id, clock }).find(record =>
     record.id === cycle?.reviewRef && record.kind === 'review-result');
   return Boolean(review && review.effect.status === 'Passed' && boundToCycle(review.effect, cycle));
 }
 export function hasStageCompletion(records, cycle, stage, clock = Date) {
+  if (stage === 'review' && cycle?.automaticReview) return reviewPassed(cycle, records, clock);
   return activeEvents(records, { cycleId: cycle?.id, clock }).some(event =>
     event.effect.completedStage === stage && boundToCycle(event.effect, cycle) &&
     (!['DEV', 'STAGING'].includes(stage) ||

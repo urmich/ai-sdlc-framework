@@ -546,8 +546,10 @@ async function runnerFixture(t, { riskBoundaries = false, timedUnit = false, blo
   }));
   if (riskBoundaries) {
     await fs.cp(path.join(repositoryRoot, 'assets'), path.join(root, 'assets'), { recursive: true });
-    await fs.mkdir(path.join(root, 'test'), { recursive: true });
-    await fs.copyFile(path.join(repositoryRoot, 'test', 'helpers.mjs'), path.join(root, 'test', 'helpers.mjs'));
+    await fs.mkdir(path.join(root, 'test', 'fixtures'), { recursive: true });
+    for (const file of ['test/helpers.mjs', 'test/fixtures/owned-reservations.mjs']) {
+      await fs.copyFile(path.join(repositoryRoot, file), path.join(root, file));
+    }
   }
   await Promise.all(['test-runner.mjs', 'test-worker.mjs', 'test-profiles.mjs', 'validation-inventory.mjs',
     'test-scheduling.mjs', 'test-budget.mjs', 'test-budget-worker.mjs', 'frozen-fixture-transport.mjs',

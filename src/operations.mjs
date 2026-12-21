@@ -2,16 +2,18 @@ import path from 'node:path';
 import { digest, fingerprint, id, newId, now, object, requireThat, text, choice } from './core.mjs';
 import { canonicalPath, immutableJson, readBytes, readJson, safePath } from './files.mjs';
 import { bindingKey, publicationPaths, selectedFetchRemote, selectedPushRemote,
-  validateBinding, verifyPublicationBase } from './git.mjs';
+  validateBinding, validateWorktreeBinding, verifyPublicationBase } from './git.mjs';
 import { requirePublicationSourceObservation, selectedPublicationRepositoryURL,
   validateSelectedFetchRemote, validateSelectedPushRemote } from './repository-observations.mjs';
-import { operationMatchesCurrentSource, requireCurrentCandidateRevisions,
-  requireCurrentSourceRevision } from './current-evidence.mjs';
+import { conflictingPrIntentSource, recordedPrPublications } from './pr.mjs';
+import { isDispatchedHostedTest, operationMatchesCurrentSource,
+  requireCurrentCandidateRevisions, requireCurrentSourceRevision,
+  terminalTestSourceBindingRefusal } from './current-evidence.mjs';
 import { deriveIntendedOutcome, effectActionClass, intendedOutcomesMayMatch,
   operationResultProof, validateOperationResult } from './external-results.mjs';
 import { matchHostInvocation, prepareHostInvocation } from './host-invocations.mjs';
 import { loadConfig, synchronizeTestPlan } from './artifacts.mjs';
-import { effectiveEnvironments, evaluatePolicy, isExternalAction,
+import { effectiveEnvironments, evaluateCurrentPolicy, isEarlyDraft, isExternalAction,
   isHostedConfiguration, resolveActionEnvironment, validateAction } from './policy.mjs';
 import { activeEvents, applicableOverride, assurancePending, boundToCycle,
   currentCycle, currentStagingResultEventIds, currentTestEvidence,
@@ -26,7 +28,9 @@ import { allOperationClaims, appendTestObservation, bindExecutionEvidence,
   selectTestObservation, stageCycleEvidence, testResetBarrier } from './validation-evidence.mjs';
 import { resolveTestSpecification } from './artifacts.mjs';
 import { MAPPABLE_FIELDS } from './tool-arguments.mjs';
-import { prDescriptionWriteConflicts } from './pr-description.mjs';
+import { prDescriptionWriteConflicts, requirePrDescriptionAtomicContract, requirePrDescriptionRequest,
+  requirePrOperationRuntimeDescription } from './pr-description.mjs';
+import { automaticReviewMode, computeDelegatedProvenanceMap, readDocReviewSession } from './doc-review.mjs';
 
 const dispatchSecurityFields = [...new Set([
   'class', 'repositoryId', 'environment', 'target', 'configDigest', 'stages',
@@ -41,6 +45,15 @@ const dispatchSecurityFields = [...new Set([
 ])];
 
 export const TERMINAL = ['succeeded', 'failed', 'cancelled', 'not-started'];
+const terminalTestStatuses = ['succeeded', 'failed', 'cancelled'];
+
+async function requireTerminalTestCoordinator(store, metadata) {
+  const coordinator = metadata.members.find(member => member.repositoryId === metadata.coordinatorId);
+  await validateWorktreeBinding(coordinator);
+  const refusal = await store.hostedWorktreeInstanceRefusal(metadata, coordinator);
+  if (refusal) throw refusal;
+}
+
 export function nextDeploymentSequence(cycle, records) {
   return Math.max(
     cycle.lastDeploymentSequence ?? 0,
@@ -51,10 +64,11 @@ export function nextDeploymentSequence(cycle, records) {
   ) + 1;
 }
 export function reserveOnceAuthorities(tx, operation, decision, cycle,
-  clock = Date, action = operation.action) {
+  clock = Date, action = operation.action, delegatedProvenance = null) {
   const phaseEventId = phaseAuthority(tx.all(), tx.checkpoint, action, {
     cycleId: cycle?.id,
     clock,
+    delegatedProvenance,
   }).eventId;
   for (const event of activeEvents(tx.all(), {
     cycleId: cycle?.id,
@@ -108,15 +122,17 @@ function repairDeploymentProjection(tx, operation) {
 }
 async function preparedIntendedOutcome(tx, member, current, action, config, cycle) {
   if (!isExternalAction(action)) return {};
+  const pullRequest = ['pr-create', 'pr-update'].includes(action.class);
   let remoteRepositoryURL;
   let hostedObservation;
+  let outcome;
   try {
     if (action.class === 'push') {
       const selected = await selectedPushRemote(member, undefined, action.target);
       remoteRepositoryURL = validateSelectedPushRemote(selected);
       requireThat(action.remoteUrlDigest === digest(selected.pushURLs), 'EVIDENCE',
         'Prepared publication does not match the current push destination');
-    } else if (['pr-create', 'pr-update'].includes(action.class)) {
+    } else if (pullRequest) {
       remoteRepositoryURL = (await selectedPublicationRepositoryURL(member,
         config.remote, action.remoteRepositoryURL, action.target)).remoteRepositoryURL;
     } else {
@@ -138,10 +154,6 @@ async function preparedIntendedOutcome(tx, member, current, action, config, cycl
     requireThat(action.localRepositoryPath === undefined ||
       action.localRepositoryPath === current.root, 'EVIDENCE',
     'Prepared checkout differs from the current bound repository');
-    if (['pr-create', 'pr-update'].includes(action.class)) {
-      await requirePublicationSourceObservation(tx.metadata, tx.all(),
-        hostedObservation, action.sourceRepositoryURL);
-    }
     if (action.remoteRepositoryURL !== undefined) {
       requireThat(action.remoteRepositoryURL === remoteRepositoryURL,
         'EVIDENCE', 'Prepared destination differs from the current hosted URL');
@@ -152,11 +164,28 @@ async function preparedIntendedOutcome(tx, member, current, action, config, cycl
         current.head === sourceRevision, 'STALE',
       'Requested source revision differs from the current bound checkout commit');
     }
+    if (pullRequest) {
+      const sourceObservation = await requirePublicationSourceObservation(tx.metadata, tx.all(),
+        hostedObservation, action.sourceRepositoryURL);
+      requireThat(!conflictingPrIntentSource(tx.all(), {
+        ...action, provider: hostedObservation.provider, sourceRevision,
+        localRepositoryPath: current.root, remoteRepositoryURL,
+      }, sourceObservation), 'STALE',
+      'PR source repository no longer matches the independently verified publication intent; reconcile before writing');
+    }
     if (cycle) {
       const source = cycle.sources.find(item =>
         item.repositoryId === member.repositoryId);
       requireThat(source?.revision === current.head, 'STALE',
         'Current bound checkout commit differs from the validation cycle');
+      if (cycle.automaticReview && pullRequest && !isEarlyDraft(tx, action)) {
+        requireThat(action.sourceRef === current.branch &&
+          action.sourceRevision === source.revision, 'STALE',
+        'Automatic PR source branch and full revision must match the reviewed member checkout');
+        const committed = await committedSourceSnapshot(current, tx.manifest, action.sourceRevision);
+        requireThat(committed.contentDigest === source.contentDigest, 'STALE',
+          'The PR source commit does not contain the complete reviewed candidate; commit all candidate changes and re-evaluate without changing content');
+      }
     }
     const environmentResolution = resolveActionEnvironment({
       ...action, localRepositoryPath: current.root, remoteRepositoryURL,
@@ -169,16 +198,18 @@ async function preparedIntendedOutcome(tx, member, current, action, config, cycl
       ...(cycle ? { candidateDigest: cycle.candidateDigest,
         testSpecDigest: cycle.testSpecDigest } : {}),
     });
-    return { intendedOutcome, verifiedAction, environmentResolution };
+    outcome = { intendedOutcome, verifiedAction, environmentResolution };
   } catch (error) {
     if (hostedObservation && action.provider !== undefined &&
         action.provider !== hostedObservation.provider) throw error;
     if (!['INPUT', 'EVIDENCE'].includes(error.code)) throw error;
     return { intendedOutcomeGap: error.message };
   }
+  return outcome;
 }
-export async function verifyPreparedIntendedOutcome(tx, member, action,
-  config, cycle, prepared, clock) {
+export async function verifyPreparedIntendedOutcome(store, tx, member, action,
+  config, cycle, prepared, sessionId) {
+  const { clock } = store;
   requireThat(prepared, 'EVIDENCE',
     'No complete current intended outcome was prepared; dispatch is unmanaged');
   const current = await validateBinding(member);
@@ -193,11 +224,19 @@ export async function verifyPreparedIntendedOutcome(tx, member, action,
       digest([...action.paths].sort()), 'EVIDENCE',
     'Early draft publication no longer matches the hosted source-to-target diff');
   }
-  const refreshed = await preparedIntendedOutcome(tx, member, current,
-    action, config, cycle);
+  const refreshed = await preparedIntendedOutcome(tx, member, current, action, config, cycle);
   requireThat(refreshed.intendedOutcome?.digest === prepared.digest, 'STALE',
     'The hosted destination or candidate changed after preparation');
+  await requirePrOperationRuntimeDescription(store, tx, action, sessionId);
+  requireNoRecordedPrCreate(tx, prepared);
 }
+
+function requireNoRecordedPrCreate(tx, outcome) {
+  if (outcome?.actionClass !== 'pr-create') return;
+  requireThat(recordedPrPublications(tx.all(), { ...outcome.target, ...outcome.requested }).length === 0,
+    'UNCERTAIN', 'Reconcile the recorded PR publication before another create for the same comparison');
+}
+
 function operationMayMatch(operation, action, intended) {
   if (!isExternalAction(action)) return false;
   if (operation.intendedOutcome) return Boolean(intended) &&
@@ -307,6 +346,7 @@ export async function prepareOperation(store, input, host = {}) {
     (adapterContract === undefined || adapterContract?.propagatesUniqueCallId === true),
   'ADAPTER', 'Host call proof requires a documented trusted adapter and call ID');
   validateAction(input.action);
+  const bindPrDescriptionDraft = requirePrDescriptionAtomicContract(input.action, adapterContract);
   object(input.request, ['toolName', 'toolArgs', 'cwd'], ['toolName', 'toolArgs', 'cwd']);
   text(input.request.toolName, 'tool name'); text(input.correlationKey, 'correlation key'); text(input.intent, 'intended effect', 300);
   const cwd = await canonicalPath(input.request.cwd);
@@ -332,6 +372,10 @@ export async function prepareOperation(store, input, host = {}) {
     id(operationId);
     const member = tx.metadata.members.find(m => m.repositoryId === input.action.repositoryId);
     requireThat(member, 'BINDING', 'Operation requires a participating repository');
+    const session = await readDocReviewSession(store, input.sessionId);
+    const cycle = currentCycle(tx.all(), tx.checkpoint);
+    const automatic = automaticReviewMode(tx.all(), tx.checkpoint, cycle, session);
+    await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic });
     const current = await validateBinding(member);
     requireThat(sameNativePath(cwd, current.root), 'BINDING', 'Prepared request cwd must match the member worktree root');
     const configuration = await loadConfig(tx.metadata, member.repositoryId);
@@ -362,7 +406,6 @@ export async function prepareOperation(store, input, host = {}) {
       verifiedAction = { ...input.action, localRepositoryPath: current.root,
         remoteRepositoryURL };
     }
-    const cycle = currentCycle(tx.all(), tx.checkpoint);
     const { verifiedAction: normalizedAction,
       environmentResolution: verifiedResolution, ...outcome } =
       await preparedIntendedOutcome(tx, member, current,
@@ -374,6 +417,15 @@ export async function prepareOperation(store, input, host = {}) {
       ...initialResolution.action,
       operationId,
     };
+    if (outcome.intendedOutcome || cycle?.automaticReview) {
+      await requirePrOperationRuntimeDescription(store, tx, action, input.sessionId);
+    }
+    if (action.descriptionDigest) {
+      const { classifyTool, normalizeHook } = await import('./gate.mjs');
+      requirePrDescriptionRequest(action, await classifyTool(store, normalizeHook({
+        sessionId: input.sessionId, toolName: normalizedToolName, toolArgs: normalizedToolArgs, cwd,
+      }), { ...tx, records: tx.all() }, current, configuration));
+    }
     const environmentResolution = {
       ...initialResolution,
       action,
@@ -397,6 +449,9 @@ export async function prepareOperation(store, input, host = {}) {
       'ID_CONFLICT', 'Operation/correlation ID reused for a different request');
       return { operation: previous, action: TERMINAL.includes(previous.status) ? 'already-terminal' : 'resume-or-reconcile; never blindly redispatch' };
     }
+    // Legacy interactive requests can still prepare with inferred fields;
+    // dispatch checks the complete effect before any create can run.
+    if (action.descriptionDigest !== undefined) requireNoRecordedPrCreate(tx, outcome.intendedOutcome);
     const duplicates = tx.all().filter(r => r.type === 'operation' &&
       !TERMINAL.includes(r.status) &&
       (r.requestFingerprint === requestFingerprint ||
@@ -422,10 +477,12 @@ export async function prepareOperation(store, input, host = {}) {
     if (action.class === 'deploy' && action.environment !== 'local') {
       await requireCurrentCandidateRevisions(tx.metadata, cycle, tx.all());
     }
-    const decision = evaluatePolicy({ ...tx, records: tx.all() }, action, {
+    const delegatedProvenance = await computeDelegatedProvenanceMap(store, tx.all(), tx.all());
+    const decision = await evaluateCurrentPolicy(store, tx, action, {
       clock: store.clock,
       configuration,
       environmentResolution,
+      delegatedProvenance,
     });
     requireThat(decision.allowed, 'GATE', 'Operation is not authorized', decision.findings);
     if (action.class === 'push') {
@@ -461,7 +518,7 @@ export async function prepareOperation(store, input, host = {}) {
       await prepareHostInvocation({
         sessionId: input.sessionId, toolName: input.request.toolName,
         toolArgs: normalizedToolArgs, cwd, hostCallId,
-      }, { adapterContract }) : null;
+      }, { adapterContract, bindPrDescriptionDraft }) : null;
     const operation = { type: 'operation', id: operationId, workItemId: input.workItemId, sessionId: input.sessionId,
       repositoryId: member.repositoryId, bindingKey: bindingKey(current), class: action.class, action,
       target: action.target ?? 'local', status: 'prepared', correlationKey: input.correlationKey,
@@ -472,7 +529,7 @@ export async function prepareOperation(store, input, host = {}) {
     if (retryOverride) { operation.retryOverrideId = retryOverride.id; operation.priorUncertainOperationId = duplicate.id; }
     if (action.artifactId) operation.artifactId = action.artifactId;
     reserveOnceAuthorities(tx, operation, decision, cycle, store.clock,
-      action);
+      action, delegatedProvenance);
     tx.put(operation);
     return { operation, action: 'mark-dispatching-before-provider-call' };
   });
@@ -495,17 +552,22 @@ async function dispatchOperationInTransaction(store, tx, operationId, { atomicCl
   requireThat(!tx.all().some(other => prDescriptionWriteConflicts(operation, other)),
     'UNCERTAIN', 'A previous PR description write is unresolved; reconcile it before another dispatch');
   const member = tx.metadata.members.find(m => m.repositoryId === operation.repositoryId);
+  const session = await readDocReviewSession(store, operation.sessionId);
+  const cycle = currentCycle(tx.all(), tx.checkpoint);
+  const automatic = automaticReviewMode(tx.all(), tx.checkpoint, cycle, session);
+  await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic });
   await validateBinding(member);
   const configuration = await loadConfig(tx.metadata, member.repositoryId);
-  const policy = evaluatePolicy({ ...tx, records: tx.all() },
-    operation.action, { clock: store.clock, configuration });
+  const delegatedProvenance = await computeDelegatedProvenanceMap(store, tx.all(), tx.all());
+  const policy = await evaluateCurrentPolicy(store, tx,
+    operation.action, { clock: store.clock, configuration, delegatedProvenance });
   requireThat(policy.allowed, 'GATE', 'Authority changed before dispatch', policy.findings);
-  const cycle = currentCycle(tx.all(), tx.checkpoint);
   requireThat(!operation.cycleId || operation.cycleId === cycle?.id, 'STALE', 'Prepared operation belongs to a superseded cycle');
   if (isExternalAction(operation.action)) {
-    await verifyPreparedIntendedOutcome(tx, member, operation.action,
-      configuration, cycle, operation.intendedOutcome, store.clock);
+    await verifyPreparedIntendedOutcome(store, tx, member, operation.action,
+      configuration, cycle, operation.intendedOutcome, operation.sessionId);
   }
+  if (!atomicClaim) requirePrDescriptionAtomicContract(operation.action);
   if (operation.retryOverrideId) {
     requireThat(activeEvents(tx.all(), {
       cycleId: cycle?.id,
@@ -608,9 +670,10 @@ export async function claimOperationDispatch(store, input) {
       'UNCERTAIN', 'Dispatch is claimed, uncertain or historical; reconcile instead of redispatching');
     requireThat(operation.sessionId === input.invocation.sessionId,
       'OPERATION', 'Dispatch invocation belongs to another session');
+    const bindPrDescriptionDraft = requirePrDescriptionAtomicContract(operation.action, input.adapterContract);
     const match = await matchHostInvocation(operation.hostInvocation, {
       ...input.invocation, hostCallId: input.hostCallId,
-    }, { adapterContract: input.adapterContract });
+    }, { adapterContract: input.adapterContract, bindPrDescriptionDraft });
     requireThat(match.status === 'matched', 'OPERATION',
       `Dispatch invocation differs from the exact prepared host identity: ${match.reason ?? match.status}`);
     requireThat(operation.candidateStamp === await candidateStamp(tx.metadata, tx.manifest),
@@ -628,9 +691,9 @@ export async function claimOperationDispatch(store, input) {
     requireThat(member && operation.bindingKey === bindingKey(await validateBinding(member)) &&
       sameNativePath(await canonicalPath(input.invocation.cwd), member.root),
     'BINDING', 'Dispatch invocation differs from the bound member checkout');
+    // A capability change cannot make a host call ID reusable by the same adapter.
     requireThat(!allOperationClaims(tx.all()).some(record => record.id !== operation.id &&
       record.hostInvocation?.hostAdapterId === operation.hostInvocation.hostAdapterId &&
-      record.hostInvocation?.hostContractDigest === operation.hostInvocation.hostContractDigest &&
       record.hostInvocation?.hostCallIdDigest === operation.hostInvocation.hostCallIdDigest),
     'OPERATION', 'The trusted host-call identity already belongs to another operation');
     const session = await readJson(store.sessionPath(operation.sessionId));
@@ -649,6 +712,7 @@ export async function claimOperationDispatch(store, input) {
     const { classifyTool, normalizeHook } = await import('./gate.mjs');
     const actions = await classifyTool(store, normalizeHook(input.invocation), { ...tx, records: tx.all() },
       member, configuration);
+    requirePrDescriptionRequest(operation.action, actions);
     requireThat(actions.length > 0, 'OPERATION', 'Invocation has no independently classified action');
     for (const action of actions) {
       requireThat(action.class === operation.action.class ||
@@ -779,6 +843,17 @@ export async function recordOperation(store, input, { reconcile = false } = {}) 
       if (input.status === 'failed' && !input.providerStatus) status = 'uncertain';
       if (['build', 'deploy', 'pipeline', 'pr-create', 'pr-validation'].includes(operation.class) && !input.handle && !operation.handle) status = 'uncertain';
     }
+    const cycle = currentCycle(tx.all(), tx.checkpoint);
+    const terminalTestOutcome = operation.class === 'test' && terminalTestStatuses.includes(status);
+    const test = terminalTestOutcome &&
+      cycle && cycle.id === operation.cycleId && cycle.candidateDigest === operation.candidateDigest ?
+      cycleTests(cycle).find(candidate => candidate.id === operation.action.testId) : undefined;
+    const canDeferBindingRefusal = test && test.environment === operation.action.environment &&
+      !cycle.assuranceInvalidated && isDispatchedHostedTest(operation) &&
+      checked?.status === status && operationMatchesCurrentSource(cycle, operation);
+    if (tx.deferredSecondaryBindingRefusal && !canDeferBindingRefusal) {
+      throw tx.deferredSecondaryBindingRefusal;
+    }
     if (input.handle && operation.handle) requireThat(input.handle === operation.handle, 'EVIDENCE', 'Provider handle changed; reconcile run identity');
     const activeDiagnostic = ['submitted', 'running'].includes(input.status) &&
       (input.handle !== undefined || input.evidenceRef !== undefined);
@@ -789,6 +864,10 @@ export async function recordOperation(store, input, { reconcile = false } = {}) 
       'EVIDENCE', 'In-flight diagnostic must match the dispatched request and correlation');
       if (input.handle !== undefined) text(input.handle, 'provider handle');
       if (input.evidenceRef !== undefined) text(input.evidenceRef, 'evidence reference');
+    }
+    if (canDeferBindingRefusal) {
+      // Provider verification may have outlived the coordinator's initial binding check.
+      await requireTerminalTestCoordinator(store, tx.metadata);
     }
     operation.status = status;
     if (checked && status !== 'uncertain' && TERMINAL.includes(status)) {
@@ -816,23 +895,30 @@ export async function recordOperation(store, input, { reconcile = false } = {}) 
     }
     operation.updatedAt = now(store.clock);
     tx.put(operation);
-    const cycle = currentCycle(tx.all(), tx.checkpoint);
-    if (operation.class === 'test' &&
-        ['succeeded', 'failed', 'cancelled'].includes(status) &&
-        cycle?.id === operation.cycleId &&
-        cycle.candidateDigest === operation.candidateDigest) {
-      const test = cycleTests(cycle).find(candidate =>
-        candidate.id === operation.action.testId);
+    if (test) {
       let currentRevision = true;
-      if (test && test.environment !== 'local') {
+      if (test.environment !== 'local') {
         if (!operationMatchesCurrentSource(cycle, operation)) {
           currentRevision = false;
           operation.resultGap = 'Result belongs to an earlier candidate commit';
           tx.put(operation);
         } else {
           try {
-            await requireCurrentSourceRevision(tx.metadata, cycle,
-              operation.repositoryId);
+            let bindingRefusal = tx.deferredSecondaryBindingRefusal;
+            if (!bindingRefusal) {
+              if (canDeferBindingRefusal) {
+                bindingRefusal = await terminalTestSourceBindingRefusal(tx.metadata, cycle,
+                  operation.repositoryId, member => store.hostedWorktreeInstanceRefusal(tx.metadata, member));
+              } else {
+                await requireCurrentSourceRevision(tx.metadata, cycle, operation.repositoryId);
+              }
+            }
+            if (bindingRefusal) {
+              // Preserve the terminal result and existing selections; recovery will reproject.
+              currentRevision = false;
+              cycle.pendingPlanSync = true;
+              tx.put(cycle);
+            }
           } catch (error) {
             if (error.code !== 'STALE') throw error;
             currentRevision = false;
@@ -860,7 +946,7 @@ export async function recordOperation(store, input, { reconcile = false } = {}) 
           }
         }
       }
-      if (test && currentRevision) {
+      if (currentRevision) {
         const testStatus = status === 'cancelled' ? 'NotRun' :
           status === 'succeeded' &&
             operation.expectedMet === true ? 'Passed' : 'Failed';
@@ -913,10 +999,13 @@ export async function recordOperation(store, input, { reconcile = false } = {}) 
         tx.put(cycle);
       }
     }
+    // Source and evidence checks may await. Revalidate before the staged test outcome can commit.
+    if (terminalTestOutcome) await requireTerminalTestCoordinator(store, tx.metadata);
     return operation;
-  });
+  }, { terminalTestOperationId: terminalTestStatuses.includes(input.status) ?
+    input.operationId : undefined });
   if (result.class === 'test' &&
-      ['succeeded', 'failed', 'cancelled'].includes(result.status)) {
+      terminalTestStatuses.includes(result.status)) {
     await synchronizeTestPlan(store, input.workItemId);
   }
   return result;

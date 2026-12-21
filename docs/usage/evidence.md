@@ -219,14 +219,31 @@ and these narrow callbacks:
 
 - `read({ intent })` returns complete acquired `matches` with exact PR identity,
   body and description version. Creation requires no matching existing PR.
-  Update requires the selected PR's actual current version and old-body digest.
-- `write({ operation, body, prId, expectedVersion, expectedBodyDigest })` must
-  enforce a **real atomic compare-and-set** for updates and return the acquired
-  operation result for the installed Store's existing verifier. Merely reading
-  before writing or returning a JSON `verified` flag is not conditional support.
+  Update requires the selected PR's current draft state, version and old-body digest.
+- `write({ operation, body, prId, expectedVersion, expectedBodyDigest, expectedDraft })`
+  must enforce all four update conditions in a **real atomic compare-and-set**
+  and return the acquired operation result for the Store's existing verifier.
+  `expectedDraft` is a precondition, not a request to change draft state. The
+  trusted `adapterContract` may set `supportsAtomicPrDescriptionDraft: true`
+  only if the provider guarantees this on the write itself. Managed description
+  updates require that trusted contract at operation preparation and atomic
+  dispatch claim; the claim must match the capability pinned at preparation.
+  CLI marking and hook-only dispatch cannot claim these updates. A second read,
+  a body-only version token, or a JSON `verified` flag is not conditional support.
+  An adapter can return `status: 'stale'` for a rejected update precondition
+  with a provider-acquired no-effect failure result. The helper returns
+  `action: 'stale'` only after verifying and recording the failed operation.
 
-Only the owned coverage section may change on update; preserve unrelated text.
-Source/body/version drift or an adapter lacking conditional support is a
+Direct trusted hosts must apply the same four conditions on the provider
+write using the claimed action's `prId`, `descriptionVersion`,
+`previousDescriptionDigest` and `draft`. The classified request must bind
+these values; a tool argument or configuration alone cannot establish atomic
+provider capability. Creation and operations without a managed description
+update do not require that capability.
+
+Only the owned coverage and runtime sections may change on update under the
+applicable report and disclosure rules; preserve unrelated text and draft state.
+Source/body/version/draft drift or an adapter lacking conditional support is a
 non-passing/unavailable boundary, not permission to overwrite concurrent edits.
 A callback failure after claim leaves an uncertain operation. Never retry a
 write because its reply was lost or re-prepare a different body to evade that

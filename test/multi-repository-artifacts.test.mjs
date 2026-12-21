@@ -1,24 +1,62 @@
 export const validationDeclarations = {
   "schemaVersion": 1,
-  "surfaces": [{"coverage": "direct", "paths": ["src/artifacts.mjs"]}],
+  "surfaces": [{"coverage": "direct", "paths": ["src/artifacts.mjs", "src/store.mjs"]}],
   "groups": [
     {"root": "T-45 managed status synchronization preserves escaped definitions and specification identity", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
-    {"root": "T-45 multiple Test Plans combine and synchronize without changing legacy identity", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []}
+    {"root": "T-45 multiple Test Plans combine and synchronize without changing legacy identity", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 interactive Test Plan synchronization rejects a reserved replacement secondary checkout", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 external Test Plan synchronization preflights foreign enclosing reservations", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 external Test Plan synchronization respects a foreign reserved branch", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 artifact manifest writes serialize with cross-home admission", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 external Test Plan writes serialize with cross-home admission", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 delayed terminal evidence cannot update any Test Plan after a member switches branches", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 Test Plan synchronization enforces reservations after an automatic task opts out", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 replaced coordinator cannot record a completed local test", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 delayed hosted test evidence survives a switched artifact-owning member", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 delayed hosted test evidence survives a moved artifact-owning worktree", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 verified hosted test evidence survives a worktree switch during result verification", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 verified hosted test evidence survives a worktree move during result verification", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 delayed hosted test evidence survives an empty former worktree path", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 verified hosted test evidence survives an empty former worktree path during result verification", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 verified hosted test evidence survives relocation between Git binding probes", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 late coordinator instance refusal aborts verified terminal result recording", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []},
+    {"root": "T-234 late secondary instance refusal retains verified terminal evidence", "minimumSlots": 1, "dependsOn": [], "exclusiveResources": []}
   ],
   "plannedCases": [
     {"id": "T-45", "selectors": [
       {"name": "T-45 managed status synchronization preserves escaped definitions and specification identity", "parents": []},
       {"name": "T-45 multiple Test Plans combine and synchronize without changing legacy identity", "parents": []}
+    ]},
+    {"id": "T-234", "selectors": [
+      {"name": "T-234 interactive Test Plan synchronization rejects a reserved replacement secondary checkout", "parents": []},
+      {"name": "T-234 external Test Plan synchronization preflights foreign enclosing reservations", "parents": []},
+      {"name": "T-234 external Test Plan synchronization respects a foreign reserved branch", "parents": []},
+      {"name": "T-234 artifact manifest writes serialize with cross-home admission", "parents": []},
+      {"name": "T-234 external Test Plan writes serialize with cross-home admission", "parents": []},
+      {"name": "T-234 delayed terminal evidence cannot update any Test Plan after a member switches branches", "parents": []},
+      {"name": "T-234 Test Plan synchronization enforces reservations after an automatic task opts out", "parents": []},
+      {"name": "T-234 replaced coordinator cannot record a completed local test", "parents": []},
+      {"name": "T-234 delayed hosted test evidence survives a switched artifact-owning member", "parents": []},
+      {"name": "T-234 delayed hosted test evidence survives a moved artifact-owning worktree", "parents": []},
+      {"name": "T-234 verified hosted test evidence survives a worktree switch during result verification", "parents": []},
+      {"name": "T-234 verified hosted test evidence survives a worktree move during result verification", "parents": []},
+      {"name": "T-234 delayed hosted test evidence survives an empty former worktree path", "parents": []},
+      {"name": "T-234 verified hosted test evidence survives an empty former worktree path during result verification", "parents": []},
+      {"name": "T-234 verified hosted test evidence survives relocation between Git binding probes", "parents": []},
+      {"name": "T-234 late coordinator instance refusal aborts verified terminal result recording", "parents": []},
+      {"name": "T-234 late secondary instance refusal retains verified terminal evidence", "parents": []}
     ]}
   ]
 };
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as fs from 'node:fs/promises';
+import mutableFs, * as fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { artifact, coding, fixture, grant, captureUserInput,
+import { artifact, coding, completeReview, finishFixtureOperation, fixture, grant, captureUserInput,
+  registerFixtureProviderRequest,
   recordFixtureTest as recordTest } from './helpers.mjs';
 import {
   artifactPath,
@@ -31,9 +69,14 @@ import {
 } from '../src/artifacts.mjs';
 import { check } from '../src/checks.mjs';
 import { applyDecision, prepareDecision } from '../src/decisions.mjs';
-import { currentCycle } from '../src/authority.mjs';
+import { currentCycle, stagePassed } from '../src/authority.mjs';
+import { currentDeployment } from '../src/current-evidence.mjs';
+import { canonicalPath } from '../src/files.mjs';
+import { handleHook } from '../src/hooks.mjs';
+import { markDispatching, prepareOperation, recordOperation } from '../src/operations.mjs';
 import { resume, status } from '../src/recovery.mjs';
-import { recordReadiness, startCycle } from '../src/validation.mjs';
+import { Store } from '../src/store.mjs';
+import { recordArtifact, recordReadiness, startCycle } from '../src/validation.mjs';
 import { evaluateReadiness, normalizeExecutionReport,
   validationInventoryDigest } from '../src/validation-readiness.mjs';
 import { validateManifest } from '../src/schemas.mjs';
@@ -824,6 +867,782 @@ test('T-45 multiple Test Plans combine and synchronize without changing legacy i
       inventoryDigest: digest(listedArtifacts.map(({ kind, ...artifact }) => artifact)),
     });
   }
+});
+
+test('T-234 interactive Test Plan synchronization rejects a reserved replacement secondary checkout', async t => {
+  const f = await coding(await fixture(t, { compactPath: true }));
+  const secondary = await fixture(t, { initialize: false, compactPath: true, linkedWorktree: true });
+  const peer = await fixture(t, { initialize: false, compactPath: true, linkedWorktree: true });
+  const { store, workItemId, sessionId } = f;
+  const relative = 'docs/test-plan.md';
+  const testId = 'T-secondary';
+  const secondaryPlan = plan(testId, 'FR-001', 'Observe the secondary result')
+    .replace('unit | pre-review | Automated', 'integration | pre-review | Semi-automated');
+  await store.bindMember({ workItemId, repositoryId: 'secondary',
+    cwd: secondary.repo, sessionId: 'session-secondary' });
+  await document(secondary.repo, relative, secondaryPlan);
+  await registerArtifact(store, { workItemId, repositoryId: 'secondary', role: 'test-plan', path: relative });
+  const { cycle } = await startCycle(store, { workItemId, sessionId,
+    configDigest: digest('interactive-plan-sync'), cause: 'Delayed interactive local result' });
+  assert.equal(cycle.automaticReview, false);
+  for (const localTest of ['T-unit', 'T-integration']) {
+    await recordTest(store, { workItemId, cycleId: cycle.id, testId: localTest, status: 'Passed',
+      expectedMet: true, owner: 'agent', host: 'local', evidenceRef: `fixture:${localTest}` });
+  }
+  const { operation } = await prepareOperation(store, {
+    workItemId, sessionId,
+    action: { class: 'test', repositoryId: 'secondary', environment: 'local',
+      testId, owner: 'agent', host: 'local', configDigest: cycle.configDigest },
+    request: { toolName: 'fixture_test', toolArgs: { testId }, cwd: secondary.repo },
+    correlationKey: 'interactive-secondary-result', intent: 'Observe the secondary result',
+  });
+  await markDispatching(store, workItemId, operation.id);
+
+  const primaryFile = path.join(f.repo, relative);
+  const primaryPlan = await fs.readFile(primaryFile, 'utf8');
+  const stalePrimaryPlan = primaryPlan.replace('| Passed |', '| Failed |');
+  assert.notEqual(stalePrimaryPlan, primaryPlan);
+  await fs.writeFile(primaryFile, stalePrimaryPlan);
+  const moved = path.join(secondary.root, 'original');
+  const move = (cwd, from, to) => execute('git', ['worktree', 'move', '--', from, to], { cwd });
+  await move(secondary.mainRepo, secondary.repo, moved);
+  await move(peer.mainRepo, peer.repo, secondary.repo);
+  const peerSession = { sessionId: peer.sessionId, cwd: secondary.repo };
+  await handleHook(peer.store, 'sessionStart', { ...peerSession, source: 'startup' },
+    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+  await captureUserInput(peer.store, { sessionId: peer.sessionId, input: 'Create the separate automatic work item.' });
+  await peer.store.init({ ...peerSession, workItemId: 'wi-peer', repositoryId: 'primary' });
+  await document(secondary.repo, relative, secondaryPlan);
+  const secondaryFile = path.join(secondary.repo, relative);
+  const readPlans = () => Promise.all([primaryFile, secondaryFile].map(file => fs.readFile(file, 'utf8')));
+
+  await assert.rejects(recordOperation(store, {
+    workItemId, operationId: operation.id, status: 'succeeded',
+    target: operation.target, requestFingerprint: operation.requestFingerprint,
+    evidenceRef: 'fixture:interactive-secondary-result', expectedMet: true,
+  }), { code: 'BINDING' });
+  assert.deepEqual(await readPlans(), [stalePrimaryPlan, secondaryPlan]);
+  const readState = async () => {
+    const { records, checkpoint } = await store.load(workItemId);
+    return { records, cycle: currentCycle(records, checkpoint) };
+  };
+  const blocked = await readState();
+  assert.equal(blocked.records.find(record => record.id === operation.id).status, 'succeeded');
+  assert.equal(blocked.cycle.pendingPlanSync, true);
+  assert.equal(stagePassed(blocked.cycle, blocked.records, 'local', store.clock), false);
+
+  await move(peer.mainRepo, secondary.repo, peer.repo);
+  await move(secondary.mainRepo, moved, secondary.repo);
+  await resume(store, { workItemId, sessionId, cwd: f.repo });
+  const restored = await readState();
+  assert.equal(restored.cycle.id, cycle.id);
+  assert.equal(stagePassed(restored.cycle, restored.records, 'local', store.clock), true);
+  assert.deepEqual(await readPlans(), [primaryPlan, secondaryPlan.replace('| NotRun |', '| Passed |')]);
+  assert.equal(await fs.readFile(path.join(peer.repo, relative), 'utf8'), secondaryPlan);
+});
+
+async function withOwnedReservationLocks(t, action) {
+  const ambientMarker = await canonicalPath(path.resolve('.git'));
+  const { lstat, link } = mutableFs;
+  const markerProbe = t.mock.method(mutableFs, 'lstat', async (file, ...args) => {
+    if (file === ambientMarker) throw Object.assign(new Error('Outside the disposable fixture'), { code: 'ENOENT' });
+    return lstat(file, ...args);
+  });
+  const lockProbe = t.mock.method(mutableFs, 'link', async (from, to) => {
+    if (to.endsWith('sdlc-automatic-worktrees.json.lock')) {
+      assert.ok(path.relative(path.resolve('.test-data'), to).split(path.sep)[0] !== '..',
+        `Unexpected reservation lock outside the disposable fixture: ${to}`);
+    }
+    return link(from, to);
+  });
+  syncBuiltinESMExports();
+  try { return await action(); }
+  finally {
+    lockProbe.mock.restore();
+    markerProbe.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
+async function preparePeerAdmission(f) {
+  const peer = new Store(path.join(f.root, 'peer-home'));
+  const session = { sessionId: 'session-peer', cwd: f.repo };
+  await handleHook(peer, 'sessionStart', { ...session, source: 'startup' },
+    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+  await captureUserInput(peer, { sessionId: session.sessionId, input: 'Create the separate automatic work item.' });
+  return { peer, admit: () => peer.init({ ...session, workItemId: 'wi-peer', repositoryId: 'primary' }) };
+}
+
+async function registerExternalPlan(f, directory, { testId = 'T-external', artifactId = 'external' } = {}) {
+  const externalPath = await document(directory, 'docs/current.md',
+    plan(testId, 'FR-001', 'Synchronize the external result')
+      .replace('unit | pre-review | Automated', 'integration | pre-review | Semi-automated'));
+  const file = path.join(directory, externalPath);
+  const { event } = await grant(f, 'permission', { grant: 'artifact-location', target: file });
+  await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
+    artifactId, externalPath: file, authorizationId: event.id });
+  return file;
+}
+
+test('T-234 external Test Plan synchronization preflights foreign enclosing reservations', async t => {
+  await withOwnedReservationLocks(t, async () => {
+    const f = await coding(await fixture(t, { compactPath: true }));
+    const enclosing = await fixture(t, { initialize: false, compactPath: true, linkedWorktree: true });
+    const nested = path.join(enclosing.repo, 'nested');
+    await fs.mkdir(nested);
+    await execute('git', ['init', '-q', '-b', 'feature/nested'], { cwd: nested });
+    const externalFile = await registerExternalPlan(f, nested);
+    const { store, workItemId, sessionId } = f;
+    const { cycle } = await startCycle(store, { workItemId, sessionId,
+      configDigest: digest('external-plan-sync'), cause: 'Verify the externally located result' });
+    for (const testId of ['T-unit', 'T-integration']) {
+      await recordTest(store, { workItemId, cycleId: cycle.id, testId, status: 'Passed',
+        expectedMet: true, owner: 'agent', host: 'local', evidenceRef: `fixture:${testId}` });
+    }
+    const { operation } = await prepareOperation(store, { workItemId, sessionId,
+      action: { class: 'test', repositoryId: 'primary', environment: 'local',
+        testId: 'T-external', owner: 'agent', host: 'local', configDigest: cycle.configDigest },
+      request: { toolName: 'fixture_test', toolArgs: { testId: 'T-external' }, cwd: f.repo },
+      correlationKey: 'external-plan-result', intent: 'Observe the exact external result' });
+    await markDispatching(store, workItemId, operation.id);
+    await (await preparePeerAdmission(enclosing)).admit();
+    const primaryFile = path.join(f.repo, 'docs', 'test-plan.md');
+    const stalePrimaryPlan = (await fs.readFile(primaryFile, 'utf8')).replaceAll('| Passed |', '| Failed |');
+    assert.match(stalePrimaryPlan, /\| Failed \|/u);
+    await fs.writeFile(primaryFile, stalePrimaryPlan);
+    const externalPlan = await fs.readFile(externalFile, 'utf8');
+    const evidenceRef = 'fixture:external-plan-result';
+    await assert.rejects(recordOperation(store, { workItemId, operationId: operation.id,
+      status: 'succeeded', target: operation.target, requestFingerprint: operation.requestFingerprint,
+      evidenceRef, expectedMet: true }), { code: 'BINDING' });
+    const { records, checkpoint } = await store.load(workItemId);
+    const result = records.find(record => record.id === operation.id);
+    assert.equal(result.status, 'succeeded');
+    assert.equal(result.requestFingerprint, operation.requestFingerprint);
+    assert.equal(result.evidenceRef, evidenceRef);
+    assert.equal(currentCycle(records, checkpoint).pendingPlanSync, true);
+    assert.equal(stagePassed(currentCycle(records, checkpoint), records, 'local', store.clock), false);
+    assert.equal(await fs.readFile(primaryFile, 'utf8'), stalePrimaryPlan);
+    assert.equal(await fs.readFile(externalFile, 'utf8'), externalPlan);
+  });
+});
+
+test('T-234 external Test Plan synchronization respects a foreign reserved branch', async t => {
+  await withOwnedReservationLocks(t, async () => {
+    const f = await coding(await fixture(t, { compactPath: true }));
+    const owner = await fixture(t, { initialize: false, compactPath: true, linkedWorktree: true });
+    const destination = path.join(owner.root, 'external-plan');
+    await owner.runGit('worktree', 'add', '-q', '--detach', destination);
+    const file = await registerExternalPlan(f, destination);
+    const nested = path.join(owner.mainRepo, 'nested');
+    const nestedFile = await registerExternalPlan(f, nested, {
+      testId: 'T-external-nested', artifactId: 'external-nested',
+    });
+    const primaryGit = (...args) => execute('git', args, { cwd: owner.mainRepo });
+    await primaryGit('add', '--', 'nested/docs/current.md');
+    await execute('git', ['init', '-q', '-b', 'feature/nested'], { cwd: nested });
+    const { store, workItemId, sessionId } = f;
+    const { cycle } = await startCycle(store, { workItemId, sessionId,
+      configDigest: digest('external-reserved-branch'), cause: 'Verify the externally located result' });
+    for (const testId of ['T-unit', 'T-integration']) {
+      await recordTest(store, { workItemId, cycleId: cycle.id, testId, status: 'Passed',
+        expectedMet: true, owner: 'agent', host: 'local', evidenceRef: `fixture:${testId}` });
+    }
+    const primaryFile = path.join(f.repo, 'docs', 'test-plan.md');
+    const passedPrimary = await fs.readFile(primaryFile, 'utf8');
+    const stalePrimary = passedPrimary.replaceAll('| Passed |', '| Failed |');
+    assert.notEqual(stalePrimary, passedPrimary);
+    await fs.writeFile(primaryFile, stalePrimary);
+    const original = await fs.readFile(file, 'utf8');
+    const nestedOriginal = await fs.readFile(nestedFile, 'utf8');
+
+    await (await preparePeerAdmission(owner)).admit();
+    const reservationFile = path.join(owner.mainRepo, '.git', 'sdlc-automatic-worktrees.json');
+    const reservation = await fs.readFile(reservationFile, 'utf8');
+    const reservedBranch = await owner.runGit('branch', '--show-current');
+    await owner.runGit('switch', '-qc', 'feature/owner-moved');
+    const destinationGit = (...args) => execute('git', args, { cwd: destination });
+    await destinationGit('switch', '-q', reservedBranch);
+
+    await assert.rejects(recordTest(store, { workItemId, cycleId: cycle.id, testId: 'T-external', status: 'Passed',
+      expectedMet: true, owner: 'agent', host: 'local', evidenceRef: 'fixture:T-external' }), { code: 'BINDING' });
+    const blocked = await store.load(workItemId);
+    assert.equal(currentCycle(blocked.records, blocked.checkpoint).pendingPlanSync, true);
+    assert.equal(stagePassed(currentCycle(blocked.records, blocked.checkpoint), blocked.records, 'local', store.clock), false);
+    assert.equal(await fs.readFile(primaryFile, 'utf8'), stalePrimary);
+    assert.equal(await fs.readFile(file, 'utf8'), original);
+
+    await destinationGit('switch', '-q', '--detach');
+    await primaryGit('switch', '-q', reservedBranch);
+    await assert.rejects(synchronizeTestPlan(store, workItemId), { code: 'BINDING' },
+      'The enclosing primary checkout of the nested plan has the reserved branch');
+    const stillBlocked = await store.load(workItemId);
+    assert.equal(currentCycle(stillBlocked.records, stillBlocked.checkpoint).pendingPlanSync, true);
+    assert.equal(await fs.readFile(primaryFile, 'utf8'), stalePrimary);
+    assert.equal(await fs.readFile(file, 'utf8'), original);
+    assert.equal(await fs.readFile(nestedFile, 'utf8'), nestedOriginal);
+
+    await primaryGit('switch', '-q', '--detach');
+    assert.deepEqual(await synchronizeTestPlan(store, workItemId), { synchronized: true, changed: true });
+    assert.equal(await fs.readFile(primaryFile, 'utf8'), passedPrimary);
+    assert.equal(await fs.readFile(file, 'utf8'), original.replace('| NotRun |', '| Passed |'));
+    assert.equal(await fs.readFile(nestedFile, 'utf8'), nestedOriginal);
+    assert.equal(await fs.readFile(reservationFile, 'utf8'), reservation);
+  });
+});
+
+async function expectAdmissionToWait(t, f, write) {
+  const { peer, admit } = await preparePeerAdmission(f);
+  const gitCommonDir = await canonicalPath(await f.runGit('rev-parse', '--path-format=absolute', '--git-common-dir'));
+  const lock = path.join(gitCommonDir, 'sdlc-automatic-worktrees.json.lock');
+  const peerManifest = path.join(f.repo, '.sdlc', 'work-items', 'wi-peer.json');
+  const { link } = mutableFs;
+  const blocked = Promise.withResolvers();
+  let admission;
+  const linkProbe = t.mock.method(mutableFs, 'link', async (from, to) => {
+    try { return await link(from, to); }
+    catch (error) {
+      if (admission && to === lock && error.code === 'EEXIST') blocked.resolve('blocked');
+      throw error;
+    }
+  });
+  syncBuiltinESMExports();
+  try {
+    await write(async () => {
+      assert.equal(admission, undefined);
+      admission = admit().then(() => 'admitted', error => error);
+      assert.equal(await Promise.race([blocked.promise, admission]), 'blocked',
+        'The other runtime must reach the same lock before the checkout write');
+      await assert.rejects(fs.stat(peerManifest), { code: 'ENOENT' });
+    });
+    assert.equal(await admission, 'admitted');
+    assert.equal((await peer.manifest('wi-peer')).file, peerManifest);
+  } finally {
+    if (admission) await admission;
+    linkProbe.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
+test('T-234 artifact manifest writes serialize with cross-home admission', async t => {
+  await withOwnedReservationLocks(t, async () => {
+    const f = await fixture(t, { compactPath: true, linkedWorktree: true });
+    const relative = await document(f.repo, 'docs/requirements.md', requirement('FR-001', 'Owned registration'));
+    const { file, manifest } = await f.store.manifest(f.workItemId);
+    await expectAdmissionToWait(t, f, async beforeWrite => {
+      const locator = await registerArtifact(f.store, { workItemId: f.workItemId, role: 'requirements', path: relative },
+        { fault: async stage => {
+          if (stage !== 'before-manifest') return;
+          assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), manifest);
+          await beforeWrite();
+        } });
+      assert.deepEqual((await f.store.manifest(f.workItemId)).manifest.artifacts, [locator]);
+    });
+  });
+});
+
+test('T-234 external Test Plan writes serialize with cross-home admission', async t => {
+  await withOwnedReservationLocks(t, async () => {
+    const f = await coding(await fixture(t, { compactPath: true }));
+    const external = await fixture(t, { initialize: false, compactPath: true, linkedWorktree: true });
+    const file = await registerExternalPlan(f, external.repo);
+    const { store, workItemId, sessionId } = f;
+    const { cycle } = await startCycle(store, { workItemId, sessionId,
+      configDigest: digest('external-plan-lock'), cause: 'Serialize the external Test Plan write' });
+    await recordTest(store, { workItemId, cycleId: cycle.id, testId: 'T-unit', status: 'Passed',
+      expectedMet: true, owner: 'agent', host: 'local', evidenceRef: 'fixture:T-unit' });
+    const original = await fs.readFile(file, 'utf8');
+    await expectAdmissionToWait(t, external, async beforeWrite => {
+      const { rename } = mutableFs;
+      const renameProbe = t.mock.method(mutableFs, 'rename', async (from, to) => {
+        if (to === file) {
+          assert.equal(await fs.readFile(file, 'utf8'), original);
+          await beforeWrite();
+        }
+        return rename(from, to);
+      });
+      syncBuiltinESMExports();
+      try {
+        await recordTest(store, { workItemId, cycleId: cycle.id, testId: 'T-external', status: 'Passed',
+          expectedMet: true, owner: 'agent', host: 'local', evidenceRef: 'fixture:T-external' });
+      } finally {
+        renameProbe.mock.restore();
+        syncBuiltinESMExports();
+      }
+      assert.equal(await fs.readFile(file, 'utf8'), original.replace('| NotRun |', '| Passed |'));
+    });
+  });
+});
+
+async function withReplacedCoordinator(f, action) {
+  const { file, manifest } = await f.store.manifest(f.workItemId);
+  const original = path.join(f.root, 'moved-coordinator');
+  const branch = await f.runGit('branch', '--show-current');
+  const revision = await f.runGit('rev-parse', 'HEAD');
+  const gitDir = await f.runGit('rev-parse', '--absolute-git-dir');
+  const gitAt = (cwd, ...args) => execute('git', ['--no-pager', ...args], { cwd });
+  await gitAt(f.mainRepo, 'worktree', 'move', '--', f.repo, original);
+  await gitAt(original, 'switch', '-q', '--detach', revision);
+  await gitAt(f.mainRepo, 'worktree', 'add', '-q', '--', f.repo, branch);
+  try {
+    await document(f.repo, path.relative(f.repo, file), JSON.stringify(manifest));
+    assert.equal(await f.runGit('branch', '--show-current'), branch);
+    assert.equal(await f.runGit('rev-parse', 'HEAD'), revision);
+    assert.notEqual(await f.runGit('rev-parse', '--absolute-git-dir'), gitDir);
+    await action(original);
+  } finally {
+    await fs.rm(file, { force: true });
+    await gitAt(f.mainRepo, 'worktree', 'remove', '--', f.repo);
+    await gitAt(original, 'switch', '-q', branch);
+    await gitAt(f.mainRepo, 'worktree', 'move', '--', original, f.repo);
+  }
+}
+
+async function exerciseDelayedPlanSync(t, { optedOut = false, replaceCoordinator = false } = {}) {
+  const f = await coding(await fixture(t, { compactPath: true, linkedWorktree: true }));
+  const secondary = await fixture(t, { initialize: false, compactPath: true, linkedWorktree: true });
+  await f.store.bindMember({ workItemId: f.workItemId, repositoryId: 'secondary',
+    cwd: secondary.repo, sessionId: 'session-secondary' });
+  const relative = 'docs/test-plan.md';
+  const testId = 'T-secondary';
+  const secondaryPlan = plan(testId, 'FR-001', 'Operator observes the local result')
+    .replace('Automated', 'Semi-automated');
+  await document(secondary.repo, relative, secondaryPlan);
+  await registerArtifact(f.store, { workItemId: f.workItemId, repositoryId: 'secondary',
+    role: 'test-plan', path: relative });
+  const session = { sessionId: f.sessionId, cwd: f.repo };
+  const recover = () => resume(f.store, { ...session, workItemId: f.workItemId });
+  await handleHook(f.store, 'sessionStart', { ...session, source: 'startup' },
+    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+  await recover();
+  if (optedOut) {
+    await handleHook(f.store, 'sessionStart', { ...session, source: 'resume' }, { env: {} });
+    await recover();
+  }
+  const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
+    configDigest: digest('plan-sync-isolation'), cause: 'Delayed local test result' });
+  assert.equal(cycle.automaticReview, !optedOut);
+  const { operation } = await prepareOperation(f.store, {
+    workItemId: f.workItemId, sessionId: f.sessionId,
+    action: { class: 'test', repositoryId: 'secondary', environment: 'local',
+      testId, owner: 'agent', host: 'local', configDigest: cycle.configDigest },
+    request: { toolName: 'fixture_test', toolArgs: { testId }, cwd: secondary.repo },
+    correlationKey: 'delayed-secondary-test', intent: 'Observe the exact local test outcome',
+  });
+  await markDispatching(f.store, f.workItemId, operation.id);
+
+  // The earlier plan has a status to repair; neither plan may be written on rejection.
+  const primaryFile = path.join(f.repo, relative);
+  const primaryPlan = await fs.readFile(primaryFile, 'utf8');
+  const stalePrimaryPlan = primaryPlan.replace('| NotRun |', '| Failed |');
+  await fs.writeFile(primaryFile, stalePrimaryPlan);
+  const secondaryFile = path.join(secondary.repo, relative);
+  const readPlans = () => Promise.all([primaryFile, secondaryFile].map(file => fs.readFile(file, 'utf8')));
+  const result = {
+    workItemId: f.workItemId, operationId: operation.id, status: 'succeeded',
+    target: operation.target, requestFingerprint: operation.requestFingerprint,
+    evidenceRef: 'fixture:delayed-terminal-result', expectedMet: true,
+  };
+  const readEvidence = () => readTestEvidence(f.store, { workItemId: f.workItemId, cycleId: cycle.id, testId });
+  if (replaceCoordinator) {
+    const before = await f.store.records(f.workItemId);
+    assert.ok(!before.some(record => record.type === 'artifact'));
+    const checkpointFile = path.join(f.store.workPath(f.workItemId), 'checkpoint.json');
+    const checkpoint = await fs.readFile(checkpointFile);
+    await withReplacedCoordinator(f, async original => {
+      await document(f.repo, relative, stalePrimaryPlan);
+      try {
+        const failure = await recordOperation(f.store, result).then(() => null, error => error);
+        const persisted = await f.store.records(f.workItemId);
+        assert.equal(persisted.find(record => record.id === operation.id).status, 'dispatching',
+          'Coordinator refusal must abort local terminal recording');
+        assert.deepEqual(persisted, before);
+        assert.deepEqual(await fs.readFile(checkpointFile), checkpoint);
+        assert.throws(() => { if (failure) throw failure; }, {
+          code: 'BINDING', message: /reserved linked worktree instance/u,
+        });
+        assert.deepEqual(await readPlans(), [stalePrimaryPlan, secondaryPlan]);
+        assert.equal(await fs.readFile(path.join(original, relative), 'utf8'), stalePrimaryPlan);
+      } finally {
+        await fs.rm(primaryFile);
+      }
+    });
+    const settled = await recordOperation(f.store, result, { reconcile: true });
+    assert.equal(settled.status, 'succeeded');
+    assert.equal(settled.evidenceRef, result.evidenceRef);
+    const evidence = await readEvidence();
+    assert.equal(evidence.status, 'Passed');
+    assert.deepEqual(evidence.observations.map(record => record.operationId), [operation.id]);
+    assert.deepEqual(await readPlans(), [primaryPlan, secondaryPlan.replace('| NotRun |', '| Passed |')]);
+    return;
+  }
+
+  const originalBranch = await secondary.runGit('branch', '--show-current');
+  await secondary.runGit('switch', '-qc', 'feature/unrelated');
+  const failure = await recordOperation(f.store, result).then(() => null, error => error);
+  assert.deepEqual(await readPlans(), [stalePrimaryPlan, secondaryPlan]);
+  assert.equal(failure?.code, 'BINDING');
+  assert.equal(await secondary.runGit('branch', '--show-current'), 'feature/unrelated');
+
+  const persisted = await f.store.records(f.workItemId);
+  assert.equal(persisted.find(record => record.id === operation.id).status, 'succeeded');
+  assert.equal(persisted.find(record => record.id === cycle.id).pendingPlanSync, true);
+  const { observations } = await readEvidence();
+  assert.ok(observations.some(record =>
+    record.operationId === operation.id && record.status === 'Passed'));
+  await assert.rejects(recover(), { code: 'BINDING' });
+  assert.deepEqual(await readPlans(), [stalePrimaryPlan, secondaryPlan]);
+
+  await secondary.runGit('switch', '-q', originalBranch);
+  await recover();
+  const state = await f.store.load(f.workItemId);
+  const recovered = currentCycle(state.records, state.checkpoint);
+  assert.equal(recovered.id, cycle.id);
+  assert.equal(recovered.pendingPlanSync, false);
+  assert.deepEqual(await readPlans(), [primaryPlan, secondaryPlan.replace('| NotRun |', '| Passed |')]);
+  const evidence = await readEvidence();
+  assert.equal(evidence.status, 'Passed');
+  assert.deepEqual(evidence.observations, observations);
+}
+
+test('T-234 delayed terminal evidence cannot update any Test Plan after a member switches branches', async t => {
+  await exerciseDelayedPlanSync(t);
+});
+
+test('T-234 Test Plan synchronization enforces reservations after an automatic task opts out', async t => {
+  await exerciseDelayedPlanSync(t, { optedOut: true });
+});
+
+test('T-234 replaced coordinator cannot record a completed local test', async t => {
+  await exerciseDelayedPlanSync(t, { optedOut: true, replaceCoordinator: true });
+});
+
+async function exerciseDelayedHostedPlanSync(t, {
+  moved = false, duringVerification = false, recreateOriginal = false,
+  duringBindingProbe = false, tryReplacement = false, lateInstanceRefusal,
+} = {}) {
+  const f = await coding(await fixture(t, { compactPath: true, linkedWorktree: true }));
+  const secondary = await fixture(t, { initialize: false, compactPath: true, linkedWorktree: true });
+  const { workItemId, sessionId, store } = f;
+  const repositoryId = lateInstanceRefusal ?? 'secondary';
+  const artifactOwner = repositoryId === 'primary' ? f : secondary;
+  const session = { sessionId, cwd: f.repo };
+  const recover = () => resume(store, { ...session, workItemId });
+  const configDigest = digest('secondary-deployment-configuration');
+  const target = 'dev-target';
+  const configuration = JSON.stringify({ environments: {
+    DEV: { target, configDigest, allowedStages: ['DEV'] },
+  } });
+  for (const repo of [f.repo, secondary.repo]) {
+    await document(repo, '.sdlc/config.json', configuration);
+  }
+  await store.bindMember({ workItemId, repositoryId: 'secondary', cwd: secondary.repo,
+    sessionId: 'session-secondary' });
+  const relative = 'docs/test-plan.md';
+  const testId = 'T-secondary-dev';
+  const secondaryPlan = plan(testId, 'FR-001', 'Verify the secondary deployment')
+    .replace('local | unit | pre-review | Automated | agent | local',
+      'DEV | integration | DEV | Semi-automated | agent | development-machine');
+  await document(secondary.repo, relative, secondaryPlan);
+  await registerArtifact(store, { workItemId, repositoryId: 'secondary', role: 'test-plan', path: relative });
+  const remoteRepositoryURL = `https://example.invalid/${repositoryId}.git`;
+  await artifactOwner.runGit('remote', 'set-url', 'origin', remoteRepositoryURL);
+  const sourceRevision = await artifactOwner.runGit('rev-parse', 'HEAD');
+  const destination = { repositoryId, localRepositoryPath: artifactOwner.repo,
+    remoteRepositoryURL, provider: 'fixture', connection: `${repositoryId}-host`,
+    repositoryRef: `${repositoryId}-repo` };
+  const observedAt = new Date(f.clock.now()).toISOString();
+  f.repositoryVerifications.set(remoteRepositoryURL, {
+    canonicalLocalRepositoryPath: artifactOwner.repo, verifiedRemoteRepositoryURL: remoteRepositoryURL,
+    verifiedProvider: destination.provider, verifiedConnection: destination.connection,
+    verifiedRepositoryRef: destination.repositoryRef, verifiedRevision: sourceRevision,
+    verifiedDefaultBranchRef: 'refs/heads/main', verifiedObservedAt: observedAt,
+    verifiedEvidenceRef: 'fixture:secondary-checkout',
+  });
+  await store.observeRepository({ workItemId, ...destination, selectedRemoteName: 'origin',
+    revision: sourceRevision, defaultBranchRef: 'refs/heads/main', observedAt,
+    evidenceRef: 'fixture:secondary-checkout' });
+  await handleHook(store, 'sessionStart', { ...session, source: 'startup' },
+    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+  await recover();
+  // Use interactive Review and retain both automatic worktree reservations.
+  await handleHook(store, 'sessionStart', { ...session, source: 'resume' }, { env: {} });
+  await recover();
+  const { cycle } = await startCycle(store, { workItemId, sessionId, configDigest,
+    cause: 'Verify the hosted deployment' });
+  for (const localTest of ['T-unit', 'T-integration']) {
+    await recordTest(store, { workItemId, cycleId: cycle.id, testId: localTest, status: 'Passed',
+      expectedMet: true, owner: 'agent', host: 'local', evidenceRef: `fixture:${localTest}` });
+  }
+  await completeReview(f, cycle);
+  await grant(f, 'dev-authorization', { cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
+    testSpecDigest: cycle.testSpecDigest, configDigest, completedStage: 'review', target });
+  const prepare = async (kind, extra) => (await prepareOperation(store, { workItemId, sessionId,
+    action: { class: kind, repositoryId, environment: 'DEV', target, configDigest, ...extra },
+    request: { toolName: `fixture_${kind}`, toolArgs: extra, cwd: artifactOwner.repo },
+    correlationKey: `${repositoryId}-hosted-${kind}`, intent: `${kind} the exact hosted revision`,
+  })).operation;
+  const build = await finishFixtureOperation(f, await prepare('build', {
+    pipeline: 'secondary-build', provider: destination.provider, sourceRevision, monitorCapability: true,
+  }));
+  const artifact = { ...destination, sourceRevision, configDigest, artifactId: 'secondary-package',
+    artifactRef: 'secondary-artifact', artifactSha256: digest('secondary artifact bytes'),
+    name: 'package', buildRunId: build.resultProof.providerResultId, evidenceRef: 'fixture:secondary-package' };
+  f.artifactVerifications.set(build.id, { ...artifact,
+    attemptCapability: build.resultProof.attemptCapability, attemptRef: build.resultProof.attemptRef,
+    producingExecution: build.resultProof.executionIdentity });
+  await recordArtifact(store, { ...artifact, workItemId, cycleId: cycle.id, environment: 'DEV',
+    status: 'succeeded', sourceDigest: cycle.candidateDigest, artifactType: 'archive',
+    producingOperationId: build.id, producerObservation: { fixtureArtifactRef: artifact.artifactRef } });
+  const deployment = await finishFixtureOperation(f, await prepare('deploy', {
+    artifactId: artifact.artifactId, artifactRef: artifact.artifactRef,
+    artifactSha256: artifact.artifactSha256, sourceRevision, monitorCapability: true,
+  }));
+  const before = await store.load(workItemId);
+  const beforeCycle = currentCycle(before.records, before.checkpoint);
+  assert.equal(currentDeployment(beforeCycle, before.records, deployment, 'DEV'), true);
+  const operation = await prepare('test', { testId, owner: 'agent', host: 'development-machine',
+    deploymentId: deployment.id, artifactId: artifact.artifactId });
+  registerFixtureProviderRequest(f, operation);
+  await markDispatching(store, workItemId, operation.id);
+  const dispatched = await store.records(workItemId);
+  const dispatchedCycle = dispatched.find(record => record.id === cycle.id);
+
+  const primaryFile = path.join(f.repo, relative);
+  const primaryPlan = await fs.readFile(primaryFile, 'utf8');
+  const stalePrimaryPlan = primaryPlan.replace('| Passed |', '| Failed |');
+  assert.notEqual(stalePrimaryPlan, primaryPlan);
+  await fs.writeFile(primaryFile, stalePrimaryPlan);
+  const movedRoot = path.join(secondary.root, 'moved');
+  let checkout = secondary.repo;
+  const readPlans = () => Promise.all([primaryFile, path.join(checkout, relative)]
+    .map(file => fs.readFile(file, 'utf8')));
+  const originalBranch = await secondary.runGit('branch', '--show-current');
+  const gitAt = (cwd, ...args) => execute('git', ['--no-pager', ...args], { cwd });
+  const switchBranch = () => secondary.runGit('switch', '-qc', 'feature/unrelated');
+  const move = async to => {
+    await gitAt(secondary.mainRepo, 'worktree', 'move', '--', checkout, to);
+    checkout = to;
+  };
+  if (recreateOriginal) {
+    // Keep Git from discovering the source repository above the disposable fixture.
+    const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = [secondary.root, ceiling].filter(Boolean).join(path.delimiter);
+    t.after(() => {
+      if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+    });
+  }
+  const changeBinding = async () => {
+    if (moved) {
+      await move(movedRoot);
+      await assert.rejects(fs.lstat(secondary.repo), { code: 'ENOENT' });
+      if (recreateOriginal) {
+        await fs.mkdir(secondary.repo);
+        await assert.rejects(fs.lstat(path.join(secondary.repo, '.git')), { code: 'ENOENT' });
+      }
+    } else await switchBranch();
+  };
+  const bindingError = lateInstanceRefusal ? { code: 'BINDING', message: /reserved linked worktree instance/u } :
+    moved ? { code: 'GIT', message: 'Git rev-parse failed' } : {
+    code: 'BINDING',
+    message: 'Repository/worktree/branch changed; explicitly bind and resume before mutation',
+  };
+  const delayedChange = duringVerification || duringBindingProbe || lateInstanceRefusal;
+  let unverifiedFailure;
+  if (!delayedChange) {
+    await changeBinding();
+    await assert.rejects(store.load(workItemId), bindingError);
+    unverifiedFailure = await recordOperation(store, { workItemId, operationId: operation.id,
+      status: 'succeeded' }).then(() => null, error => error);
+    assert.equal((await store.records(workItemId)).find(record => record.id === operation.id)
+      .status, 'dispatching');
+  }
+  const verifyResult = store.verifyOperationResult;
+  let verifiedCalls = 0;
+  let probe;
+  let restoreMarker;
+  store.verifyOperationResult = async request => {
+    const verified = await verifyResult(request);
+    assert.equal(request.operation.id, operation.id);
+    ++verifiedCalls;
+    if (lateInstanceRefusal) {
+      const marker = path.join(await artifactOwner.runGit('rev-parse', '--absolute-git-dir'),
+        'sdlc-automatic-worktree-instance');
+      const heldMarker = `${marker}.fixture`;
+      const checkInstance = store.hostedWorktreeInstanceRefusal.bind(store);
+      // Let the independent coordinator recheck succeed before the final source probe.
+      const finalProbe = repositoryId === 'primary' ? 2 : 1;
+      let checks = 0;
+      probe = t.mock.method(store, 'hostedWorktreeInstanceRefusal', async (metadata, member) => {
+        if (member.repositoryId === repositoryId && ++checks === finalProbe) {
+          await fs.rename(marker, heldMarker);
+          restoreMarker = () => fs.rename(heldMarker, marker);
+        }
+        return checkInstance(metadata, member);
+      });
+    } else if (duringBindingProbe) {
+      const gitDir = path.resolve(await secondary.runGit('rev-parse', '--absolute-git-dir'));
+      const realpath = fs.realpath;
+      // Wait for the repository-path probe to succeed before the branch probe runs.
+      probe = t.mock.method(mutableFs, 'realpath', async (file, ...args) => {
+        const resolved = await realpath(file, ...args);
+        if (file === gitDir && checkout !== movedRoot) await changeBinding();
+        return resolved;
+      });
+      syncBuiltinESMExports();
+    } else if (duringVerification) {
+      assert.equal(await secondary.runGit('branch', '--show-current'), originalBranch);
+      await changeBinding();
+    }
+    return verified;
+  };
+  const failure = await finishFixtureOperation(f, operation, { alreadyDispatched: true })
+    .then(() => null, error => error).finally(() => {
+      if (probe) {
+        probe.mock.restore();
+        syncBuiltinESMExports();
+      }
+    });
+  if (duringBindingProbe) assert.equal(checkout, movedRoot, failure?.stack);
+  if (lateInstanceRefusal) assert.ok(restoreMarker, 'The final instance probe must lose its marker');
+  const persisted = await store.records(workItemId);
+  const terminal = persisted.find(record => record.id === operation.id);
+  if (lateInstanceRefusal === 'primary') {
+    assert.equal(terminal.status, 'dispatching', 'Coordinator refusal must abort terminal recording');
+    assert.deepEqual(terminal, dispatched.find(record => record.id === operation.id));
+    assert.deepEqual(persisted.find(record => record.id === cycle.id), dispatchedCycle);
+    assert.throws(() => { if (failure) throw failure; }, bindingError);
+    assert.deepEqual(await readPlans(), [stalePrimaryPlan, secondaryPlan]);
+    await restoreMarker();
+    assert.equal((await readTestEvidence(store, { workItemId, cycleId: cycle.id, testId })).status,
+      'NotRun');
+    assert.equal(verifiedCalls, 1);
+    return;
+  }
+  assert.equal(terminal.status, 'succeeded', failure?.stack);
+  if (!delayedChange) assert.equal(unverifiedFailure?.code, 'BINDING');
+  const observed = f.providerResults.get(operation.id).observation;
+  assert.equal(terminal.resultProof.status, 'succeeded');
+  assert.equal(terminal.resultProof.dispatchId, operation.id);
+  assert.equal(terminal.resultProof.intendedOutcomeDigest, operation.intendedOutcome.digest);
+  assert.equal(terminal.resultProof.resultDigest, digest(observed));
+  assert.equal(terminal.resultProof.providerResultId, observed.providerResultId);
+  assert.deepEqual(terminal.resultProof.executionIdentity, observed.result.executionIdentity);
+  assert.equal(terminal.expectedMet, true);
+  assert.throws(() => { if (failure) throw failure; }, bindingError);
+  const pending = persisted.find(record => record.id === cycle.id);
+  assert.equal(pending.pendingPlanSync, true);
+  assert.deepEqual(pending.artifacts, beforeCycle.artifacts);
+  assert.deepEqual(pending.deployments, beforeCycle.deployments);
+  assert.deepEqual(pending.testOutcomeRef, dispatchedCycle.testOutcomeRef);
+  assert.equal(pending.lastEvidenceSequence, dispatchedCycle.lastEvidenceSequence);
+  assert.deepEqual(await readPlans(), [stalePrimaryPlan, secondaryPlan]);
+  if (lateInstanceRefusal) {
+    const unavailable = await store.load(workItemId);
+    assert.equal(currentDeployment(currentCycle(unavailable.records, unavailable.checkpoint),
+      unavailable.records, deployment, 'DEV'), false);
+    assert.equal((await readTestEvidence(store, { workItemId, cycleId: cycle.id, testId })).status,
+      'NotRun');
+  } else {
+    await assert.rejects(store.load(workItemId), bindingError);
+    await assert.rejects(readTestEvidence(store, { workItemId, cycleId: cycle.id, testId }), bindingError);
+  }
+  await assert.rejects(synchronizeTestPlan(store, workItemId), bindingError);
+  await assert.rejects(recover(), { code: moved ? 'GIT' : 'BINDING' });
+  assert.deepEqual(await readPlans(), [stalePrimaryPlan, secondaryPlan]);
+
+  if (tryReplacement) {
+    const originalGitDir = (await gitAt(checkout, 'rev-parse', '--absolute-git-dir')).stdout.trim();
+    await gitAt(checkout, 'switch', '-q', '--detach', sourceRevision);
+    await gitAt(secondary.mainRepo, 'worktree', 'add', '-q', '--', secondary.repo, originalBranch);
+    try {
+      assert.equal(await secondary.runGit('branch', '--show-current'), originalBranch);
+      assert.equal(await secondary.runGit('rev-parse', 'HEAD'), sourceRevision);
+      assert.notEqual(await secondary.runGit('rev-parse', '--absolute-git-dir'), originalGitDir);
+      const replacement = await store.load(workItemId);
+      const replacementCycle = currentCycle(replacement.records, replacement.checkpoint);
+      assert.equal(currentDeployment(replacementCycle, replacement.records, deployment, 'DEV'), false);
+      assert.equal(replacementCycle.pendingPlanSync, true);
+      assert.deepEqual(replacement.records.find(record => record.id === operation.id), terminal);
+      assert.equal((await readTestEvidence(store, { workItemId, cycleId: cycle.id, testId })).status,
+        'NotRun');
+      await assert.rejects(synchronizeTestPlan(store, workItemId), { code: 'BINDING' });
+      assert.deepEqual(await readPlans(), [stalePrimaryPlan, secondaryPlan]);
+    } finally {
+      await gitAt(secondary.mainRepo, 'worktree', 'remove', '--', secondary.repo);
+      await gitAt(checkout, 'switch', '-q', originalBranch);
+    }
+  }
+  if (lateInstanceRefusal) {
+    await restoreMarker();
+  } else if (moved) {
+    if (recreateOriginal) await fs.rmdir(secondary.repo);
+    await move(secondary.repo);
+    await assert.rejects(fs.lstat(movedRoot), { code: 'ENOENT' });
+  } else {
+    assert.equal(await secondary.runGit('branch', '--show-current'), 'feature/unrelated');
+    await secondary.runGit('switch', '-q', originalBranch);
+  }
+  if (tryReplacement) {
+    await withReplacedCoordinator(f, async coordinatorPath => {
+      await assert.rejects(store.load(workItemId), {
+        code: 'BINDING', message: /reserved linked worktree instance/u,
+      });
+      assert.equal(await fs.readFile(path.join(coordinatorPath, relative), 'utf8'), stalePrimaryPlan);
+      assert.equal(await fs.readFile(path.join(secondary.repo, relative), 'utf8'), secondaryPlan);
+    });
+  }
+  await recover();
+  const restored = await store.load(workItemId);
+  const recoveredCycle = currentCycle(restored.records, restored.checkpoint);
+  assert.equal(recoveredCycle.id, cycle.id);
+  assert.equal(recoveredCycle.pendingPlanSync, false);
+  assert.equal(currentDeployment(recoveredCycle, restored.records, deployment, 'DEV'), true);
+  assert.deepEqual(restored.records.find(record => record.id === operation.id), terminal);
+  const evidence = await readTestEvidence(store, { workItemId, cycleId: cycle.id, testId });
+  assert.equal(evidence.status, 'Passed');
+  assert.deepEqual(evidence.observations.map(record => record.operationId), [operation.id]);
+  assert.deepEqual(restored.records.filter(record => record.type === 'operation' &&
+    record.action.testId === testId).map(record => record.id), [operation.id]);
+  assert.deepEqual(await readPlans(), [primaryPlan, secondaryPlan.replace('| NotRun |', '| Passed |')]);
+  assert.equal(verifiedCalls, 1);
+}
+
+test('T-234 delayed hosted test evidence survives a switched artifact-owning member', async t => {
+  await exerciseDelayedHostedPlanSync(t);
+});
+
+test('T-234 delayed hosted test evidence survives a moved artifact-owning worktree', async t => {
+  await exerciseDelayedHostedPlanSync(t, { moved: true, tryReplacement: true });
+});
+
+test('T-234 verified hosted test evidence survives a worktree switch during result verification', async t => {
+  await exerciseDelayedHostedPlanSync(t, { duringVerification: true });
+});
+
+test('T-234 verified hosted test evidence survives a worktree move during result verification', async t => {
+  await exerciseDelayedHostedPlanSync(t, { moved: true, duringVerification: true });
+});
+
+test('T-234 delayed hosted test evidence survives an empty former worktree path', async t => {
+  await exerciseDelayedHostedPlanSync(t, { moved: true, recreateOriginal: true });
+});
+
+test('T-234 verified hosted test evidence survives an empty former worktree path during result verification', async t => {
+  await exerciseDelayedHostedPlanSync(t, { moved: true, recreateOriginal: true, duringVerification: true });
+});
+
+test('T-234 verified hosted test evidence survives relocation between Git binding probes', async t => {
+  await exerciseDelayedHostedPlanSync(t, { moved: true, recreateOriginal: true, duringBindingProbe: true });
+});
+
+test('T-234 late coordinator instance refusal aborts verified terminal result recording', async t => {
+  await exerciseDelayedHostedPlanSync(t, { lateInstanceRefusal: 'primary' });
+});
+
+test('T-234 late secondary instance refusal retains verified terminal evidence', async t => {
+  await exerciseDelayedHostedPlanSync(t, { lateInstanceRefusal: 'secondary' });
 });
 
 test('T-45 external Test Plan status refresh keeps specification identity and bounded mappings', async t => {

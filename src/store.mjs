@@ -1,14 +1,17 @@
 import path from 'node:path';
+import os from 'node:os';
 import * as fs from 'node:fs/promises';
-import { LIMITS, PHASES, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
+import { LIMITS, PHASES, SdlcError, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
 import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, resolveCopilotHome, safePath, updateJson, withLock, writeJson } from './files.mjs';
-import { bindingKey, identity, sameBinding, validateBinding, validateWorktreeBinding } from './git.mjs';
+import { bindingKey, checkoutIdentity, git, identity, repositoryPaths, sameBinding, validateAutomaticWorktree, validateBinding, validateWorktreeBinding } from './git.mjs';
 import { validateManifest, validateRecord } from './schemas.mjs';
-import { sameNativePath } from './platform.mjs';
-import { currentTestEvidence, testCheckpoint } from './authority.mjs';
-import { observeRepository, currentRepositoryObservation, verifyAdapterRepository } from './repository-observations.mjs';
+import { sameNativePath, withinNativePath } from './platform.mjs';
+import { bindCandidateReviewEvidence, currentCycle, currentTestEvidence, latestCandidateReviewAttempt,
+  testCheckpoint } from './authority.mjs';
+import { readVerifiedCandidateTerminalObservation } from './doc-review.mjs';
+import { observeRepository, currentRepositoryObservation, resolveBoundDefaultBranch, verifyAdapterRepository } from './repository-observations.mjs';
 import { bindCurrentRepositoryIdentities, currentArtifact, currentDeployment,
-  hasCurrentExecutionProof, operationMatchesCurrentSource,
+  hasCurrentExecutionProof, isDispatchedHostedTest, operationMatchesCurrentSource,
   snapshotCurrentRepositoryIdentities } from './current-evidence.mjs';
 import { operationResultProof, sameResultResource } from './external-results.mjs';
 import { cycleTests, flushValidationObjects } from './validation-catalog.mjs';
@@ -19,12 +22,203 @@ import { allOperationClaims, appendTestObservation, bindExecutionEvidence,
 import { validateExecutionSource } from './validation-evidence.mjs';
 import { readValidationObject } from './validation-catalog.mjs';
 
+const emptyRegistry = () => ({ schemaVersion: 1, revision: 0, bindings: {} });
+const registryLockOptions = { waitMs: 15_000, retryMs: 50 };
+const checkoutKey = member => digest(member.root);
+const featureBranchKey = member => digest({ commonDir: member.commonDir, branch: member.branch });
+const rootsOverlap = (left, right) => withinNativePath(left, right) || withinNativePath(right, left);
+const automaticOwner = (registry, member) => registry.automaticOwners?.[checkoutKey(member)];
+const unresolvedOperation = record => record.type === 'operation' &&
+  !['succeeded', 'failed', 'cancelled', 'not-started'].includes(record.status);
+const automaticHost = os.hostname();
+const repositoryReservationFile = commonDir => path.join(commonDir, 'sdlc-automatic-worktrees.json');
+const worktreeInstanceFile = gitDir => path.join(gitDir, 'sdlc-automatic-worktree-instance');
+const worktreeInstancePattern = /^worktree-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
+const unverifiedWorktreeInstance = 'Cannot verify the reserved linked worktree instance; restore the original linked worktree or use a separate work item';
+const sameReservationOwner = (claim, runtime, workItemId) => claim.host === automaticHost &&
+  sameNativePath(claim.runtime, runtime) && claim.workItemId === workItemId;
+const sameReservedGitDirectory = (claim, member) => member.gitDir && sameNativePath(claim.gitDir, member.gitDir);
+const sameReservedCheckout = (claim, member) => sameNativePath(claim.root, member.root) ||
+  sameReservedGitDirectory(claim, member);
+const reservationOverlaps = (claim, member) => sameReservedGitDirectory(claim, member) ||
+  claim.branch === member.branch || rootsOverlap(claim.root, member.root);
+
+async function directReservationPath(file, type, optional = false) {
+  const stat = await fs.lstat(file).catch(error => {
+    if (optional && error.code === 'ENOENT') return null;
+    throw error;
+  });
+  requireThat(!stat || (type === 'directory' ? stat.isDirectory() : stat.isFile()),
+    'PATH', 'Automatic worktree reservation paths must not traverse links');
+}
+
+async function readWorktreeInstance(gitDir) {
+  const bytes = await readBytes(worktreeInstanceFile(gitDir), 64).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!bytes) return null;
+  const instanceId = bytes.toString('utf8').trimEnd();
+  requireThat(worktreeInstancePattern.test(instanceId), 'BINDING', unverifiedWorktreeInstance);
+  return instanceId;
+}
+
+async function readRepositoryReservations(commonDir) {
+  requireThat(path.isAbsolute(commonDir) && sameNativePath(await canonicalPath(commonDir), commonDir),
+    'PATH', 'Automatic worktree reservations require a canonical Git common directory');
+  await directReservationPath(commonDir, 'directory');
+  const state = await readJson(repositoryReservationFile(commonDir)).catch(error => {
+    if (error.code === 'ENOENT') return { schemaVersion: 1, claims: [] };
+    throw error;
+  });
+  object(state, ['schemaVersion', 'claims'], ['schemaVersion', 'claims']);
+  requireThat(state.schemaVersion === 1 && Array.isArray(state.claims),
+    'SCHEMA', 'Invalid automatic worktree reservation data');
+  const fields = ['root', 'gitDir', 'branch', 'host', 'runtime', 'workItemId'];
+  for (const claim of state.claims) {
+    object(claim, [...fields, 'instanceId'], fields);
+    requireThat([claim.root, claim.gitDir, claim.runtime].every(value =>
+      typeof value === 'string' && path.isAbsolute(value) && path.resolve(value) === value) &&
+      sameNativePath(path.dirname(claim.gitDir), path.join(commonDir, 'worktrees')) &&
+      path.basename(claim.runtime) === 'runtime' && path.basename(path.dirname(claim.runtime)) === 'sdlc' &&
+      (claim.instanceId === undefined ||
+        (typeof claim.instanceId === 'string' && worktreeInstancePattern.test(claim.instanceId))) &&
+      typeof claim.branch === 'string' && claim.branch.startsWith('refs/heads/'),
+    'SCHEMA', 'Invalid automatic worktree reservation identity');
+    text(claim.host, 'reservation host');
+    id(claim.workItemId);
+  }
+  return state.claims;
+}
+
+function withRepositoryReservationLocks(worktrees, action) {
+  // Admission takes runtime registry -> own work item -> sorted Git common directories.
+  // Managed write checks already hold the work-item lock. Never acquire a foreign runtime lock here.
+  const commonDirs = [...new Set(worktrees.map(member => member.commonDir))].sort();
+  const take = async index => {
+    if (index === commonDirs.length) return action();
+    const commonDir = commonDirs[index];
+    requireThat(sameNativePath(await canonicalPath(commonDir), commonDir),
+      'PATH', 'Automatic worktree reservations require a canonical Git common directory');
+    await directReservationPath(commonDir, 'directory');
+    const lock = `${repositoryReservationFile(commonDir)}.lock`;
+    await directReservationPath(lock, 'file', true);
+    await directReservationPath(`${lock}.recovery-guard`, 'directory', true);
+    return withLock(lock, () => take(index + 1), registryLockOptions);
+  };
+  return take(0);
+}
+
+async function* enclosingCheckouts(member, { automatic = false, includePrimary = false } = {}) {
+  for (let ancestor = member.root; path.dirname(ancestor) !== ancestor;) {
+    ancestor = path.dirname(ancestor);
+    const marker = await fs.lstat(path.join(ancestor, '.git')).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!marker?.isFile() && !(includePrimary && marker?.isDirectory())) continue;
+    const enclosing = await repositoryPaths(ancestor, automatic).catch(error => {
+      if (!automatic && (isNonRepositoryFailure(error) || (error.code === 'GIT' &&
+          /^fatal: invalid gitfile format:/u.test(error.details?.cause ?? '')))) return null;
+      throw error;
+    });
+    if (!enclosing || !sameNativePath(enclosing.root, ancestor) ||
+        (!includePrimary && sameNativePath(enclosing.gitDir, enclosing.commonDir))) continue;
+    yield enclosing;
+  }
+}
+
+async function* enclosingReservations(member, automatic = false) {
+  for await (const enclosing of enclosingCheckouts(member, { automatic })) {
+    const claims = await readRepositoryReservations(enclosing.commonDir);
+    for (const claim of claims) {
+      if (sameReservedCheckout(claim, enclosing)) yield claim;
+    }
+  }
+}
+
+async function writeCheckouts(members, files) {
+  const checkouts = new Map();
+  const directories = new Set(members.map(member => member.root));
+  for (const file of files) {
+    let directory = path.dirname(file);
+    // Initialization can be the first write to this manifest directory.
+    while (directory !== path.dirname(directory) && !await exists(directory)) directory = path.dirname(directory);
+    directories.add(directory);
+  }
+  for (const directory of directories) {
+    const checkout = await repositoryPaths(directory).catch(async error => {
+      if (await isNonRepositoryWorkspace(directory, error)) return null;
+      throw error;
+    });
+    if (checkout) checkouts.set(checkout.root, checkout);
+  }
+  for (const checkout of [...checkouts.values()]) {
+    for await (const enclosing of enclosingCheckouts(checkout, { automatic: true, includePrimary: true })) {
+      checkouts.set(enclosing.root, enclosing);
+    }
+  }
+  return [...checkouts.values()].sort((left, right) => left.root.localeCompare(right.root));
+}
+
+async function assertNoEnclosingReservation(member) {
+  requireThat(!member.root.split(path.sep).some(part => part.toLowerCase() === '.git'), 'BINDING',
+    'Automatic writing cannot use Git metadata as a checkout location');
+  requireThat((await enclosingReservations(member, true).next()).done, 'BINDING',
+    'Automatic writing cannot overlap a reservation in an enclosing Git checkout');
+}
+
+async function assertNoNestedLinkedWorktree(member) {
+  const pending = [member.root];
+  let checked = 0;
+  while (pending.length) {
+    const directory = pending.pop();
+    for await (const entry of await fs.opendir(directory)) {
+      requireThat(++checked <= 100_000, 'CAPACITY', 'Cannot verify nested worktree isolation within the scan limit');
+      if (entry.name.toLowerCase() === '.git') {
+        if (directory === member.root || !entry.isFile()) continue;
+        const nested = await repositoryPaths(directory, true);
+        requireThat(sameNativePath(nested.gitDir, nested.commonDir), 'BINDING',
+          'Automatic writing cannot enclose another linked Git checkout');
+      } else if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        pending.push(path.join(directory, entry.name));
+      }
+    }
+  }
+}
+
+async function automaticWriterSession(store, sessionId) {
+  const { isAutonomousDocReviewActive, readDocReviewSession } = await import('./doc-review.mjs');
+  return isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId));
+}
+
+async function checkAutomaticTopology(metadata, member, records) {
+  const { loadConfig } = await import('./artifacts.mjs');
+  const config = await loadConfig(metadata, member.repositoryId);
+  let defaultBranch = config.defaultBranch;
+  if (!defaultBranch && records.some(record => record.type === 'repository-observation' &&
+      record.repositoryId === member.repositoryId)) {
+    const branch = await resolveBoundDefaultBranch(member, config, records).catch(error => {
+      if (error.code !== 'EVIDENCE') throw error;
+      return { resolved: false };
+    });
+    if (branch.resolved) defaultBranch = branch.branchRef;
+  }
+  return validateAutomaticWorktree(member, { defaultBranch, remote: config.remote });
+}
+
+async function saveRegistry(file, registry) {
+  registry.revision++;
+  budget(registry, LIMITS.input, 'Binding registry');
+  await writeJson(file, registry);
+}
+
 export function emptyCheckpoint(workItemId, repositoryId) {
   return { schemaVersion: 1, revision: 0, workItemId, lifecycleStatus: 'active', phase: 'requirements',
     manifestRef: `${repositoryId}:.sdlc/work-items/${workItemId}.json`, decisionRefs: [], operationRefs: [],
     blockerRefs: [], validationCycleRef: null, artifactGeneration: 0, policyGeneration: 0, activeTask: 'analyze requirements' };
 }
-export function projectCheckpoint(checkpoint, records) {
+export function projectCheckpoint(checkpoint, records, { autonomousDocReview } = {}) {
   const next = structuredClone(checkpoint);
   const events = records.filter(record => record.type === 'event').sort((a, b) => a.sequence - b.sequence);
   next.phase = 'requirements';
@@ -34,8 +228,28 @@ export function projectCheckpoint(checkpoint, records) {
     if (event.effect.lifecycleStatus) next.lifecycleStatus = event.effect.lifecycleStatus;
     next.policyGeneration = Math.max(next.policyGeneration, event.sequence);
   }
-  if (next.phase !== checkpoint.phase || (next.phase !== 'requirements' && next.activeTask === 'analyze requirements')) {
-    next.activeTask = next.phase === 'coding' ? 'implement and validate the approved design' : `maintain ${next.phase} and prepare user completion review`;
+  const latestTransition = [...events].reverse().find(event => event.effect.transition?.to === next.phase);
+  const useAutoWording = typeof autonomousDocReview === 'boolean' ?
+    autonomousDocReview :
+    Boolean(latestTransition?.delegatedDocReview);
+  const interactiveTask = next.phase === 'requirements' ?
+    'analyze requirements' :
+    `maintain ${next.phase} and prepare user completion review`;
+  const autonomousTask = `maintain ${next.phase} and run autonomous document review`;
+  if (next.phase === 'coding') {
+    if (next.phase !== checkpoint.phase || next.activeTask === 'analyze requirements') {
+      next.activeTask = 'implement and validate the approved design';
+    }
+  } else if (typeof autonomousDocReview === 'boolean') {
+    if (next.phase !== checkpoint.phase ||
+        next.activeTask === interactiveTask ||
+        next.activeTask === autonomousTask ||
+        next.activeTask === 'analyze requirements') {
+      next.activeTask = useAutoWording ? autonomousTask : interactiveTask;
+    }
+  } else if (next.phase !== checkpoint.phase ||
+      (next.phase !== 'requirements' && next.activeTask === 'analyze requirements')) {
+    next.activeTask = useAutoWording ? autonomousTask : interactiveTask;
   }
   next.decisionRefs = events.filter(event => !event.audit || event.kind !== 'revocation').map(event => event.id);
   next.operationRefs = records.filter(record => record.type === 'operation').map(record => record.id);
@@ -136,13 +350,15 @@ function recoverEnvironmentSelections(cycle, records, changed) {
       `${environment.toLowerCase()}-${latestDeployment.status}`;
   }
 }
-async function recoverResultProjections(records, clock = Date, context) {
+async function recoverResultProjections(records, clock = Date, context,
+  { deferHostedProjections = false } = {}) {
   const changed = [];
+  const canProjectTest = environment => !deferHostedProjections || environment === 'local';
   const existingEvidenceIds = new Set(records.filter(record =>
     record.type === 'test-evidence').map(record => record.id));
   for (const cycle of records.filter(record => record.type === 'cycle')) {
     if (cycle.assuranceInvalidated) continue;
-    recoverEnvironmentSelections(cycle, records, changed);
+    if (!deferHostedProjections) recoverEnvironmentSelections(cycle, records, changed);
     const invalidatedEnvironments = new Set(cycle.invalidatedEnvironments ?? []);
     let nextEvidenceSequence = Math.max(cycle.lastEvidenceSequence ?? 0,
       ...records.filter(record => record.type === 'test-evidence' &&
@@ -151,6 +367,7 @@ async function recoverResultProjections(records, clock = Date, context) {
     for (const operation of allOperationClaims(records).filter(record =>
       record.type === 'operation' && record.class === 'test' &&
       record.cycleId === cycle.id &&
+      canProjectTest(record.action?.environment) &&
       ['succeeded', 'failed', 'cancelled'].includes(record.status) &&
       (record.action?.environment === 'local' ||
         (!invalidatedEnvironments.has(record.action?.environment) &&
@@ -215,7 +432,7 @@ async function recoverResultProjections(records, clock = Date, context) {
     cycle.lastEvidenceSequence = Math.max(cycle.lastEvidenceSequence ?? 0,
       ...evidence.map(result => result.sequence ?? 0));
     for (const test of cycleTests(cycle)) {
-      if (invalidatedEnvironments.has(test.environment)) continue;
+      if (!canProjectTest(test.environment) || invalidatedEnvironments.has(test.environment)) continue;
       const inFlightRetests = records.filter(record =>
         record.type === 'operation' && record.class === 'test' &&
         record.cycleId === cycle.id &&
@@ -452,8 +669,8 @@ export class Store {
     requireThat(manifest.workItemId === workItemId && manifest.coordinatorId === metadata.coordinatorId, 'BINDING', 'Manifest identity disagrees with runtime binding');
     return { manifest, file, metadata, coordinator };
   }
-  async load(workItemId, { recoverCheckpoint = false } = {}) {
-    const { manifest, metadata } = await this.manifest(workItemId);
+  async load(workItemId, { recoverCheckpoint = false, terminalTestOperationId } = {}) {
+    const { manifest, metadata, coordinator } = await this.manifest(workItemId);
     const records = await this.records(workItemId);
     const historical = await prepareValidationHistory(this, workItemId, records);
     const operationHistory = historical.operations;
@@ -484,8 +701,21 @@ export class Store {
         !cycles.get(record.cycleId)?.assuranceInvalidated &&
         currentArtifact(cycles.get(record.cycleId), records, record))
       .map(record => record.repositoryId));
-    const identities = await snapshotCurrentRepositoryIdentities(metadata,
-      hostedRepositoryIds);
+    const recordingTerminalTest = terminalTestOperationId !== undefined &&
+      records.some(record => record.id === terminalTestOperationId &&
+        isDispatchedHostedTest(record));
+    const identities = await snapshotCurrentRepositoryIdentities(metadata, hostedRepositoryIds,
+      { deferSecondaryBindingRefusal: recordingTerminalTest,
+        checkWorktreeInstance: member => member.repositoryId === metadata.coordinatorId ?
+          undefined : this.hostedWorktreeInstanceRefusal(metadata, member) });
+    // Hosted artifacts can belong solely to secondary members.
+    if (hostedRepositoryIds.size && coordinator.linkedWorktree) {
+      await validateWorktreeBinding(coordinator);
+      const refusal = await this.hostedWorktreeInstanceRefusal(metadata, coordinator);
+      if (refusal) throw refusal;
+    }
+    const deferredSecondaryBindingRefusal = [...identities.values()]
+      .find(identity => identity.bindingRefusal)?.bindingRefusal;
     bindCurrentRepositoryIdentities(records, identities);
     const checkpointFile = path.join(this.workPath(workItemId), 'checkpoint.json');
     let saved;
@@ -499,11 +729,19 @@ export class Store {
       saved = null;
     }
     context.checkpoint = saved ?? emptyCheckpoint(workItemId, metadata.coordinatorId);
-    const recoveredRecordIds = await recoverResultProjections(records, this.clock, context);
+    // An unavailable checkout does not supersede a durable hosted selection.
+    const recoveredRecordIds = await recoverResultProjections(records, this.clock, context,
+      { deferHostedProjections: Boolean(deferredSecondaryBindingRefusal) });
     for (const cycle of records.filter(record => record.type === 'cycle')) {
       if (cycleNeedsEvidenceWrite(cycle) && !recoveredRecordIds.includes(cycle.id)) recoveredRecordIds.push(cycle.id);
     }
     const checkpoint = projectCheckpoint(saved ?? emptyCheckpoint(workItemId, metadata.coordinatorId), records);
+    const candidateReview = checkpoint.phase === 'coding' ?
+      latestCandidateReviewAttempt(currentCycle(records, checkpoint), records) : null;
+    const observed = await readVerifiedCandidateTerminalObservation(this, candidateReview);
+    const candidateReviewEvidence = { phase: checkpoint.phase,
+      proof: observed ? { reviewDigest: digest(candidateReview), observed } : null };
+    bindCandidateReviewEvidence(records, candidateReviewEvidence);
     const assuranceMarker = await readJson(this.assurancePath(workItemId), { optional: true });
     const assurancePending = Boolean(assuranceMarker);
     if (assurancePending) records.push({
@@ -517,16 +755,18 @@ export class Store {
     return { checkpoint, records, manifest, metadata, checkpointMissing: !saved,
       recoveryRequired, recoveredRecordIds, assurancePending,
       assuranceMarker, repositoryIdentities: identities, operationHistory,
-      validationObjects, archivedTestEvidence: historical.evidence };
+      validationObjects, archivedTestEvidence: historical.evidence, deferredSecondaryBindingRefusal,
+      candidateReviewEvidence };
   }
   async transaction(workItemId, action, { expectedRevision, recoverCheckpoint = false,
-    allowRecoveryRequired = false, skipUnchanged = false } = {}) {
+    allowRecoveryRequired = false, skipUnchanged = false, terminalTestOperationId } = {}) {
     return withLock(path.join(this.workPath(workItemId), '.lock'), () =>
       this._transactionLocked(workItemId, action, {
         expectedRevision,
         recoverCheckpoint,
         allowRecoveryRequired,
         skipUnchanged,
+        terminalTestOperationId,
       }));
   }
   async withWorkItemLocks(workItemIds, action) {
@@ -570,8 +810,9 @@ export class Store {
     recoverCheckpoint = false,
     allowRecoveryRequired = false,
     skipUnchanged = false,
+    terminalTestOperationId,
   } = {}) {
-      const state = await this.load(workItemId, { recoverCheckpoint });
+      const state = await this.load(workItemId, { recoverCheckpoint, terminalTestOperationId });
       if (state.recoveryRequired) {
         const marker = await readJson(this.recoveryPath(workItemId), { optional: true });
         if (!marker) await writeJson(this.recoveryPath(workItemId),
@@ -587,8 +828,9 @@ export class Store {
         ...state,
         storeClock: this.clock,
         get: recordId => pending.get(recordId),
-        all: () => bindOperationHistory(bindCurrentRepositoryIdentities([...pending.values()],
-          state.repositoryIdentities), state.operationHistory, state.archivedTestEvidence),
+        all: () => bindCandidateReviewEvidence(bindOperationHistory(bindCurrentRepositoryIdentities(
+          [...pending.values()], state.repositoryIdentities), state.operationHistory, state.archivedTestEvidence),
+        state.candidateReviewEvidence),
         put: record => {
           id(record.id);
           validateRecord(record);
@@ -649,44 +891,55 @@ export class Store {
     requireThat(receipt.sessionId === sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source), 'PROVENANCE', 'Initialization request provenance is unavailable');
     const registryFile = path.join(this.runtime, 'registry.json');
     return withLock(`${registryFile}.lock`, async () => {
-      const registry = await readJson(registryFile, { optional: true }) ?? { schemaVersion: 1, revision: 0, bindings: {} };
+      const registry = await readJson(registryFile, { optional: true }) ?? emptyRegistry();
       const key = bindingKey(member);
-      if (registry.bindings[key] && registry.bindings[key] !== workItemId) {
-        const previousWork = await this.load(registry.bindings[key]);
-        requireThat(previousWork.checkpoint.lifecycleStatus === 'completed' &&
-          !previousWork.records.some(r => r.type === 'operation' && !['succeeded', 'failed', 'cancelled', 'not-started'].includes(r.status)),
-        'BINDING', 'This checkout already has active work; use a separate worktree or explicitly complete/handoff it');
-      }
+      const automatic = await automaticWriterSession(this, sessionId) ||
+        await this.hasAutomaticOwnership(registry, [member], workItemId);
+      await this.checkCheckoutOwner(registry, member, workItemId, false);
       const directory = this.workPath(workItemId);
       return withLock(path.join(directory, '.lock'), async () => {
-        const manifestFile = await safePath(member.root, `.sdlc/work-items/${workItemId}.json`);
-        const previous = await readJson(manifestFile, { optional: true });
+        const resolveManifest = () => safePath(member.root, `.sdlc/work-items/${workItemId}.json`);
         const bindingFile = path.join(directory, 'binding.json');
         const oldBinding = await readJson(bindingFile, { optional: true });
-        requireThat(!oldBinding || (oldBinding.coordinatorId === member.repositoryId && sameBinding(oldBinding.members[0], member)),
+        const oldCoordinator = oldBinding?.members.find(m => m.repositoryId === oldBinding.coordinatorId);
+        requireThat(!oldBinding || (oldCoordinator && sameBinding(oldCoordinator, member)),
           'BINDING', 'Work item already bound elsewhere; use member mapping');
-        if (previous) requireThat(previous.workItemId === workItemId && previous.coordinatorId === member.repositoryId, 'BINDING', 'Existing manifest conflicts');
-        const manifest = previous ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId,
-          repositoryIds: [member.repositoryId], artifacts: [], historyStartsAt: input.adopt ? (input.historyStartsAt ?? member.head) : null };
         if (input.historyStartsAt) requireThat(/^[a-f0-9]{40,64}$/u.test(input.historyStartsAt), 'INPUT', 'Adoption boundary must be a full commit ID');
-        await writeJson(manifestFile, manifest);
-        await writeJson(bindingFile, oldBinding ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId, members: [member] });
-        const checkpointFile = path.join(directory, 'checkpoint.json');
-        if (!(await exists(checkpointFile)) && (previous || oldBinding)) {
-          await writeJson(this.recoveryPath(workItemId), { workItemId, required: true });
-          requireThat(false, 'RECOVERY', 'Existing work item is missing its checkpoint; run sdlc resume instead of reinitializing');
-        }
-        if (!(await exists(checkpointFile))) {
-          await writeJson(path.join(directory, 'checkpoint.json'), emptyCheckpoint(workItemId, member.repositoryId));
-        }
-        registry.bindings[key] = workItemId;
-        registry.revision++;
-        await writeJson(registryFile, registry);
+        const metadata = oldBinding ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId, members: [member] };
+        const persistBinding = async file => {
+          const previous = await readJson(file, { optional: true });
+          if (previous) requireThat(previous.workItemId === workItemId && previous.coordinatorId === member.repositoryId, 'BINDING', 'Existing manifest conflicts');
+          const manifest = previous ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId,
+            repositoryIds: [member.repositoryId], artifacts: [], historyStartsAt: input.adopt ? (input.historyStartsAt ?? member.head) : null };
+          if (automatic) {
+            await this.claimAutomaticWorktrees(registry, metadata, oldBinding ? await this.records(workItemId) : []);
+            // Git reservations are already durable: interruption here must not admit another owner.
+            registry.bindings[key] = workItemId;
+            await saveRegistry(registryFile, registry);
+            await this.fault('init:automatic-reservation');
+          }
+          await writeJson(file, manifest);
+          await writeJson(bindingFile, metadata);
+          const checkpointFile = path.join(directory, 'checkpoint.json');
+          if (!(await exists(checkpointFile)) && (previous || oldBinding)) {
+            await writeJson(this.recoveryPath(workItemId), { workItemId, required: true });
+            requireThat(false, 'RECOVERY', 'Existing work item is missing its checkpoint; run sdlc resume instead of reinitializing');
+          }
+          if (!(await exists(checkpointFile))) {
+            await writeJson(checkpointFile, emptyCheckpoint(workItemId, member.repositoryId));
+          }
+          if (!automatic) {
+            registry.bindings[key] = workItemId;
+            await saveRegistry(registryFile, registry);
+          }
+        };
+        if (automatic) await persistBinding(await resolveManifest());
+        else await this.#withInteractiveManifestReservations(metadata, resolveManifest, persistBinding);
         await this.bindSession(sessionId, workItemId, member);
         return { workItemId, phase: 'requirements', adopted: Boolean(input.adopt), binding: member,
           warning: input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' : undefined };
       });
-    });
+    }, registryLockOptions);
   }
   async bindSession(sessionId, workItemId, member) {
     return updateJson(this.sessionPath(sessionId), { schemaVersion: 1, revision: 0, sessionId }, session => ({
@@ -699,36 +952,58 @@ export class Store {
     const member = await identity(input.cwd, input.repositoryId);
     const registryFile = path.join(this.runtime, 'registry.json');
     return withLock(`${registryFile}.lock`, async () => {
-      const registry = await readJson(registryFile, { optional: true }) ?? { schemaVersion: 1, revision: 0, bindings: {} };
+      const registry = await readJson(registryFile, { optional: true }) ?? emptyRegistry();
       requireThat(!registry.bindings[bindingKey(member)] || registry.bindings[bindingKey(member)] === input.workItemId, 'BINDING', 'Member checkout belongs to other active work');
+      await this.checkCheckoutOwner(registry, member, input.workItemId, false);
       return withLock(path.join(this.workPath(input.workItemId), '.lock'), async () => {
         const metadata = await this.metadata(input.workItemId);
         const old = metadata.members.find(m => m.repositoryId === member.repositoryId);
-        if (old && !sameBinding(old, member)) {
+        const automatic = await automaticWriterSession(this, input.sessionId) ||
+          await this.hasAutomaticOwnership(registry, metadata.members, input.workItemId);
+        const relocatedFrom = old && !sameBinding(old, member) ? old : null;
+        if (relocatedFrom) {
           requireThat(input.replace === true, 'BINDING', 'Relocation or branch change requires explicit replace mapping');
           const records = await this.records(input.workItemId);
-          requireThat(!records.some(r => r.type === 'operation' && !['succeeded', 'failed', 'cancelled', 'not-started'].includes(r.status)),
+          requireThat(!records.some(unresolvedOperation),
             'UNCERTAIN', 'Settle or hand off outstanding operations before rebinding');
           requireThat(old.branch === member.branch, 'BINDING', 'A different branch must not inherit phase authority; create a distinct work item');
-          delete registry.bindings[bindingKey(old)];
         }
         metadata.members = [...metadata.members.filter(m => m.repositoryId !== member.repositoryId), member];
         metadata.revision++;
         const coordinator = metadata.members.find(m => m.repositoryId === metadata.coordinatorId);
-        await validateBinding(coordinator);
-        const file = await safePath(coordinator.root, `.sdlc/work-items/${input.workItemId}.json`);
-        const manifest = await readJson(file);
-        manifest.repositoryIds = [...new Set([...manifest.repositoryIds, member.repositoryId])];
-        manifest.revision++;
-        await writeJson(file, manifest);
-        await writeJson(path.join(this.workPath(input.workItemId), 'binding.json'), metadata);
-        registry.bindings[bindingKey(member)] = input.workItemId;
-        registry.revision++;
-        await writeJson(registryFile, registry);
+        const resolveManifest = () => safePath(coordinator.root, `.sdlc/work-items/${input.workItemId}.json`);
+        const persistBinding = async file => {
+          const manifest = await readJson(file);
+          if (automatic) {
+            await this.claimAutomaticWorktrees(registry, metadata, await this.records(input.workItemId), relocatedFrom);
+            registry.bindings[bindingKey(member)] = input.workItemId;
+            await saveRegistry(registryFile, registry);
+          }
+          if (relocatedFrom) {
+            delete registry.bindings[bindingKey(old)];
+            if (checkoutKey(old) !== checkoutKey(member) &&
+                automaticOwner(registry, old)?.workItemId === input.workItemId) {
+              delete registry.automaticOwners[checkoutKey(old)];
+            }
+          }
+          manifest.repositoryIds = [...new Set([...manifest.repositoryIds, member.repositoryId])];
+          manifest.revision++;
+          await writeJson(file, manifest);
+          await writeJson(path.join(this.workPath(input.workItemId), 'binding.json'), metadata);
+          registry.bindings[bindingKey(member)] = input.workItemId;
+          await saveRegistry(registryFile, registry);
+        };
+        if (automatic) {
+          await validateBinding(coordinator);
+          await persistBinding(await resolveManifest());
+        } else {
+          await this.#withInteractiveManifestReservations(metadata, resolveManifest, persistBinding,
+            relocatedFrom?.repositoryId);
+        }
         await this.bindSession(input.sessionId, input.workItemId, member);
         return member;
       });
-    });
+    }, registryLockOptions);
   }
   async resolve(cwd, sessionId, explicitId) {
     const session = await readJson(this.sessionPath(sessionId), { optional: true });
@@ -785,19 +1060,327 @@ export class Store {
     await validateBinding(member);
     return { workItemId, member, session };
   }
-  async indexBinding(workItemId, member) {
-    return updateJson(path.join(this.runtime, 'registry.json'), { schemaVersion: 1, revision: 0, bindings: {} }, registry => {
-      const existing = registry.bindings[bindingKey(member)];
-      requireThat(!existing || existing === workItemId, 'BINDING', 'Registry binding conflicts with recovered work');
-      registry.bindings[bindingKey(member)] = workItemId;
-      return registry;
+  async checkCheckoutOwner(registry, member, workItemId, automatic) {
+    const rootKey = checkoutKey(member);
+    const branchKey = featureBranchKey(member);
+    const reservations = Object.entries(registry.automaticOwners ?? {})
+      .filter(([key, owner]) => key === rootKey || owner.branchKey === branchKey ||
+        (typeof owner.root === 'string' && rootsOverlap(owner.root, member.root)));
+    const reserved = automaticOwner(registry, member);
+    if (reserved?.workItemId === workItemId) {
+      requireThat(reserved.bindingKey === bindingKey(member), 'BINDING',
+        'Automatic worktree branch changed; restore its original binding or use a separate worktree');
+    }
+    const key = bindingKey(member);
+    const owners = new Set([registry.bindings[key], ...reservations.map(([, owner]) => owner.workItemId)]);
+    if (automatic && !reservations.some(([, owner]) => owner.workItemId === workItemId)) {
+      // Ordinary bindings are indexed only by branch. Automatic members are already indexed by root.
+      const isolatedBindings = new Map(Object.values(registry.automaticOwners ?? {})
+        .map(claim => [claim.bindingKey, claim.workItemId]));
+      const ordinaryOwners = new Set(Object.entries(registry.bindings)
+        .filter(([binding, owner]) => isolatedBindings.get(binding) !== owner)
+        .map(([, owner]) => owner));
+      for (const otherId of ordinaryOwners) {
+        if (otherId === workItemId || owners.has(otherId)) continue;
+        const other = await this.metadata(otherId);
+        if (other.members.some(bound => registry.bindings[bindingKey(bound)] === otherId &&
+            (rootsOverlap(bound.root, member.root) || featureBranchKey(bound) === branchKey))) owners.add(otherId);
+      }
+    }
+    for (const owner of owners) {
+      if (!owner || owner === workItemId) continue;
+      const checkpoint = await readJson(path.join(this.workPath(owner), 'checkpoint.json'),
+        { optional: true, limit: LIMITS.checkpoint });
+      requireThat(checkpoint && validateCheckpoint(checkpoint).workItemId === owner &&
+        checkpoint.lifecycleStatus === 'completed' &&
+        !(await this.records(owner)).some(unresolvedOperation), 'BINDING',
+      `This checkout or feature branch already has active work (${owner}); use a separate worktree and branch`);
+      for (const [reservedKey, reservation] of reservations) {
+        if (reservation.workItemId === owner) delete registry.automaticOwners[reservedKey];
+      }
+    }
+  }
+  async hasAutomaticOwnership(registry, members, workItemId) {
+    for (const member of members) {
+      if (automaticOwner(registry, member)?.workItemId === workItemId) return true;
+      // A crash can leave the shared reservation durable before the home index is saved.
+      if (member.linkedWorktree && (await readRepositoryReservations(member.commonDir)).some(claim =>
+        sameReservationOwner(claim, this.runtime, workItemId) &&
+        (sameReservedCheckout(claim, member) || claim.branch === member.branch))) return true;
+    }
+    return false;
+  }
+  async hostedWorktreeInstanceRefusal(metadata, member) {
+    if (!member.linkedWorktree) return;
+    const claims = (await readRepositoryReservations(member.commonDir)).filter(claim =>
+      sameReservationOwner(claim, this.runtime, metadata.workItemId) &&
+        (sameReservedCheckout(claim, member) || claim.branch === member.branch));
+    if (!claims.length) {
+      const registry = await readJson(path.join(this.runtime, 'registry.json'), { optional: true }) ?? emptyRegistry();
+      if (automaticOwner(registry, member)?.workItemId !== metadata.workItemId) return;
+    }
+    const live = await repositoryPaths(member.root, true);
+    const claim = claims.find(claim => claim.branch === member.branch &&
+      sameNativePath(claim.root, member.root) && sameNativePath(claim.root, live.root) &&
+      sameNativePath(claim.gitDir, live.gitDir) && sameNativePath(member.commonDir, live.commonDir));
+    if (claim?.instanceId) {
+      const instanceId = await readWorktreeInstance(live.gitDir).catch(error => {
+        if (error.code !== 'BINDING') throw error;
+        return null;
+      });
+      if (claim.instanceId === instanceId) return;
+    }
+    return new SdlcError('BINDING', unverifiedWorktreeInstance);
+  }
+  async completedRepositoryOwner(claim) {
+    // Host-local proof only. An unknown, missing or unreadable owner is not a hand-off.
+    if (claim.host !== automaticHost) return false;
+    const owner = new Store(path.dirname(path.dirname(claim.runtime)));
+    const directory = owner.workPath(claim.workItemId);
+    const recordsPath = path.join(directory, 'records');
+    const lock = path.join(directory, '.lock');
+    const checkpointFile = path.join(directory, 'checkpoint.json');
+    try {
+      if (!sameNativePath(await canonicalPath(recordsPath), recordsPath) ||
+        await exists(lock) || await exists(owner.recoveryPath(claim.workItemId))) return false;
+      const checkpoint = validateCheckpoint(await readJson(checkpointFile, { limit: LIMITS.checkpoint }));
+      if (checkpoint.workItemId !== claim.workItemId || checkpoint.lifecycleStatus !== 'completed') return false;
+      const records = await owner.records(claim.workItemId);
+      const completion = records.filter(record => record.type === 'event' && record.effect.lifecycleStatus)
+        .sort((a, b) => b.sequence - a.sequence)[0];
+      const operations = new Set(records.filter(record => record.type === 'operation').map(record => record.id));
+      return completion?.effect.lifecycleStatus === 'completed' && checkpoint.decisionRefs.includes(completion.id) &&
+        checkpoint.operationRefs.every(ref => operations.has(ref)) && !records.some(unresolvedOperation) &&
+        (await readJson(checkpointFile, { limit: LIMITS.checkpoint })).revision === checkpoint.revision &&
+        !await exists(lock) && !await exists(owner.recoveryPath(claim.workItemId));
+    } catch {
+      return false;
+    }
+  }
+  async requireReservationHandoff(claim, member, workItemId) {
+    // Across runtimes, the same ID on the same checkout would reuse the manifest path.
+    requireThat(!sameReservationOwner(claim, this.runtime, workItemId) &&
+      !(sameNativePath(claim.root, member.root) && claim.workItemId === workItemId) &&
+      await this.completedRepositoryOwner(claim), 'BINDING',
+    'This checkout or feature branch has active or unverifiable automatic work; use a separate worktree and branch');
+  }
+  async assertInteractiveWorktrees(metadata) {
+    // Interactive admission checks existing automatic claims without taking ownership.
+    for (const member of metadata.members) {
+      const current = await checkoutIdentity(member.root, member.repositoryId, member.branch);
+      requireThat(sameBinding(member, current), 'BINDING',
+        'Repository/worktree/branch changed; explicitly bind and resume before mutation');
+      for await (const claim of enclosingReservations(current)) {
+        await this.requireReservationHandoff(claim, current, metadata.workItemId);
+      }
+      for (const claim of await readRepositoryReservations(current.commonDir)) {
+        if (reservationOverlaps(claim, current)) {
+          await this.requireReservationHandoff(claim, current, metadata.workItemId);
+        }
+      }
+    }
+  }
+  async claimAutomaticWorktrees(registry, metadata, records, relocatedFrom = null) {
+    const worktrees = [];
+    for (const member of metadata.members) {
+      requireThat(!worktrees.some(current => rootsOverlap(current.root, member.root)), 'BINDING',
+      'Automatic repository members need non-overlapping worktrees');
+      await this.checkCheckoutOwner(registry, member, metadata.workItemId, true);
+      worktrees.push(await checkAutomaticTopology(metadata, member, records));
+    }
+    for (const member of worktrees) await assertNoEnclosingReservation(member);
+    await withRepositoryReservationLocks(worktrees, async () => {
+      const writes = [];
+      const newCheckouts = [];
+      const newInstances = [];
+      for (const [commonDir, members] of Map.groupBy(worktrees, member => member.commonDir)) {
+        const before = await readRepositoryReservations(commonDir);
+        let claims = before;
+        for (const member of members) {
+          const indexedOwner = automaticOwner(registry, member)?.workItemId === metadata.workItemId;
+          const alreadyVerified = indexedOwner &&
+            before.some(claim => sameReservationOwner(claim, this.runtime, metadata.workItemId) &&
+              sameNativePath(claim.root, member.root) && sameNativePath(claim.gitDir, member.gitDir) &&
+              claim.branch === member.branch);
+          if (!alreadyVerified) newCheckouts.push(member);
+          const replaced = new Set();
+          const owned = [];
+          for (const claim of claims) {
+            if (!reservationOverlaps(claim, member)) continue;
+            if (sameReservationOwner(claim, this.runtime, metadata.workItemId)) {
+              requireThat(sameReservedGitDirectory(claim, member), 'BINDING',
+                'Automatic worktree Git directory changed; restore the original linked worktree or use a separate work item');
+              requireThat(claim.branch === member.branch, 'BINDING',
+                'Automatic worktree branch changed; restore its original binding or use a separate worktree');
+              owned.push(claim);
+            } else {
+              await this.requireReservationHandoff(claim, member, metadata.workItemId);
+            }
+            replaced.add(claim);
+          }
+          const relocating = relocatedFrom?.repositoryId === member.repositoryId;
+          if (indexedOwner || relocating) {
+            // The repository/branch claim survives a move, even if the stored root lags after interruption.
+            requireThat((!relocating || sameNativePath(relocatedFrom.commonDir, commonDir)) &&
+              owned.some(claim => before.includes(claim) && (!relocating || claim.branch === relocatedFrom.branch)),
+            'BINDING', unverifiedWorktreeInstance);
+          }
+          const liveInstance = await readWorktreeInstance(member.gitDir);
+          // A move retains the marker; Git removes it with the administrative directory.
+          // A legacy or missing marker cannot establish identity for an existing owner.
+          requireThat(owned.every(claim => liveInstance && claim.instanceId === liveInstance),
+            'BINDING', unverifiedWorktreeInstance);
+          const instanceId = liveInstance ?? newId('worktree');
+          if (!liveInstance) newInstances.push([member.gitDir, instanceId]);
+          claims = [...claims.filter(claim => !replaced.has(claim)), {
+            root: member.root, gitDir: member.gitDir, branch: member.branch, instanceId,
+            host: automaticHost, runtime: this.runtime, workItemId: metadata.workItemId,
+          }];
+        }
+        if (digest(before) !== digest(claims)) {
+          const state = { schemaVersion: 1, claims };
+          budget(state, LIMITS.input, 'Automatic worktree reservations');
+          writes.push([repositoryReservationFile(commonDir), state, before]);
+        }
+      }
+      // Preflight every member before writing. A partially persisted multi-repo claim remains
+      // reserved for the same owner to retry, not available to a different task.
+      for (const [gitDir, instanceId] of newInstances) {
+        requireThat(sameNativePath(await canonicalPath(gitDir), gitDir),
+          'PATH', 'Automatic worktree instances require a canonical Git directory');
+        await directReservationPath(gitDir, 'directory');
+        await atomicWrite(worktreeInstanceFile(gitDir), `${instanceId}\n`);
+      }
+      for (const [file, state] of writes) await writeJson(file, state);
+      // A nested contender either sees the published enclosing claim, or its Git checkout
+      // already exists before this scan. Do not write checkout data before both checks pass.
+      try {
+        for (const member of newCheckouts) await assertNoNestedLinkedWorktree(member);
+      } catch (error) {
+        for (const [file, , before] of writes) {
+          await writeJson(file, { schemaVersion: 1, claims: before });
+        }
+        throw error;
+      }
+    });
+    registry.automaticOwners ??= {};
+    for (const member of metadata.members) {
+      registry.automaticOwners[checkoutKey(member)] = {
+        workItemId: metadata.workItemId, bindingKey: bindingKey(member),
+        root: member.root, branchKey: featureBranchKey(member),
+      };
+    }
+  }
+  async #withInteractiveManifestReservations(metadata, resolveManifest, write, remappedMemberId) {
+    return this.#withWriteReservations(metadata, async () => {
+      const members = [];
+      for (const member of metadata.members) {
+        // Only an explicit relocation can leave unrelated, absent secondaries unresolved.
+        if (!remappedMemberId || member.repositoryId === remappedMemberId ||
+            member.repositoryId === metadata.coordinatorId || await exists(member.root)) members.push(member);
+      }
+      return { members, files: [await resolveManifest()] };
+    }, current => this.assertInteractiveWorktrees(current), ([file]) => write(file));
+  }
+  async withArtifactWriteReservations(metadata, records, options, resolveDestinations, write) {
+    return this.#withWriteReservations(metadata, async () => ({
+      members: metadata.members, files: await resolveDestinations(),
+    }), (current, checkouts) => this.#assertAutomaticWorktrees(current, records, options, checkouts), write);
+  }
+  async #withWriteReservations(metadata, resolve, validate, write) {
+    const capture = async () => {
+      const { members, files } = await resolve();
+      return { members, files, checkouts: await writeCheckouts(members, files) };
+    };
+    const before = await capture();
+    return withRepositoryReservationLocks(before.checkouts, async () => {
+      const current = await capture();
+      requireThat(digest(current) === digest(before), 'BINDING',
+        'Write destinations or bindings changed while acquiring repository reservations; retry after restoring the binding');
+      await validate({ ...metadata, members: current.members }, current.checkouts);
+      for (const checkout of current.checkouts) {
+        const destinations = current.files.filter(file => withinNativePath(checkout.root, file));
+        if (!destinations.length) continue;
+        const claims = await readRepositoryReservations(checkout.commonDir);
+        if (!claims.length) continue;
+        const branch = await git(checkout.root, ['symbolic-ref', '-q', 'HEAD'], { optional: true });
+        for (const claim of claims) {
+          if (claim.branch !== branch && !sameReservedCheckout(claim, checkout) &&
+              !destinations.some(file => withinNativePath(claim.root, file))) continue;
+          if (sameReservationOwner(claim, this.runtime, metadata.workItemId) &&
+              current.members.some(member => sameNativePath(member.root, checkout.root) &&
+                sameNativePath(member.commonDir, checkout.commonDir))) continue;
+          await this.requireReservationHandoff(claim, checkout, metadata.workItemId);
+        }
+      }
+      return write(current.files);
     });
   }
-  async invalidateSession(sessionId, reason = 'session-start') {
-    return updateJson(this.sessionPath(sessionId), { schemaVersion: 1, revision: 0, sessionId }, session => ({
+  async assertAutomaticWorktrees(metadata, records, options) {
+    return this.#assertAutomaticWorktrees(metadata, records, options);
+  }
+  async #assertAutomaticWorktrees(metadata, records, { automatic = false, sessionId } = {}, lockedCheckouts) {
+    const registry = await readJson(path.join(this.runtime, 'registry.json'), { optional: true }) ?? emptyRegistry();
+    if (!automatic && !(sessionId && await automaticWriterSession(this, sessionId)) &&
+        !await this.hasAutomaticOwnership(registry, metadata.members, metadata.workItemId)) {
+      return this.assertInteractiveWorktrees(metadata);
+    }
+    const worktrees = [];
+    for (const member of metadata.members) {
+      const claim = automaticOwner(registry, member);
+      requireThat(claim?.workItemId === metadata.workItemId && claim.bindingKey === bindingKey(member) &&
+        claim.branchKey === featureBranchKey(member),
+        'BINDING', 'Automatic writing requires an exclusive worktree binding; initialize or resume in a dedicated linked worktree');
+      records ??= await this.records(metadata.workItemId);
+      worktrees.push(await checkAutomaticTopology(metadata, member, records));
+    }
+    for (const member of worktrees) await assertNoEnclosingReservation(member);
+    const verify = async () => {
+      for (const member of worktrees) {
+        const claims = await readRepositoryReservations(member.commonDir);
+        const claim = claims.find(claim => sameReservationOwner(claim, this.runtime, metadata.workItemId) &&
+          sameNativePath(claim.root, member.root) && sameNativePath(claim.gitDir, member.gitDir) &&
+          claim.branch === member.branch);
+        requireThat(claim, 'BINDING',
+        'Automatic writing requires the current repository reservation; initialize or resume in a dedicated linked worktree');
+        requireThat(claim.instanceId && claim.instanceId === await readWorktreeInstance(member.gitDir),
+          'BINDING', unverifiedWorktreeInstance);
+      }
+    };
+    if (!lockedCheckouts) return withRepositoryReservationLocks(worktrees, verify);
+    requireThat(worktrees.every(member => lockedCheckouts.some(checkout =>
+      sameNativePath(checkout.commonDir, member.commonDir))), 'BINDING',
+    'Automatic worktree binding changed while acquiring repository reservations');
+    return verify();
+  }
+  async indexBinding(workItemId, member, sessionId) {
+    return updateJson(path.join(this.runtime, 'registry.json'), emptyRegistry(), async registry => {
+      const existing = registry.bindings[bindingKey(member)];
+      requireThat(!existing || existing === workItemId, 'BINDING', 'Registry binding conflicts with recovered work');
+      await this.checkCheckoutOwner(registry, member, workItemId, false);
+      return withLock(path.join(this.workPath(workItemId), '.lock'), async () => {
+        const metadata = await this.metadata(workItemId);
+        if (sessionId && await automaticWriterSession(this, sessionId) ||
+            await this.hasAutomaticOwnership(registry, metadata.members, workItemId)) {
+          await this.claimAutomaticWorktrees(registry, metadata, await this.records(workItemId));
+        } else {
+          await this.assertInteractiveWorktrees(metadata);
+        }
+        registry.bindings[bindingKey(member)] = workItemId;
+        return registry;
+      });
+    }, registryLockOptions);
+  }
+  async invalidateSession(sessionId, reason = 'session-start', isCurrent = () => true) {
+    return updateJson(this.sessionPath(sessionId), { schemaVersion: 1, revision: 0, sessionId }, async session => await isCurrent() ? ({
       ...session, orientationGeneration: (session.orientationGeneration ?? 0) + 1,
       acknowledgedToken: null, orientationReason: text(reason, 'orientation reason'), resumeToken: null,
-    }));
+      ...(reason === 'sessionStart' ? {
+        ...(session.autoDocReview ? {
+          autoDocReview: { ...session.autoDocReview, suspended: true },
+        } : {}),
+      } : {}),
+    }) : session);
   }
 }
 export function validateCheckpoint(value) {

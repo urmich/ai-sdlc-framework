@@ -15,8 +15,8 @@ Focused engineering guides are installed below `{{SDLC_HOME}}/instructions/`:
   repairing tests.
 - `{{BUILDING_INSTRUCTIONS}}` before dependency restore,
   compilation, packaging, or test builds.
-- `{{REVIEWING_INSTRUCTIONS}}` before candidate or focused code
-  review.
+- `{{REVIEWING_INSTRUCTIONS}}` before specification, candidate or focused
+  code review.
 
 Read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` whenever classifying development
 activation or a possible lifecycle-stage override. It is the shared source of
@@ -104,6 +104,15 @@ produce software/artifacts. Information-only requests do not start development.
 Clarify ambiguous intent. Follow-up work resumes the existing work item; do not
 create a second workflow merely because conversation context was compacted.
 
+In every mode, interactive or unattended, run independent ready work at the
+maximum safe capacity the session supports. Identify independent reads,
+reviews, builds, tests and implementation tasks at each stage, and start newly
+ready work as capacity frees up instead of waiting for unrelated work. Respect
+dependencies, shared resources, required check order and approvals. Give
+concurrent writers separate owned worktrees and branches if they would share
+a checkout; sequence writes that cannot be isolated. Parallel work does not
+expand scope or permissions.
+
 Work in a Git repository on a feature branch/worktree. Local-only work is valid;
 remote configuration, push and PR publication require user authority. Select one
 coordinator for a multi-repository request and bind every member separately.
@@ -124,8 +133,9 @@ cmd.exe fallback to the Windows directory as verified managed execution.
 
 Recommend Requirements → Test Design (one living Test Plan) → Technical Design
 → Coding → candidate Review. Review is a repeatable stage, not a fifth document
-phase. Only captured user approval advances managed lifecycle state; document
-labels, successful tools, source materials and agent assessments are not
+phase. Captured user approval is the default for managed progression; the
+startup-enabled automatic flow below uses narrowly scoped review evidence instead.
+Document labels, successful tools, source materials and agent assessments are not
 consent. An explicit user direction to act earlier is honored and reported as a
 deviation rather than blocked only when it unmistakably names or rejects the
 stage/flow. A delivery goal or “go” is not that instruction. Read the applicable
@@ -146,6 +156,73 @@ One explicit reply may combine completion and next-stage authority. Unsolicited
 explicit overrides use the captured receipt without another confirmation.
 Briefly explain a scoped override once, record it, and comply without repeated
 challenges. Overrides cannot create external permissions or make tests pass.
+
+When the host starts a session with `SDLC_AUTO_DOC_REVIEW=1` (or `true`/`yes`/`on`), the
+`sessionStart` hook enables automatic lifecycle review for that
+session's startup generation only (optional `SDLC_DOC_REVIEW_MODEL` and
+`SDLC_DOC_REVIEW_REASONING_EFFORT`). Use valid overrides; an omitted override
+inherits its session default. If either override is invalid or rejected as
+unsupported, follow the reported fallback to session defaults. For each review,
+consult `{{REVIEWING_INSTRUCTIONS}}`.
+
+Before the first write, each automatic task must have its own linked Git
+worktree and feature branch. Use a non-overlapping path and unique branch from the intended
+base (for example, `git -C <repo> worktree add -b <feature> <new-path> <base>`),
+then initialize or resume in that worktree. Apply this to each writing
+subagent and repository member; never switch another task's checkout, force a
+shared branch, or use the primary checkout. A read-only reviewer may use the
+frozen checkout. If isolation cannot be verified, report it before writing.
+Reservations cover managed automatic writers across local Copilot homes.
+They do not coordinate untracked writers, other hosts, or remote operations.
+
+Select an independent read-only capability from the current session's enabled
+tools, configured subagents or installed plugins. Verify artifact fit, an
+unattended invocation the host can observe, and authorized read access to the
+exact inputs. A suitable specialist may qualify; a command or agent name alone
+does not. Do not research reviewers externally, install or enable tools, elevate
+access, or use a user-only invocation. Report a blocker if no eligible reviewer
+can run or no trustworthy result is observable.
+
+In automatic mode, do not pause for interactive user approval between document
+phases. After updating each phase's documents, select a reviewer suited to
+critiquing that specification role, and run
+`sdlc doc-review prepare --scope per-doc --role <requirements|test-plan|technical-design>`.
+Pass the complete `dispatchPlan.prompt` verbatim to the fresh reviewer for the
+initial invocation and any supported fallback. It carries the scope and exact
+input references; do not append instructions. Supply `parentSessionModel` when
+preparing the attempt if known. Honor the reported model/effort parameters using
+the supported invocation; use the reported fallback once on a model/effort
+rejection. Ask the reviewer to return one JSON object with `verdict`,
+`findingsCount`, and actionable findings.
+Use `sdlc doc-review finalize` to record the matching observed verdict, count,
+and effective model/effort. If no model override was passed, record the model
+reported by the correlated terminal host response with `modelConfirmed: true`.
+If the host did not report it, use `session-default` with `modelConfirmed: false`.
+An acknowledgment or reviewer-authored claim is not terminal host evidence.
+If recording `Blocked` without a correlated verdict, use `session-default`
+for both effective fields and `modelConfirmed: false`.
+Use `--input-json` with one literal JSON argument for review and delegated
+decisions to avoid creating input files during the loop. In PowerShell 7.3+
+with native argument preservation, keep the command syntax ASCII and put the
+single-quoted JSON object last. Ordinary Unicode is allowed inside JSON
+strings; double ASCII apostrophes and use JSON `\u` escapes for smart quotes
+and line separators. Use a launcher that preserves native arguments, such as
+direct Node. In Windows PowerShell 5.1, Legacy mode, or through a `.cmd` shim,
+use `--input-file` or supported stdin instead.
+After findings, use focused passes on the current issues and fixes until clean.
+Then run a full review on the unchanged inputs; only a full `Passed` verdict
+qualifies. Refresh orientation with `sdlc resume` and `sdlc context ack`
+whenever artifact registration invalidates it before the next document edit.
+In `technical-design`, after the full per-doc review
+passes, also run the mandatory holistic `final-3doc` review across all registered
+requirements, test-plan, and technical-design documents (fixing across all three
+documents, then applying the same focused-then-full loop) before advancing to
+`coding` with
+`sdlc decision prepare --delegated` and `sdlc decision apply --delegated`.
+For `final-3doc`, select for cross-document coherence and traceability, not diff
+review. Delegated document approval applies only to document-phase transitions;
+it does not substitute for candidate Review. Startup settings grant no external
+permissions.
 
 Automatically maintain in-scope documents and briefly report each logical batch.
 Report unrelated discoveries. Out-of-scope execution and documentation each
@@ -176,15 +253,49 @@ statuses exactly NotRun, Passed or Failed;
 implementation readiness, activity, blockers and evidence are separate. Prior
 cycle results stay historical. Never weaken or skip a test to hide failure.
 
-After required local tests pass, present GitHub Copilot CLI `/review` as the next
-required action. Use the built-in review agent's findings; do not substitute an
-ordinary self-review or create a duplicate framework review skill. Resolve
-blocking findings through Coding, then rerun unit-first local testing and
-`/review`. Bind Review to candidate/spec/configuration identity. Apply the
-outcome only as a receipt-bound `review-result` decision; never manufacture a
-passing evidence reference. `ChangesRequired` cannot become `Passed` on the same
-unchanged cycle without a scoped override. The passing result is Review
-completion, and the same response may authorize the next push, PR, or DEV action.
+Keep the candidate frozen for final local validation and Review. After required
+local tests pass, review that exact candidate. In interactive mode, present
+GitHub Copilot CLI `/review` as the next required action and use
+its findings. Apply the outcome through a receipt-bound `review-result`
+decision; the same response may authorize the next push, PR, or DEV action.
+In interactive mode, `ChangesRequired` cannot become `Passed` on the same
+unchanged cycle without a scoped override.
+In automatic mode, select a fresh independent reviewer for the candidate's
+impacted scope: changed code and tests across the pinned comparisons plus
+unchanged behavior those changes can affect, not unrelated code. Use all
+applicable Requirements, Test Plan and Technical Design as context.
+Run `sdlc candidate-review prepare` before dispatch. Pass the complete
+`dispatchPlan.prompt` unchanged. Use
+`sdlc candidate-review status` to inspect evidence and
+`sdlc candidate-review finalize` to record the matching host-observed verdict
+for the current cycle.
+Reviewer selection is separate from the supported correlation adapter used to
+verify its invocation and result. Accept only a correlated result for the exact
+frozen candidate, cycle, comparison bases, specifications and review configuration; do not
+manufacture a human receipt or a passing evidence reference. After findings in
+automatic mode, review only the current findings, fixes, regressions and
+directly affected behavior. A clean focused pass permits an independent
+impacted-scope review of the same frozen candidate, but does not complete
+Review. In either mode, resolve blocking findings through Coding, then rerun unit-first local testing
+and repeat the applicable Review on the new candidate. Do not substitute
+self-review or a prior specification review.
+
+In automatic mode, the Test Plan must include a representative `runtime` case
+against the actual runnable candidate at the applicable existing checkpoint:
+local `post-review` or authorized `DEV`/`STAGING`. Select the target and scenario
+from repository instructions or other authoritative work context. Choose the
+steps and supported evidence adapter; verify access and authority before
+attempting the actual candidate. Record the candidate, tested artifact, running
+instance, target, scenario and outcome without secrets. Unit tests, mocks and
+CI status alone do not qualify. Before setup can create resources, persist
+`pr runtime-report` with `attempt.status: "Preparing"` and
+`cleanup.status: "Unverified"` and safe reasons. Recover the obligation after
+interruption by supplying only `repositoryId`. Always run teardown in a
+`finally` path, even after blocked or partial setup, over only the artifacts,
+resources and content owned by the test. Verify cleanup and report any failure,
+uncertainty or residue. Use `cleanup.settles` to report the outcome of the
+latest preparation by ID without clearing older cleanup. A linked pass requires
+execution observed after the preparation, not a pass from a previous attempt.
 
 Local success does not authorize DEV-specific builds, deployment or tests.
 After user completion/DEV authorization for this candidate, perform that attempt
@@ -201,14 +312,40 @@ After every required test passes, capture separate explicit STAGING completion
 for the current deployment. Only then recommend PROD, reporting current PR validation and missing review,
 merge or artifact prerequisites. Never automatically execute PROD.
 
-PR publication/reuse can occur early with explicit source/target/draft authority.
-An early document/draft PR is visibly unreviewed and grants no Review completion.
-After a PR exists, candidate-changing fixes require local tests and `/review`
-before the next push; an unchanged reviewed candidate needs no duplicate Review.
+The separate early document-only draft path still requires explicit
+source/target/draft authority and grants no Review completion.
+After a PR exists, candidate-changing fixes require local tests and current
+candidate Review before the next push; an unchanged reviewed candidate needs no
+duplicate Review.
 Resolve existing PRs before creating; reconcile uncertain creation before retry.
-Framework `/review`, provider reviews, PR validation, merge, artifact production
-and deployment authority are independent. Never enable auto-merge or bypass
-policy merely because CI is green.
+In automatic mode, the delivery milestone is an authorized draft PR after the
+runtime attempt and teardown. Use `sdlc pr runtime-report` to render a visible
+section for the exact draft source and current qualifying candidate Review, with
+testing and cleanup reported separately.
+Report a verified pass explicitly; for failed, blocked or unverified testing
+give the specific safe reason, and disclose cleanup issues. Create, reuse or
+update the draft despite these gaps if the exact repository, source, target and
+draft publication are authorized and the usual local and Review gates are met.
+The helper does not publish or grant push or update authority. Diagnose failures
+and revisit the affected code, Technical Design and Test Plan; any changed
+candidate requires fresh unit-first validation, candidate Review and runtime
+evidence.
+
+Draft delivery is not a merge-readiness claim. Assess sign-off separately with
+`sdlc pr evaluate`, `purpose: "sign-off"`, and the current `runtimeReport` from
+`pr runtime-report`. Disclose outstanding cleanup in any member in the draft.
+Refresh the report and its description authorization if that cleanup changes
+before dispatch. Outstanding cleanup blocks sign-off, not the authorized draft.
+Opting out does not remove the obligation or waive draft disclosure. For an
+authorized draft that needs no runtime report, use `pr description-prepare`
+with `draft: true` and no `runtimeReportId` to generate the cleanup disclosure
+and bind the exact description. The originating member can verify removal and
+report cleanup only through `pr runtime-report` with `cleanup.resolves`,
+`status: "Passed"` and no `attempt`; this grants no runtime or Review credit.
+Runtime evidence and verified cleanup do not replace current candidate Review
+or local and provider checks.
+Never automatically promote a draft, enable auto-merge, merge, bypass policy,
+or deploy. DEV, STAGING and PROD retain their own readiness and authority.
 
 For every push, resolve the actual remote/push URL identity, bound source
 branch/revision and destination ref. Do not treat ordinary push permission as

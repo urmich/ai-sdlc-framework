@@ -67,7 +67,8 @@ test('isolated installation preserves seven modules, core validation, doctor and
   const store = new Store(home);
   const { files } = await distribution(home);
   const expected = [
-    'sdlc/src/github.mjs', 'sdlc/src/validation-catalog.mjs', 'sdlc/src/validation-evidence.mjs',
+    'sdlc/src/github.mjs', 'sdlc/src/doc-review.mjs', 'sdlc/src/runtime-validation.mjs',
+    'sdlc/src/validation-catalog.mjs', 'sdlc/src/validation-evidence.mjs',
     'sdlc/github-adapters.md', ...retainedModules.map(name => `sdlc/src/github/${name}.mjs`),
   ];
   for (const file of expected) assert.equal(files.has(file), true, file);
@@ -171,7 +172,7 @@ test('T-46 every missing GitHub or referenced-validation module rejects replacem
     'src/github.mjs', ...retainedModules.map(name => `src/github/${name}.mjs`),
     'src/validation-catalog.mjs', 'src/validation-evidence.mjs',
     ...['coverage', 'coverage-cli', 'evidence', 'readiness-cli', 'validation-readiness',
-      'validation-report', 'documentation-links', 'pr-description'].map(name => `src/${name}.mjs`),
+      'validation-report', 'documentation-links', 'pr-description', 'runtime-validation'].map(name => `src/${name}.mjs`),
   ];
   for (const relativeModule of modulePaths) {
     const module = path.join(source, ...relativeModule.split('/'));

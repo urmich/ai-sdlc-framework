@@ -139,6 +139,16 @@ test('T-102 default branch requires a full configured ref or matching current re
 test('T-103 fork branch names remain disambiguated by verified hosted repositories', () => {
   const sameNames = { ...initial, sourceBranchRef: 'refs/heads/main' };
   assert.deepEqual(validatePullRequestObservation(sameNames, proof), sameNames);
+  const forkProof = { ...proof, verifiedSourceRepositoryRef: 'fork-repo',
+    verifiedSourceRepositoryConnection: 'fork-connection' };
+  const sourceIdentity = {
+    provider: 'fixture', connection: 'fork-connection', repositoryRef: 'fork-repo',
+  };
+  assert.deepEqual(validatePullRequestObservation(sameNames, forkProof),
+    { ...sameNames, sourceRepositoryIdentity: sourceIdentity });
+  assert.throws(() => validatePullRequestObservation({ ...sameNames,
+    sourceRepositoryIdentity: { ...sourceIdentity, repositoryRef: 'other-repo' },
+  }, forkProof), { code: 'EVIDENCE' });
   assert.notEqual(pullRequestIdentityKey(initial, proof), pullRequestIdentityKey({
     ...initial, localRepositoryPath: path.resolve('fixture', 'other'),
   }, { ...proof, canonicalLocalRepositoryPath: path.resolve('fixture', 'other') }));

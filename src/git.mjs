@@ -1,18 +1,23 @@
 import { execFile } from 'node:child_process';
+import { lstat } from 'node:fs/promises';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import { canonicalPath, safePath, readBytes } from './files.mjs';
 import { requireThat, id, object, text, digest, SdlcError, LIMITS } from './core.mjs';
-import { sameNativePath } from './platform.mjs';
+import { sameNativePath, withinNativePath } from './platform.mjs';
 
 const execute = promisify(execFile);
 export function gitEnvironment(environment = process.env) {
   return { ...environment, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', LANG: 'C' };
 }
-export async function git(cwd, args, { optional = false, maxBuffer = LIMITS.artifact, trim = true } = {}) {
+export async function git(cwd, args, { optional = false, maxBuffer = LIMITS.artifact, trim = true,
+  localObjects = false } = {}) {
   try {
-    const result = await execute('git', ['--no-pager', '--no-optional-locks', ...args], {
+    const result = await execute('git', ['--no-pager', '--no-optional-locks',
+      ...(localObjects ? ['--no-replace-objects'] : []), ...args], {
       cwd, encoding: 'utf8', maxBuffer, timeout: 5000,
-      env: gitEnvironment(),
+      env: gitEnvironment(localObjects ?
+        { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } : process.env),
     });
     return trim ? result.stdout.trimEnd() : result.stdout;
   } catch (error) {
@@ -20,21 +25,33 @@ export async function git(cwd, args, { optional = false, maxBuffer = LIMITS.arti
     throw new SdlcError('GIT', `Git ${args[0]} failed`, { cause: error.stderr?.trim() || error.message });
   }
 }
-async function repositoryPaths(cwd) {
+export async function repositoryPaths(cwd, directGitDirectories = false) {
   const paths = (await git(cwd, ['rev-parse', '--path-format=absolute',
     '--show-toplevel', '--git-common-dir', '--absolute-git-dir'])).split(/\r?\n/u);
   // Individual outputs preserve paths whose line breaks make the combined framing ambiguous.
   const root = await canonicalPath(paths.length === 3 ? paths[0].trimEnd() :
     await git(cwd, ['rev-parse', '--show-toplevel']));
-  const commonDir = await canonicalPath(paths.length === 3 ? paths[1].trimEnd() :
-    await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
-  const gitDir = await canonicalPath(paths.length === 3 ? paths[2].trimEnd() :
-    await git(root, ['rev-parse', '--absolute-git-dir']));
+  const commonPath = paths.length === 3 ? paths[1].trimEnd() :
+    await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const gitPath = paths.length === 3 ? paths[2].trimEnd() :
+    await git(root, ['rev-parse', '--absolute-git-dir']);
+  const commonDir = await canonicalPath(commonPath);
+  const gitDir = await canonicalPath(gitPath);
+  if (directGitDirectories) {
+    for (const [raw, canonical] of [[commonPath, commonDir], [gitPath, gitDir]]) {
+      requireThat(path.isAbsolute(raw) && sameNativePath(raw, canonical) && (await lstat(canonical)).isDirectory(),
+        'PATH', 'Automatic worktree Git metadata must use direct directories, not symlinks');
+    }
+  }
   return { root, commonDir, gitDir };
 }
 export async function identity(cwd, repositoryId, branchHint) {
+  const { gitDir, ...binding } = await checkoutIdentity(cwd, repositoryId, branchHint);
+  return binding;
+}
+export async function checkoutIdentity(cwd, repositoryId, branchHint, directGitDirectories) {
   id(repositoryId, 'repository ID');
-  const { root, commonDir, gitDir } = await repositoryPaths(cwd);
+  const { root, commonDir, gitDir } = await repositoryPaths(cwd, directGitDirectories);
   let branch;
   let head;
   // A stored branch is only a lookup hint, never evidence of the current checkout.
@@ -51,7 +68,7 @@ export async function identity(cwd, repositoryId, branchHint) {
   branch ??= await git(root, ['symbolic-ref', '-q', 'HEAD'], { optional: true });
   requireThat(branch?.startsWith('refs/heads/'), 'BINDING', 'Detached HEAD requires an explicitly selected branch/worktree');
   head ??= await git(root, ['rev-parse', '--verify', '-q', 'HEAD'], { optional: true });
-  return { repositoryId, root, commonDir, branch, head, linkedWorktree: !sameNativePath(gitDir, commonDir),
+  return { repositoryId, root, commonDir, gitDir, branch, head, linkedWorktree: !sameNativePath(gitDir, commonDir),
     defaultBranch: null };
 }
 export function validateRemoteName(name) {
@@ -107,6 +124,43 @@ export async function validateBinding(member) {
   requireThat(sameBinding(member, current), 'BINDING', 'Repository/worktree/branch changed; explicitly bind and resume before mutation');
   return current;
 }
+export async function cachedDefaultBranch(root, remote) {
+  const cached = (await git(root, ['for-each-ref', '--format=%(refname)%00%(symref)',
+    remote ? `refs/remotes/${remote}/HEAD` : 'refs/remotes/']))
+    .split('\n').map(line => line.split('\0'))
+    .filter(([ref, target]) => (remote ? ref === `refs/remotes/${remote}/HEAD` :
+      ref.endsWith('/HEAD')) && target?.startsWith(ref.slice(0, -4)))
+    .map(([ref, target]) => `refs/heads/${target.slice(ref.length - 4)}`);
+  return new Set(cached).size === 1 ? cached[0] : null;
+}
+export async function validateAutomaticWorktree(member, { defaultBranch, remote } = {}) {
+  requireThat(!['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']
+    .some(name => process.env[name]), 'BINDING',
+  'Automatic writing cannot redirect Git worktree or index state through the environment');
+  const current = await checkoutIdentity(member.root, member.repositoryId, member.branch, true);
+  requireThat(sameBinding(member, current), 'BINDING', 'Repository/worktree/branch changed; explicitly bind and resume before mutation');
+  requireThat(current.linkedWorktree && current.head, 'BINDING',
+    'Automatic writing requires a dedicated linked Git worktree on its own feature branch');
+  requireThat(sameNativePath(path.dirname(current.gitDir), path.join(current.commonDir, 'worktrees')) &&
+    (await lstat(path.join(current.root, '.git'))).isFile(), 'PATH',
+  'Automatic writing requires a direct linked worktree Git directory and non-link .git file');
+  const entries = (await git(current.root, ['worktree', 'list', '--porcelain', '-z']))
+    .split('\0\0').map(entry => entry.split('\0'));
+  const matching = entries.filter(entry => entry.includes(`branch ${current.branch}`));
+  requireThat(matching.length === 1 && matching[0][0]?.startsWith('worktree ') &&
+    sameNativePath(await canonicalPath(matching[0][0].slice('worktree '.length)), current.root),
+  'BINDING', 'Automatic writing requires a feature branch checked out only in the bound worktree');
+  const otherRoots = await Promise.all(entries
+    .filter(entry => entry !== matching[0] && entry[0].startsWith('worktree '))
+    .map(entry => canonicalPath(entry[0].slice('worktree '.length))));
+  requireThat(!otherRoots.some(root => withinNativePath(root, current.root) ||
+    withinNativePath(current.root, root)), 'BINDING',
+  'Automatic writing requires a worktree outside all other checkouts of the repository');
+  defaultBranch ||= await cachedDefaultBranch(current.root, remote);
+  requireThat(current.branch !== defaultBranch, 'BINDING',
+    'The repository default branch cannot be an automatic writing branch');
+  return current;
+}
 export async function validateWorktreeBinding(member) {
   id(member.repositoryId, 'repository ID');
   const { root, commonDir } = await repositoryPaths(member.root);
@@ -115,6 +169,29 @@ export async function validateWorktreeBinding(member) {
     'Detached HEAD requires an explicitly selected branch/worktree');
   requireThat(sameBinding(member, { repositoryId: member.repositoryId, root, commonDir, branch }),
     'BINDING', 'Repository/worktree/branch changed; explicitly bind and resume before mutation');
+}
+export async function reviewMergeBase(member, revision, targetRef, verifiedTargetRevision) {
+  const fullCommit = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+  const local = { localObjects: true };
+  const why = message => `Candidate review base for ${member.repositoryId}: ${message}`;
+  requireThat(fullCommit.test(revision) &&
+    await git(member.root, ['rev-parse', '--is-shallow-repository'], local) === 'false',
+  'EVIDENCE', why('the exact candidate commit and complete local history are required'));
+  const targetRevision = await git(member.root,
+    ['rev-parse', '--verify', '-q', '--end-of-options', `${targetRef}^{commit}`],
+    { ...local, optional: true });
+  requireThat(targetRevision && fullCommit.test(targetRevision), 'EVIDENCE',
+    why('the intended target has no local commit'));
+  requireThat(verifiedTargetRevision === undefined || targetRevision === verifiedTargetRevision,
+    'EVIDENCE', why('the local tracking commit does not match the verified target revision'));
+  const baseRevision = await git(member.root, ['merge-base', '--all', targetRevision, revision],
+    { ...local, optional: true }).catch(error => {
+    if (error.code !== 'GIT') throw error;
+    return null;
+  });
+  requireThat(baseRevision && fullCommit.test(baseRevision), 'EVIDENCE',
+    why('no unique merge base is verifiable from the local commits'));
+  return { targetRevision, baseRevision };
 }
 export async function publicationPaths(member, sourceRevision, targetRevision) {
   for (const [label, revision] of [['source', sourceRevision], ['target', targetRevision]]) {

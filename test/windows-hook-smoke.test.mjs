@@ -12,6 +12,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { ownedReservationPreload } from './fixtures/owned-reservations.mjs';
 import { Store } from '../src/store.mjs';
 import { install, uninstall } from '../src/install.mjs';
 import { canonical, digest, fingerprint } from '../src/core.mjs';
@@ -119,7 +120,7 @@ test('T-115 native Windows candidate loads all eight advisory hooks in an isolat
           toolArgs: { command: 'Get-ChildItem -LiteralPath .' },
         } : {}),
       };
-      const pending = execute(handler.exec, handler.args, {
+      const pending = execute(handler.exec, [...ownedReservationPreload, ...handler.args], {
         cwd: repository, env: childEnvironment,
         timeout: 30_000,
       });
@@ -168,7 +169,7 @@ test('T-115 native Windows candidate loads all eight advisory hooks in an isolat
       }
       if (event === 'userPromptSubmitted') {
         const pendingInit = execute(process.execPath, [
-          installedEntry, 'init', '--home', home,
+          ...ownedReservationPreload, installedEntry, 'init', '--home', home,
           '--cwd', repository, '--session', sessionId,
         ], { cwd: repository, env: childEnvironment });
         pendingInit.child.stdin?.end(JSON.stringify({

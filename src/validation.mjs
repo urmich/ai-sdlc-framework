@@ -3,7 +3,9 @@ import { readBytes, readJson, safePath } from './files.mjs';
 import { git, validateBinding } from './git.mjs';
 import { currentTestSpecification, loadConfig, resolveTestSpecification,
   synchronizeTestPlan } from './artifacts.mjs';
-import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence, hasEnvironmentGrant, latestStagingResultEvent, stagePassed, testCheckpoint } from './authority.mjs';
+import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence, hasEnvironmentGrant, latestStagingResultEvent, phaseAuthority, stagePassed, testCheckpoint } from './authority.mjs';
+import { automaticReviewMode, candidateReviewSpecDigest, computeDelegatedProvenanceMap,
+  readDocReviewSession } from './doc-review.mjs';
 import { cycleTests, OUTCOME_PAGE_SIZE, requireCatalogSpecification, stageValidationObject,
   validateTestDefinitions } from './validation-catalog.mjs';
 import { appendTestObservation, bindExecutionEvidence, initializeReferencedCycle,
@@ -22,6 +24,7 @@ import { currentDeployment, hasCurrentExecutionProof, hasImmutableArtifactIdenti
 import { selectedFetchRemote } from './git.mjs';
 import { validateSelectedFetchRemote } from './repository-observations.mjs';
 import { validateCurrentExecutionIdentity } from './provider-adapters.mjs';
+import { validateRuntimeIdentity } from './runtime-validation.mjs';
 
 function gitBlobId(bytes, algorithm) {
   return createHash(algorithm).update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
@@ -160,7 +163,7 @@ export function validateTests(tests) {
   validateTestDefinitions(tests, { inline: true });
 }
 export async function startCycle(store, input, transactionOptions = {}) {
-  object(input, ['workItemId', 'tests', 'configDigest', 'cause', 'assuranceToken'], ['workItemId', 'configDigest', 'cause']);
+  object(input, ['workItemId', 'tests', 'configDigest', 'cause', 'assuranceToken', 'sessionId'], ['workItemId', 'configDigest', 'cause']);
   text(input.configDigest, 'configuration digest'); text(input.cause, 'restart cause', 300);
   if (input.assuranceToken) text(input.assuranceToken, 'assurance token');
   let assuranceTokens = [];
@@ -175,15 +178,29 @@ export async function startCycle(store, input, transactionOptions = {}) {
     const candidateDigest = candidateContentDigest(sources);
     const testSpecDigest = specification.digest;
     const previous = currentCycle(tx.all(), tx.checkpoint);
+    const session = input.sessionId ? await readDocReviewSession(store, input.sessionId) : null;
+    const delegatedProvenance = await computeDelegatedProvenanceMap(store, tx.all(), tx.all());
+    const automaticReview = automaticReviewMode(tx.all(), tx.checkpoint, previous, session);
+    const reviewSpecDigest = automaticReview ? await candidateReviewSpecDigest(store, input.workItemId) : null;
     const assuranceMarker = tx.all().find(record => record.type === 'assurance-marker');
     const assuranceMarkerPending = Boolean(assuranceMarker);
     const assuranceForceNewCycle = assuranceMarker?.forceNewCycle === true ||
       (assuranceMarkerPending && !input.assuranceToken);
-    if (previous && !previous.assuranceInvalidated &&
+    const unchangedCycle = Boolean(previous && !previous.assuranceInvalidated &&
         !assuranceForceNewCycle &&
         previous.candidateDigest === candidateDigest &&
         previous.testSpecDigest === testSpecDigest &&
-        previous.configDigest === input.configDigest) {
+        previous.configDigest === input.configDigest &&
+        Boolean(previous.automaticReview) === automaticReview &&
+        (previous.reviewSpecDigest ?? null) === reviewSpecDigest);
+    requireThat(phaseAuthority(tx.all(), tx.checkpoint, null, {
+      cycleId: unchangedCycle ? previous.id : null,
+      clock: store.clock,
+      delegatedProvenance,
+    }).active, 'AUTHORITY',
+    'Current Coding phase authority is unverified, revoked, or expired; locally confirm or re-establish phase authority before starting a validation cycle');
+    await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic: automaticReview });
+    if (unchangedCycle) {
       requireCatalogSpecification(previous, specification);
       if (digest(previous.sources) !== digest(sources)) {
         const revisionChanged = previous.sources.some(source =>
@@ -214,6 +231,8 @@ export async function startCycle(store, input, transactionOptions = {}) {
       testSpecDigest, tests: specification.tests, results: {}, artifacts: {}, deployments: {}, reviewRef: null,
       step: 'local-testing', pendingPlanSync: true, cause: input.cause, createdAt: now(store.clock),
       lastDeploymentSequence: 0 };
+    cycle.automaticReview = automaticReview;
+    if (automaticReview) cycle.reviewSpecDigest = reviewSpecDigest;
     if (specification.tests.length > 100) initializeReferencedCycle(tx, cycle, specification);
     tx.put(cycle);
     tx.checkpoint.artifactGeneration++;
@@ -325,7 +344,7 @@ function unitCompletedBefore(cycle, records, unit, startedAt, clock) {
   return Number.isFinite(completed) && Number.isFinite(started) && completed <= started;
 }
 async function recordTestInTransaction(store, input, tx) {
-  object(input, ['workItemId', 'cycleId', 'testId', 'status', 'evidenceRef', 'runId', 'artifactId', 'deploymentId', 'operationId', 'expectedMet', 'owner', 'host', 'activity', 'eventId'],
+  object(input, ['workItemId', 'cycleId', 'testId', 'status', 'evidenceRef', 'runId', 'artifactId', 'deploymentId', 'operationId', 'expectedMet', 'owner', 'host', 'activity', 'eventId', 'runtimeIdentity'],
     ['workItemId', 'cycleId', 'testId', 'status']);
   choice(input.status, ['NotRun', 'Passed', 'Failed'], 'test status');
     const cycle = currentCycle(tx.all(), tx.checkpoint);
@@ -343,6 +362,13 @@ async function recordTestInTransaction(store, input, tx) {
     }
     const test = cycleTests(cycle).find(t => t.id === input.testId);
     requireThat(test, 'INPUT', 'Test is not part of the current specification');
+    const localRuntimeResult = test.level === 'runtime' && test.environment === 'local' &&
+      testCheckpoint(test) === 'post-review' && input.status !== 'NotRun';
+    requireThat(input.runtimeIdentity === undefined || localRuntimeResult, 'EVIDENCE',
+      'A local runtime identity belongs only to a terminal local post-review runtime case');
+    requireThat(!localRuntimeResult || !cycle.automaticReview || input.runtimeIdentity, 'EVIDENCE',
+      'Provide the tested artifact SHA-256 and non-secret runtime instance and target identifiers');
+    const runtimeIdentity = input.runtimeIdentity === undefined ? undefined : validateRuntimeIdentity(input.runtimeIdentity);
     requireThat(!cycle.invalidatedEnvironments?.includes(test.environment), 'STALE',
       `${test.environment} assurance is invalidated; reconcile or complete a new managed deployment`);
     if (test.environment !== 'local') {
@@ -524,6 +550,21 @@ async function recordTestInTransaction(store, input, tx) {
       if (operation.status === 'cancelled') evidence.activity = 'cancelled';
     }
     const imported = tx.normalizedImports?.get(test.id);
+    if (test.level === 'runtime' && imported && input.status !== 'NotRun' &&
+        (cycle.automaticReview || runtimeIdentity)) {
+      const { context, definition } = imported;
+      requireThat(context.native.kind === 'native' && context.producer.provider !== 'fixture',
+        'EVIDENCE', 'Runtime validation requires actual native execution, not fixture or metadata results');
+      requireThat(definition.assertions.some(assertion => assertion.selector.implementation === test.implementation),
+        'EVIDENCE', 'Runtime execution must bind an assertion to the exact Test Plan scenario');
+      if (runtimeIdentity) {
+        requireThat(context.artifacts.some(artifact => artifact.sha256 === runtimeIdentity.artifactSha256) &&
+          context.producer.executionRef === runtimeIdentity.instanceId &&
+          context.producer.scopeRef === runtimeIdentity.target, 'EVIDENCE',
+        'Verified runtime execution must bind the exact tested artifact, instance and target');
+        evidence.runtimeIdentity = structuredClone(runtimeIdentity);
+      }
+    }
     if (imported) Object.assign(evidence, imported.source, {
       configDigest: imported.context.configDigest,
       executionSources: structuredClone(imported.context.sources),
@@ -533,6 +574,9 @@ async function recordTestInTransaction(store, input, tx) {
     requireThat(observationAfterReset(cycle, tx.all(), evidence), 'STALE',
       'Result belongs to an execution before the current reset barrier');
     await bindExecutionEvidence(store, tx, cycle, test, evidence, { requireIndependentProof: true });
+    if (runtimeIdentity) requireThat(evidence.runtimeIdentity &&
+      digest(evidence.runtimeIdentity) === digest(runtimeIdentity), 'EVIDENCE',
+    'Local runtime evidence must match the independently admitted execution and its runtime identity');
     const committed = lookupTestEvidence(cycle, tx.all(), evidence.id);
     if (committed) {
       const content = ({ sequence, observedAt, ...record }) => record;
@@ -562,7 +606,7 @@ export async function recordTests(store, input) {
     const evidence = [];
     for (const row of input.results) {
       object(row, ['testId', 'status', 'evidenceRef', 'runId', 'artifactId', 'deploymentId',
-        'operationId', 'expectedMet', 'owner', 'host', 'activity', 'eventId'], ['testId', 'status']);
+        'operationId', 'expectedMet', 'owner', 'host', 'activity', 'eventId', 'runtimeIdentity'], ['testId', 'status']);
       evidence.push(await recordTestInTransaction(store, {
         ...row, workItemId: input.workItemId, cycleId: input.cycleId,
       }, tx));
@@ -608,8 +652,11 @@ export async function recordReadiness(store, input) {
   requireThat(Array.isArray(bindings) && new Set(bindings.map(binding => binding.testId)).size ===
     bindings.length, 'INPUT', 'Supply unique managed case bindings');
   for (const binding of bindings) {
-    object(binding, ['testId', 'operationId', 'eventId', 'artifactId', 'deploymentId'], ['testId']);
-    Object.values(binding).forEach(value => id(value));
+    object(binding, ['testId', 'operationId', 'eventId', 'artifactId', 'deploymentId', 'runtimeIdentity'], ['testId']);
+    for (const [key, value] of Object.entries(binding)) {
+      if (key === 'runtimeIdentity') validateRuntimeIdentity(value);
+      else id(value);
+    }
   }
   const result = await store.transaction(input.workItemId, async tx => {
     const cycle = currentCycle(tx.all(), tx.checkpoint);
@@ -661,7 +708,7 @@ export async function recordReadiness(store, input) {
       (left.source?.sourceObservedAt ?? '').localeCompare(right.source?.sourceObservedAt ?? ''));
     for (const proof of proofs) {
       const test = tests.find(test => test.id === proof.definition.id);
-      const binding = bindings.find(binding => binding.testId === test.id) ?? {};
+      const { runtimeIdentity, ...binding } = bindings.find(item => item.testId === test.id) ?? {};
       const operation = binding.operationId ? lookupOperation(tx.all(), binding.operationId) : null;
       const unitFirstOverride = applicableOverride(tx.all(), 'unit-first',
         testEvidenceAction(tx.metadata, test, {}, operation), { cycleId: cycle.id, clock: store.clock });
@@ -693,6 +740,7 @@ export async function recordReadiness(store, input) {
       tx.normalizedImports.set(test.id, { ...proof, ref });
       evidence.push(await recordTestInTransaction(store, {
         ...binding, workItemId: input.workItemId, cycleId: cycle.id, testId: test.id,
+        ...(runtimeIdentity && proof.status !== 'NotRun' ? { runtimeIdentity } : {}),
         status: proof.status, expectedMet: proof.status === 'Passed',
         owner: test.owner, host: test.location, evidenceRef: retainedPayloadReference(ref),
         activity: proof.status === 'NotRun' ? 'blocked' : 'complete',

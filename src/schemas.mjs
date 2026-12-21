@@ -1,17 +1,33 @@
 import path from 'node:path';
 import { choice, digest, id, object, requireThat, strings, text } from './core.mjs';
 import { validateEffect } from './authority.mjs';
-import { validatePullRequestObservation, validateRepositoryObservation } from './repository-observations.mjs';
+import { pullRequestObservationVerification, validatePullRequestObservation,
+  validateRepositoryObservation } from './repository-observations.mjs';
 import { validateCurrentExecutionIdentity, validateExecutionResultIdentity } from './provider-adapters.mjs';
 import { hasImmutableArtifactIdentity } from './current-evidence.mjs';
 import { validateArtifactResultIdentity } from './external-results.mjs';
 import { validateObjectReference } from './validation-catalog.mjs';
 import { validateResetBarrier } from './validation-evidence.mjs';
+import { validateRuntimeDraftRecord, validateRuntimeIdentity } from './runtime-validation.mjs';
 import { PR_DESCRIPTION_FIELDS, validatePrDescriptionBinding } from './pr-description.mjs';
+import { validateDelegatedDocReviewBinding, validateEventStructure } from './doc-review.mjs';
 
 const FIELDS = {
-  event: ['schemaVersion', 'sequence', 'kind', 'effect', 'sourceReceiptId', 'sourceReceiptDigest', 'inputDigest', 'sessionId', 'repositoryIds', 'snapshots', 'occurredAt', 'digest'],
-  'pending-decision': ['sessionId', 'kind', 'effect', 'snapshots', 'policyGeneration'],
+  event: ['schemaVersion', 'sequence', 'kind', 'effect', 'sourceReceiptId', 'sourceReceiptDigest', 'inputDigest', 'delegatedDocReview', 'sessionId', 'repositoryIds', 'snapshots', 'occurredAt', 'digest'],
+  'pending-decision': ['sessionId', 'kind', 'effect', 'snapshots', 'policyGeneration', 'delegatedDocReview'],
+  'doc-review': ['schemaVersion', 'sequence', 'scope', 'roleKey', 'roles', 'state', 'status', 'sessionId',
+    'startupGenerationId', 'startupConfigDigest', 'snapshotSetDigest', 'artifactCount',
+    'memberRepositoryIds', 'memberRepositoryIdsDigest', 'memberRepositoryCount', 'manifestRevision',
+    'preparedAt', 'finalizedSequence', 'finalizedAt', 'invalidatedAt',
+    'findingsCount', 'summary', 'requestedModel', 'requestedReasoningEffort', 'parentSessionModel',
+    'plannedEffectiveModel', 'plannedEffectiveReasoningEffort', 'plannedFallbackUsed',
+    'effectiveModel', 'effectiveReasoningEffort', 'modelConfirmed', 'fallbackUsed', 'fallbackReason',
+    'fallbackCategory', 'fallbackDispatched', 'runtimeFallbackCategory', 'runtimeFallbackReason', 'fallbackFailureId',
+    'reviewingSessionId', 'reviewingStartupGenerationId', 'reviewingStartupConfigDigest',
+    'entryPerDocReviewId', 'enteredViaChangesRequired', 'phaseGeneration',
+    'candidateCycleId', 'candidateIdentity', 'comparisonBasesDigest', 'reviewer', 'observedReview',
+    'passKind', 'observedPassKind', 'findingReviewId', 'findingProof', 'focusedPassReviewId', 'dispatchPromptDigest',
+    'terminalObservationDigest'],
   operation: ['sessionId', 'repositoryId', 'bindingKey', 'class', 'action', 'target', 'status', 'correlationKey',
     'requestFingerprint', 'effectFingerprint', 'intent', 'createdAt', 'dispatchBound', 'cycleId', 'candidateDigest', 'artifactId',
     'retryOverrideId', 'priorUncertainOperationId', 'dispatchStartedAt', 'handle', 'evidenceRef', 'expectedMet', 'providerStatus', 'updatedAt', 'candidateStamp',
@@ -24,11 +40,14 @@ const FIELDS = {
     'deployments', 'reviewRef', 'step', 'pendingPlanSync', 'cause', 'createdAt', 'lastEvidenceSequence',
     'assuranceInvalidated', 'invalidatedEnvironments',
     'environmentInvalidationSequences', 'lastDeploymentSequence', 'storageVersion',
-    'testCatalogRef', 'testOutcomeRef', 'resultBarriers'],
+    'testCatalogRef', 'testOutcomeRef', 'resultBarriers', 'automaticReview', 'reviewSpecDigest',
+    'candidateReviewSequence'],
   'test-evidence': ['sequence', 'cycleId', 'testId', 'testSpecDigest', 'candidateDigest', 'environment', 'implementation',
     'status', 'observedAt', 'activity', 'evidenceRef', 'runId', 'artifactId', 'deploymentId', 'operationId', 'expectedMet', 'owner', 'host', 'eventId',
     'configDigest', 'executionSources', 'executionSourceDigest', 'retainedPayloadRef', 'operationDigest', 'operationState',
-    'sourceObservedAt', 'sourceSequence', 'executionProducerKey', 'sourceStartedAt', 'sourceCompletedAt', 'sourceExpiresAt'],
+    'sourceObservedAt', 'sourceSequence', 'executionProducerKey', 'sourceStartedAt', 'sourceCompletedAt', 'sourceExpiresAt',
+    'runtimeIdentity'],
+  'runtime-draft-report': ['repositoryId', 'sourceRevision', 'cycleId', 'observedAt', 'runtimeReport', 'section'],
   artifact: ['sequence', 'selectedAt', 'cycleId', 'artifactId', 'environment', 'sourceDigest', 'configDigest', 'buildRunId', 'name', 'artifactType', 'evidenceRef', 'status',
     'repositoryId', 'localRepositoryPath', 'remoteRepositoryURL',
     'provider', 'connection', 'repositoryRef',
@@ -41,9 +60,9 @@ const FIELDS = {
   'audit-reference': ['eventId', 'eventDigest', 'repositoryId', 'commit'],
   'pr-intent': ['provider', 'connection', 'repositoryId', 'sourceRef', 'targetRef', 'sourceRevision', 'targetRevision',
     'draft', 'scope', 'status', 'createdAt', 'prRecordId',
-    'localRepositoryPath', 'remoteRepositoryURL', 'sourceRepositoryURL', 'target',
+    'localRepositoryPath', 'remoteRepositoryURL', 'sourceRepositoryURL', 'sourceRepositoryIdentity', 'target',
     'class', 'prId', 'descriptionDigest', 'coverageDigest',
-    'previousDescriptionDigest', 'descriptionVersion', 'operationId'],
+    'previousDescriptionDigest', 'descriptionVersion', 'operationId', 'runtimeReportId', 'runtimeCleanupDigest'],
   pr: ['provider', 'connection', 'repositoryId', 'sourceRef', 'targetRef', 'sourceRevision', 'targetRevision',
     'draft', 'prId', 'url', 'state', 'evidenceRef', 'autoMerge', 'scope', 'mergeRevision'],
   'pr-facts': ['prRecordId', 'policyVersion', 'sourceRevision', 'targetRevision', 'requiredChecks', 'checks',
@@ -53,13 +72,29 @@ const FIELDS = {
     'observedAt', 'evidenceRef'],
   'pr-observation': ['repositoryId', 'localRepositoryPath', 'remoteRepositoryURL',
     'provider', 'connection', 'repositoryRef', 'pullRequestRef', 'sourceRepositoryURL',
-    'sourceBranchRef', 'targetBranchRef', 'sourceRevision', 'targetRevision',
+    'sourceRepositoryIdentity',
+    'sourceBranchRef', 'targetBranchRef', 'sourceRevision', 'targetRevision', 'draftDescriptionDigest',
     'state', 'sequence', 'previousObservationKey', 'observedAt', 'evidenceRef'],
 };
 export function validateRecord(record) {
   requireThat(FIELDS[record?.type], 'SCHEMA', 'Unknown local record type');
   object(record, ['type', 'id', 'workItemId', ...FIELDS[record.type]], ['type', 'id', 'workItemId']);
   id(record.id); id(record.workItemId);
+  if (record.type === 'runtime-draft-report') validateRuntimeDraftRecord(record);
+  if (record.type === 'pr-intent' && record.sourceRepositoryIdentity !== undefined) {
+    const fields = ['provider', 'connection', 'repositoryRef'];
+    object(record.sourceRepositoryIdentity, fields, fields);
+    for (const field of fields) text(record.sourceRepositoryIdentity[field], `PR source ${field}`);
+  }
+  if (record.type === 'pr-intent' &&
+      (record.runtimeReportId !== undefined || record.runtimeCleanupDigest !== undefined)) {
+    if (record.runtimeReportId !== undefined) id(record.runtimeReportId, 'runtime draft report ID');
+    if (record.runtimeCleanupDigest !== undefined) requireThat(
+      typeof record.runtimeCleanupDigest === 'string' && /^[a-f0-9]{64}$/u.test(record.runtimeCleanupDigest),
+      'SCHEMA', 'Invalid outstanding runtime cleanup digest');
+    requireThat(record.draft === true && record.descriptionDigest !== undefined, 'SCHEMA',
+      'Runtime report or cleanup identity requires a draft PR description binding');
+  }
   if (record.type === 'pr-intent' &&
       PR_DESCRIPTION_FIELDS.some(field => record[field] !== undefined)) {
     validatePrDescriptionBinding(Object.fromEntries(PR_DESCRIPTION_FIELDS
@@ -74,31 +109,24 @@ export function validateRecord(record) {
     id(record.repositoryId, 'repository ID');
     const { type, id: recordId, workItemId, repositoryId, ...observation } = record;
     void type; void recordId; void workItemId; void repositoryId;
-    const verification = {
-      canonicalLocalRepositoryPath: observation.localRepositoryPath,
-      verifiedRemoteRepositoryURL: observation.remoteRepositoryURL,
-      verifiedProvider: observation.provider,
-      verifiedConnection: observation.connection,
-      verifiedRepositoryRef: observation.repositoryRef,
-      ...(record.type === 'repository-observation' &&
-        observation.verifiedBranch !== undefined ?
-        { verifiedBranch: observation.verifiedBranch } : {}),
-      ...(record.type === 'pr-observation' ? {
-        verifiedPullRequestRef: observation.pullRequestRef,
-        ...(observation.sourceRepositoryURL === undefined ? {} :
-          { verifiedSourceRepositoryURL: observation.sourceRepositoryURL }),
-      } : {}),
-    };
     if (record.type === 'repository-observation') {
       requireThat(record.id ===
         `repository-observation-${digest(observation).slice(0, 40)}`,
       'SCHEMA', 'Repository observation ID does not match its evidence');
-      validateRepositoryObservation(observation, verification);
+      validateRepositoryObservation(observation, {
+        canonicalLocalRepositoryPath: observation.localRepositoryPath,
+        verifiedRemoteRepositoryURL: observation.remoteRepositoryURL,
+        verifiedProvider: observation.provider,
+        verifiedConnection: observation.connection,
+        verifiedRepositoryRef: observation.repositoryRef,
+        ...(observation.verifiedBranch === undefined ? {} :
+          { verifiedBranch: observation.verifiedBranch }),
+      });
     } else {
       requireThat(record.id ===
         `pr-observation-${digest(observation).slice(0, 40)}`,
       'SCHEMA', 'Pull request observation ID does not match its evidence');
-      validatePullRequestObservation(observation, verification);
+      validatePullRequestObservation(observation, pullRequestObservationVerification(observation));
     }
   }
   if (['event', 'pending-decision'].includes(record.type)) {
@@ -116,11 +144,97 @@ export function validateRecord(record) {
       if (snapshot.git) object(snapshot.git, ['repositoryId', 'commit', 'blob', 'path'], ['repositoryId', 'commit', 'blob', 'path']);
     }
   }
+  if (record.type === 'pending-decision' && record.delegatedDocReview !== undefined) {
+    validateDelegatedDocReviewBinding(record.delegatedDocReview, {
+      sessionId: record.sessionId,
+      kind: record.kind,
+      effect: record.effect,
+    });
+  }
   if (record.type === 'event') {
-    for (const field of FIELDS.event) requireThat(record[field] !== undefined, 'SCHEMA', `Effective event missing ${field}`);
-    requireThat(record.schemaVersion === 1 && Number.isSafeInteger(record.sequence) && record.sequence > 0, 'SCHEMA', 'Invalid event version or sequence');
-    const { digest: expected, ...content } = record;
-    requireThat(expected === digest(content), 'DIGEST', 'Effective event content digest mismatch');
+    validateEventStructure(record);
+  }
+  if (record.type === 'doc-review') {
+    requireThat(record.schemaVersion === 1 && Number.isSafeInteger(record.sequence) && record.sequence > 0,
+      'SCHEMA', 'Invalid doc-review schema version or sequence');
+    choice(record.scope, ['per-doc', 'final-3doc', 'candidate'], 'review scope');
+    if (record.comparisonBasesDigest !== undefined) {
+      requireThat(record.scope === 'candidate' && /^[a-f0-9]{64}$/u.test(record.comparisonBasesDigest),
+        'SCHEMA', 'Comparison base digest must identify the candidate review bases');
+    }
+    if (record.scope === 'candidate') {
+      id(record.candidateCycleId, 'candidate review cycle');
+      requireThat(record.roleKey === 'candidate' && record.reviewer &&
+        /^[a-f0-9]{64}$/u.test(record.candidateIdentity), 'SCHEMA',
+      'Candidate review must identify its cycle, inputs, and selected reviewer');
+      if (record.status === 'Passed') requireThat(record.observedReview === true, 'SCHEMA',
+        'A passing candidate review requires a correlated observed result');
+    }
+    choice(record.state, ['prepared', 'finalized', 'superseded'], 'doc-review state');
+    if (record.passKind !== undefined) choice(record.passKind, ['full', 'focused'], 'review pass kind');
+    if (record.dispatchPromptDigest !== undefined) {
+      requireThat(record.passKind && /^[a-f0-9]{64}$/u.test(record.dispatchPromptDigest),
+        'SCHEMA', 'Review prompt digest requires a valid pass kind and SHA-256');
+    }
+    if (record.observedPassKind !== undefined) {
+      choice(record.observedPassKind, ['full', 'focused'], 'observed review pass kind');
+      requireThat(record.state === 'finalized' && record.observedReview === true &&
+        record.observedPassKind === record.passKind, 'SCHEMA', 'Observed review breadth must match the finalized attempt');
+    }
+    if (record.terminalObservationDigest !== undefined) {
+      requireThat(record.scope === 'candidate' && record.observedPassKind &&
+        /^[a-f0-9]{64}$/u.test(record.terminalObservationDigest),
+      'SCHEMA', 'Terminal observation digest requires an observed candidate review');
+    }
+    for (const key of ['findingReviewId', 'focusedPassReviewId']) {
+      if (record[key] === undefined) continue;
+      requireThat(/^doc-review-[a-f0-9]{40}$/u.test(record[key]) &&
+        record[key] !== record.id, 'SCHEMA', `Invalid ${key} reference`);
+    }
+    if (record.findingProof !== undefined) {
+      const fields = ['findingSequence', 'findingObservationDigest',
+        ...(record.scope === 'candidate' ? ['candidateCycleId', 'findingCandidateDigest'] : [])];
+      object(record.findingProof, fields, fields);
+      const proof = record.findingProof;
+      requireThat(record.findingReviewId && Number.isSafeInteger(proof.findingSequence) &&
+        proof.findingSequence > 0 && proof.findingSequence < record.sequence &&
+        /^[a-f0-9]{64}$/u.test(proof.findingObservationDigest), 'SCHEMA',
+      'Finding proof must bind an earlier observed review');
+      if (record.scope === 'candidate') {
+        id(proof.candidateCycleId, 'finding review cycle');
+        requireThat(/^[a-f0-9]{64}$/u.test(proof.findingCandidateDigest), 'SCHEMA',
+          'Finding proof must bind the original candidate content');
+      }
+    }
+    if (record.passKind === 'focused' || record.focusedPassReviewId !== undefined) {
+      requireThat(record.findingReviewId && (record.passKind === 'focused' ?
+        record.focusedPassReviewId === undefined : record.passKind === 'full'),
+      'SCHEMA', 'Focused reviews and full confirmations must bind the latest finding set');
+    } else requireThat(record.findingReviewId === undefined, 'SCHEMA',
+      'An initial full review cannot bind a finding set');
+    if (record.status === 'Passed' && record.findingReviewId) requireThat(record.observedReview === true,
+      'SCHEMA', 'A focused or confirming pass requires a correlated observed result');
+    requireThat(/^[a-f0-9]{64}$/u.test(record.snapshotSetDigest), 'SCHEMA', 'Invalid doc-review snapshotSetDigest');
+    if (record.state === 'finalized') {
+      choice(record.status, ['Passed', 'ChangesRequired', 'Blocked'], 'doc-review verdict');
+      requireThat(Number.isSafeInteger(record.finalizedSequence) && record.finalizedSequence > 0,
+        'SCHEMA', 'Finalized doc-review requires finalizedSequence');
+      requireThat(Number.isSafeInteger(record.findingsCount) && record.findingsCount >= 0,
+        'SCHEMA', 'Finalized doc-review requires non-negative integer findingsCount');
+      if (record.status === 'Passed') {
+        requireThat(record.findingsCount === 0, 'SCHEMA', 'Passed doc-review requires findingsCount === 0');
+      } else if (record.status === 'ChangesRequired') {
+        requireThat(record.findingsCount > 0, 'SCHEMA', 'ChangesRequired doc-review requires findingsCount > 0');
+      }
+      text(record.effectiveModel, 'effectiveModel', 200);
+      text(record.effectiveReasoningEffort, 'effectiveReasoningEffort', 64);
+      requireThat(typeof record.modelConfirmed === 'boolean', 'SCHEMA', 'modelConfirmed must be a boolean');
+      requireThat(typeof record.fallbackUsed === 'boolean', 'SCHEMA', 'fallbackUsed must be a boolean');
+      id(record.reviewingSessionId, 'reviewingSessionId');
+      id(record.reviewingStartupGenerationId, 'reviewingStartupGenerationId');
+      requireThat(/^[a-f0-9]{64}$/u.test(record.reviewingStartupConfigDigest), 'SCHEMA',
+        'Invalid reviewingStartupConfigDigest');
+    }
   }
   if (record.type === 'operation') {
     if (record.executionSourceRef !== undefined) {
@@ -234,6 +348,11 @@ export function validateRecord(record) {
   if (record.type === 'cycle') {
     requireThat(Number.isSafeInteger(record.generation) && record.generation > 0 && Array.isArray(record.sources), 'SCHEMA', 'Invalid validation-cycle schema');
     for (const field of ['candidateDigest', 'configDigest', 'testSpecDigest']) text(record[field], field);
+    if (record.automaticReview !== undefined) requireThat(typeof record.automaticReview === 'boolean',
+      'SCHEMA', 'Validation cycle review mode must be boolean');
+    if (record.candidateReviewSequence !== undefined) requireThat(record.automaticReview === true &&
+      Number.isSafeInteger(record.candidateReviewSequence) && record.candidateReviewSequence > 0,
+    'SCHEMA', 'Invalid automatic candidate review supersession sequence');
     if (record.storageVersion === 2) {
       requireThat(record.tests === undefined && record.results === undefined &&
         record.resultBarriers === undefined, 'SCHEMA', 'Referenced cycles cannot embed definitions or results');
@@ -257,6 +376,12 @@ export function validateRecord(record) {
   }
   if (record.type === 'test-evidence') {
     choice(record.status, ['NotRun', 'Passed', 'Failed'], 'test outcome');
+    if (record.runtimeIdentity !== undefined) {
+      validateRuntimeIdentity(record.runtimeIdentity);
+      requireThat(record.environment === 'local' && record.status !== 'NotRun' &&
+        record.sourceCompletedAt && record.retainedPayloadRef, 'EVIDENCE',
+      'Local runtime identity requires independently retained terminal execution evidence');
+    }
     if (record.retainedPayloadRef !== undefined) validateObjectReference(record.retainedPayloadRef);
     const sourceFields = ['sourceObservedAt', 'sourceSequence', 'executionProducerKey',
       'sourceStartedAt', 'sourceCompletedAt', 'sourceExpiresAt'];

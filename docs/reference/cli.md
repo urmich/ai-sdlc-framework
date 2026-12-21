@@ -202,6 +202,9 @@ Common options:
 | `--commit FULL_SHA` | Reachable commit for `audit record` |
 | `--offset N`, `--limit N` | Read-only `status`/`check` inventory pages; offset is 0–1,000,000, limit is 1–1000 (default 100). With `check --finding N`, offset counts Unicode characters in the serialized sanitized finding (up to its length), and limit is 1–65,536 (default 65,536). |
 | `--finding N` | Read-only `check KIND` detail for zero-based finding index N; invalid or out-of-range indices fail explicitly |
+| `--delegated` | Explicit delegated document-phase approval mode for `decision prepare` / `decision apply` (requires `SDLC_AUTO_DOC_REVIEW` active at `sessionStart` and passing `doc-review` records) |
+| `--scope SCOPE` | Document review scope for `doc-review prepare` (`per-doc` or `final-3doc`) |
+| `--role ROLE` | Document role for `doc-review prepare --scope per-doc` (`requirements`, `test-plan`, `technical-design`) |
 
 In JSON commands, the equivalent context fields are `workItemId`, `sessionId`,
 `repositoryId` and (where relevant) `cwd`. Do not reuse a session identifier
@@ -363,6 +366,139 @@ effect; no CLI command or host method implicitly dispatches or retries it.
   current-cycle evidence, audited inactive authority and resolved blockers;
   retain uncertain/in-progress operations and active dependencies.
 
+### Autonomous document review (`SDLC_AUTO_DOC_REVIEW`)
+
+Opt-in startup environment variables captured exclusively by the `sessionStart`
+hook into immutable per-session `startupGenerations[]` (manual/agent-invoked
+`hook sessionStart` is marked `direct-uncredited` and cannot enable autonomous
+mode):
+
+- `SDLC_AUTO_DOC_REVIEW`: `1`, `true`, `yes`, or `on` (case-insensitive) enables
+  automatic specification and candidate review for that startup generation; unset, empty, `0`,
+  `false`, `no`, `off`, or any unrecognized value fails closed to disabled.
+- `SDLC_DOC_REVIEW_MODEL`: optional reviewer subagent model ID. Invalid or
+  unsupported values fall back to the active session model with a warning.
+- `SDLC_DOC_REVIEW_REASONING_EFFORT`: optional reasoning effort level (`none`,
+  `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, case-insensitive). Invalid
+  or unsupported values fall back to the session default reasoning level with a
+  warning.
+
+Automatic writers must initialize or resume in a dedicated linked worktree on
+a uniquely checked-out feature branch. The framework rejects a primary
+checkout, a detached or shared branch, a known default branch, or a checkout
+reserved by other active work even if its branch was switched.
+Each mapped repository must meet the same rule. Ordinary interactive bindings
+and read-only reviews remain available. The reservation in Git common metadata
+applies across local Copilot homes; it is not a cross-host lock or remote
+publication permission.
+
+Commands:
+
+- `doc-review prepare`: `{workItemId,sessionId,scope:'per-doc'|'final-3doc',role?,parentSessionModel?,reviewer?}`
+  (or `--scope`/`--role`). Captures a content-addressed snapshot set of all
+  registered materialized artifacts in scope (including `manifest.revision` and
+  bound `memberRepositoryIds`), persists a `prepared` `doc-review` record with
+  an immutable `attemptId`, and returns `dispatchPlan` (`dispatchModel`,
+  `dispatchReasoningEffort`, `effectiveModel`, `effectiveReasoningEffort`,
+  `modelConfirmed`, `fallbackUsed`, `fallbackReason`, `reviewerObjective`) plus
+  `artifactLocators` with the verified input references (`snapshot.path`,
+  `snapshot.sha256`, and `snapshot.format`).
+  Select an enabled, independent capability that fits the current review
+  objective and has unattended invocation, read access and observable results.
+  Supply `reviewer: {agentType,rationale}` for a selected subagent on the
+  supported host dispatch adapter. An unsupported adapter cannot receive credit.
+  Supply `parentSessionModel` when known so a fallback can select it. If that
+  same model was rejected as unavailable for this reviewer, the fallback
+  omits the model override instead of repeating it. Dispatch
+  with only the non-null `dispatchModel` and `dispatchReasoningEffort` as
+  `model` and `reasoning_effort`. Omit an override when its value is null.
+  `final-3doc` is valid only in `technical-design`. First entry requires a
+  current observed full `per-doc` pass. After holistic findings, follow the
+  focused loop while that entry pass remains unsuperseded.
+- `doc-review finalize`: `{workItemId,sessionId,attemptId,status:'Passed'|'ChangesRequired'|'Blocked',findingsCount,summary,effectiveModel,effectiveReasoningEffort,modelConfirmed,fallbackUsed,fallbackCategory?,fallbackReason?}`.
+  Dispatch the prepare result's `dispatchPlan.prompt` exactly as returned.
+  It already requests `verdict`, `findingsCount`, and actionable findings.
+  Non-blocked finalization must match the verdict, count, and effective
+  model/effort recorded by the host completion hook. When the model override
+  is omitted, use the model confirmed by the completion hook from a matching
+  terminal host response with `modelConfirmed: true`. Without that confirmation,
+  use `session-default` with `modelConfirmed: false`. An acknowledgment,
+  supplemental metadata, or reviewer-authored claim cannot confirm a model.
+  If recording `Blocked`
+  without a correlated verdict, use `session-default` for both effective fields
+  and `modelConfirmed: false`; preparation alone does not prove execution.
+  For review inputs and `decision prepare|apply --delegated`, pass
+  `--input-json` with one literal JSON argument to avoid writing a scratch
+  input file. It cannot be combined with `--input-file`. In Bash and
+  PowerShell 7.3+ with native argument preservation, put the single-quoted
+  JSON object last. To represent an ASCII apostrophe, use `'\''` in Bash or
+  `''` in PowerShell. In PowerShell, ordinary Unicode is allowed within JSON
+  strings, but command syntax outside the payload must be ASCII. Use JSON
+  escapes such as `\u2019` and `\u2028` for smart quotes and line separators.
+  The hook checks command text, not the running shell's argument-passing
+  mode. Use a preserving launcher such as direct Node in Standard mode (or
+  Windows mode for `node.exe`). ASCII JSON escapes do not fix native
+  argument quoting: in Windows PowerShell 5.1, Legacy mode, or through a
+  `.cmd` shim, use `--input-file` or supported stdin.
+  With no fallback, omit `fallbackReason` and `fallbackCategory`. When
+  `fallbackUsed` is true, supply a nonempty, safe `fallbackReason`.
+  If the attempt recorded a runtime rejection, `fallbackCategory` is
+  required and must exactly match its recorded `model-unavailable` or
+  `effort-unavailable` value, including after recovery. Use the hook's retry
+  instruction or the `sdlc resume` next action for the same attempt; do not
+  substitute `runtime-fallback`. Other supported categories are
+  `invalid-config` and `runtime-fallback`.
+  Finalization verifies the current artifact snapshot set still matches the
+  prepared attempt and records the structured verdict (clearing pending
+  delegated decisions on `ChangesRequired` or `Blocked`).
+- `doc-review status`: `{workItemId,sessionId?}`. Reports active session
+  startup configuration, latest authoritative `doc-review` records per role and
+  `final-3doc`, and any open `prepared` attempts.
+- `decision prepare --delegated` / `decision apply --delegated`: prepares and
+  applies delegated `approval` transitions strictly for `requirements -> test-design`,
+  `test-design -> technical-design`, and `technical-design -> coding`, binding
+  `delegatedDocReview` provenance to observed full passes (including both
+  `per-doc` and `final-3doc` for `technical-design -> coding`). An unobserved
+  historical pass can support compatible audit replay, not a new transition.
+  This never credits
+  candidate Review or grants push, PR, deployment, or merge permission.
+- `candidate-review prepare`: `{workItemId,sessionId,reviewer:{agentType,rationale},parentSessionModel?}`.
+  After the automatic cycle's full local checkpoint passes, returns the
+  frozen candidate identity, source revisions, comparison bases,
+  specification snapshots, and a dispatch plan for an independent code
+  reviewer. Review changed code and tests across each pinned member comparison,
+  including earlier commits and effective working changes, plus the unchanged
+  behavior in their blast radius. Do not review unrelated code. If the
+  intended/default target or its unique local merge-base is unavailable, report the blocker;
+  do not substitute the previous commit. For a local-only repository,
+  configure the known `defaultBranch` as a full ref. Do not dispatch the
+  specification reviewer merely because it is available.
+- Both review prepare commands distinguish the artifact scope from the breadth
+  of the next review (`passKind: "full" | "focused"`). For candidate code, the
+  compatible `"full"` value means impacted-scope review, not repository-wide
+  review. Use the complete emitted
+  `dispatchPlan.prompt`, which binds the attempt ID, pass kind, exact scope
+  and structured data references. The header alone or a prompt with added
+  instructions does not match. Review the content-addressed specification
+  snapshots in the request, not mutable source paths. The candidate Test Plan
+  snapshot contains the Markdown or JSON definition checked against the
+  cycle. After findings, the prompt limits review to the
+  latest actionable findings, their fixes, applicable regressions and directly
+  affected behavior, with the specifications as context.
+  A clean focused pass permits a fresh independent review on the same frozen
+  inputs: complete document scope for specification review, impacted scope for
+  candidate code. Focus does not qualify for phase advancement or candidate
+  Review. Changed inputs invalidate that confirmation. If confirmation finds
+  new issues, repeat the focused loop.
+- `candidate-review finalize` uses the same fields and exact-prompt contract
+  as document review. The independent reviewer returns `findings` as an array
+  of actionable strings, one per counted blocking finding (empty on `Passed`).
+  `candidate-review status` shows the current attempt and observed verdict.
+  `ChangesRequired` requires a new validated candidate before another pass.
+  An exact observed impacted-scope pass completes automatic candidate Review
+  without a user receipt and grants no external authority. Interactive Review uses the
+  existing user-confirmed `review-result` instead.
+
 Default branch identity comes from the symbolic remote HEAD or explicit
 repository policy `defaultBranch`; the framework does not guess `main`.
 A local-only repository remains usable with an explicit base-branch policy
@@ -440,7 +576,7 @@ permission is captured.
 
 ### Local validation and environment records
 
-`cycle start` takes `{workItemId,configDigest,cause}` and derives every in-scope
+`cycle start` takes `{workItemId,configDigest,cause,sessionId?}` and derives every in-scope
 test from the canonical Test Plan. An optional `tests` array is accepted only
 when it exactly matches the complete canonical definitions; callers cannot omit
 or redefine required tests. Each required test has this execution shape:
@@ -686,6 +822,31 @@ the active facts. The result includes exact bytes, parsed facts and
   Reuses one appropriate match, blocks ambiguity, and returns publication intent.
   Publication decisions retain their normal scope/lifetime semantics; once-only
   authority cannot be reused by a second PR operation.
+  For an early document-only draft, pass `earlyDraft: true` and its exact
+  `paths` to both PR and operation preparation.
+- `pr description-prepare`: `{workItemId,repositoryId,sourceRevision,class,body,
+  descriptionVersion?,runtimeReportId?,draft?,removeRuntimeSection?}` renders
+  a transient description and its exact publication binding. For a normal automatic draft, pass
+  `runtimeReportId: runtimeReport.id` from `pr runtime-report`. Pass the same
+  original `body`, `descriptionVersion` (updates only), and `runtimeReportId`
+  as the `description` object to `pr prepare`. The runtime report is rendered
+  first; an update replaces only the owned runtime and Requirements Coverage
+  sections and binds the provider's original body digest and version.
+  The report must bind the current qualifying candidate Review.
+  If the report or that Review is superseded before dispatch, regenerate the report and description
+  from the current report and obtain authority for the new exact body.
+  For a draft that does not require a new runtime report, pass `draft: true`
+  and omit `runtimeReportId`. Outstanding cleanup is disclosed even after
+  opt-out, with a digest of all current obligations. This grants no
+  runtime or Review credit. If cleanup changes, regenerate the description
+  and obtain authority for its new body. A draft update replaces the old
+  disclosure or removes it once no cleanup remains.
+  After separate provider-side promotion, a description update with
+  `draft: false` preserves the existing runtime section byte-for-byte, or
+  removes it when `removeRuntimeSection: true` is passed to both description
+  preparation and `pr prepare`'s `description`. Supply the original provider
+  body and version either way. Neither option credits a runtime report, and
+  these description updates cannot promote a draft.
 - `pr create-result`: `{workItemId,pr,intentId,operationId}` after a recorded
   create. Equal branch names in a fork require the exact prepared intent,
   causally proven operation, and separately verified current source/hosted
@@ -704,9 +865,60 @@ the active facts. The result includes exact bytes, parsed facts and
   exact immutable association for that check, not merely another check sharing
   the same run. A mergeContext
   supplies sourceRevision, targetRevision, mergeRevision and provider evidenceRef.
-- `pr evaluate`: `{workItemId,environment,repositoryId?,
-  localRepositoryPath?,remoteRepositoryURL?,prRecordId?,sourceRevision?,
-  targetRevision?,policyVersion?,policy?,requireArtifact?,artifactId?}`.
+- `pr runtime-report`: supply `{repositoryId,attempt:{status,reason?},cleanup:{status,reason?,settles?,resolves?}}`
+  on stdin for the bound work item. After current qualifying candidate Review and
+  **before** setup can create resources, use `attempt.status: "Preparing"` and
+  `cleanup.status: "Unverified"` with safe reasons identifying the scenario
+  and teardown plan. This durably opens a new cleanup obligation, not a
+  publishable outcome. To recover after interruption, supply `{repositoryId}`
+  only to read the stored `runtimeReport` and any `unresolvedCleanupReportId`.
+  After the attempt and teardown, record `Completed`, `Failed` or `Blocked`;
+  cleanup status is `Passed`, `Failed`, `NotNeeded` or `Unverified`.
+  Set `cleanup.settles` to the latest `Preparing` report ID when reporting
+  that attempt's outcome. This settles only that preparation: a successful
+  retry still discloses earlier failed or unverified cleanup. Do not supply
+  `settles` and `resolves` together. A pending preparation cannot be replaced
+  by another preparation or by a report that omits its settlement. The owner
+  may instead verify all cleanup through the cleanup-only recovery below.
+  If the preparation's source, validation cycle or qualifying Review is no
+  longer current, linked settlement records cleanup for the original source
+  and cycle only. It cannot qualify the draft for the new candidate.
+  A linked pass requires independently observed execution beginning after that
+  preparation. Report refreshes and cleanup-only recovery retain the applicable
+  boundary; they cannot reuse an earlier pass to settle a retry.
+  `Failed` or `Blocked` attempts and `Failed` or `Unverified` cleanup require a
+  concrete, safe, single-line reason (at most 300 UTF-8 bytes). Caller
+  observations describe missing or failed testing; only admitted evidence
+  for the committed candidate, from after its current independent Review,
+  establishes a test pass. Returns `section`, `sourceRevision`, `testingStatus`,
+  `cleanupStatus`, `runtimeReady` (runtime and cleanup criteria only), and
+  `runtimeReport` for subsequent sign-off. A report without a qualifying
+  candidate Review is diagnostic only and cannot be used for draft publication.
+  Include the section prominently in the authorized draft description for the
+  matching source revision even if runtime evidence or cleanup is incomplete.
+  `cleanupStatus` describes the publishing member. The section discloses
+  unresolved cleanup in other members separately; that also makes
+  `runtimeReady` false. If outstanding cleanup changes before publication,
+  refresh the report and obtain authorization for the updated description.
+  The offline helper replaces the repository's current local report and
+  retains superseded reports as history. When it returns an
+  `unresolvedCleanupReportId`, a later `NotNeeded` or unrelated `Passed` does
+  not clear it, even for a new candidate. Only after verifying removal of
+  **all** outstanding test-owned resources, report `cleanup.status: "Passed"`
+  in the originating member with `cleanup.resolves` set to the returned
+  `unresolvedCleanupReportId`. For cleanup-only recovery, omit `attempt`.
+  This records the originating member's attestation even after a candidate
+  change or opt-out, but grants no runtime or Review credit and is not a
+  publishable outcome. A stale ID is rejected. An outcome retry on
+  unchanged inputs returns the same report ID; refreshing only the disclosure of
+  other members does not replace a local unresolved cleanup reference.
+  Cleanup is a test-owner attestation, not independent verification by the
+  CLI. The helper does not run teardown, write remotely, or grant publication,
+  push, update, promotion, merge or deployment authority.
+- `pr evaluate`: `{workItemId,environment?,purpose?,repositoryId?,
+  localRepositoryPath?,remoteRepositoryURL?,prRecordId?,prId?,sourceRevision?,
+  targetRevision?,policyVersion?,policy?,requireArtifact?,artifactId?,
+  runtimeReport?}`. For deployment readiness, supply `environment`.
   When `requireArtifact` is true, the actual local checkout path and hosted URL
   must match the artifact currently selected for that environment; leaving
   either out, using a superseded selection, or using an invalidated cycle
@@ -718,6 +930,25 @@ the active facts. The result includes exact bytes, parsed facts and
   current successful PR validation; DEV/STAGING apply configured prerequisites.
   Provider `reviews` are separate from framework candidate Review via `/review`.
   Facts older than one minute require a fresh provider read before dependent work.
+- For ready-to-merge sign-off, use `pr evaluate` with `purpose: "sign-off"` and
+  omit `environment` and `requireArtifact`. Supply `prRecordId` (the local
+  observation record ID) and `prId` (the observation's hosted `pullRequestRef`).
+  Pass the matching `repositoryId`, `localRepositoryPath` and
+  `remoteRepositoryURL`, plus the observed `sourceRevision`, `targetRevision`
+  and `policyVersion`. This checks provider validation without requiring a
+  merge or deployable artifact. Automatic sign-off also requires
+  the exact current locally validated and independently reviewed candidate,
+  plus passing actual runtime cases and the current `runtimeReport` from
+  `pr runtime-report`. This binds the attempt and the test owner's observed
+  cleanup status to the PR source, validation cycle, qualifying candidate Review,
+  and passing runtime evidence. Outstanding cleanup in any member blocks
+  sign-off. A current post-Review failed or blocked attempt does not prevent
+  authorized draft publication. Set Test Plan Level to `runtime`; an
+  authorized local runtime uses `post-review`, while DEV/STAGING retains
+  deployment-bound evidence and environment authorization. For local runtime
+  evidence use an existing trusted execution import binding the verified
+  artifact SHA-256 and opaque runtime instance and target. Missing or failed
+  evidence gives an explicit gap, not permission to merge.
 
 Readiness is not authority to publish, merge or deploy, and CI success is not an
 artifact. PR validation itself has no circular prior-validation prerequisite.

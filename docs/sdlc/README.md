@@ -10,6 +10,12 @@ records, not current passing evidence or user-facing tutorials.
 | Repository evidence | [Requirements](repository-evidence/requirements.md) | [Test Plan](repository-evidence/test-plan.md) | [Design](repository-evidence/technical-design.md) |
 | Test performance | [Requirements](test-performance/requirements.md) | [Test Plan](test-performance/test-plan.md) | [Design](test-performance/technical-design.md) |
 | Public readiness | [Requirements](public-readiness/requirements.md) | [Test Plan](public-readiness/test-plan.md) | [Design](public-readiness/technical-design.md) |
+| Automatic specification and candidate review, runtime sign-off | [Requirements](auto-doc-review/requirements.md) | [Test Plan](auto-doc-review/test-plan.md) | [Design](auto-doc-review/technical-design.md) |
+
+See [lifecycle usage and recovery](../usage/README.md#autonomous-document-review-mode)
+for the startup opt-in, narrow delegated document transitions, independent
+candidate Review, and current runtime evidence for automatic ready-to-merge
+sign-off. These records do not grant authority to publish, merge or deploy.
 
 Each feature uses exactly `requirements.md`, `test-plan.md` and
 `technical-design.md`. The GitHub feature's existing acceptance-binding data is

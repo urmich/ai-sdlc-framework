@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { digest, id, object, requireThat, safeRecord, text, timestamp } from './core.mjs';
 import { sameExecutionIdentity, validateCurrentExecutionIdentity } from './provider-adapters.mjs';
-import { selectedFetchRemote, selectedPushRemote, validateBinding } from './git.mjs';
+import { git, reviewMergeBase, selectedFetchRemote,
+  selectedPushRemote, validateBinding } from './git.mjs';
 import { archiveSupersededObservations, withObservationRetention } from './observation-retention.mjs';
 
 async function repositoryConfiguration(metadata, repositoryId) {
@@ -117,16 +118,21 @@ export async function selectedPublicationRepositoryURL(member, configuredRemote,
     remoteRepositoryURL: selectedURL };
 }
 
+function publicationSourceObservations(metadata, records,
+  hostedObservation, sourceRepositoryURL) {
+  return metadata.members.map(member => latestRepositoryObservation(records,
+    member.repositoryId, member.root, sourceRepositoryURL))
+    .filter(record => record?.provider === hostedObservation.provider);
+}
+
 export async function requirePublicationSourceObservation(metadata, records,
   hostedObservation, sourceRepositoryURL) {
   if (sourceRepositoryURL === hostedObservation.remoteRepositoryURL) return hostedObservation;
-  const sources = records.filter(record => record.type === 'repository-observation' &&
-    record.remoteRepositoryURL === sourceRepositoryURL &&
-    record.provider === hostedObservation.provider &&
-    metadata.members.some(member => member.repositoryId === record.repositoryId &&
-      member.root === record.localRepositoryPath));
+  const sources = publicationSourceObservations(metadata, records, hostedObservation,
+    sourceRepositoryURL);
   requireThat(sources.length > 0, 'EVIDENCE',
     'Fork source repository requires an independent trusted repository observation');
+  const verified = [];
   for (const source of sources) {
     const member = metadata.members.find(candidate =>
       candidate.repositoryId === source.repositoryId &&
@@ -135,13 +141,16 @@ export async function requirePublicationSourceObservation(metadata, records,
     try {
       await selectedPublicationRepositoryURL(member, config.remote,
         sourceRepositoryURL);
-      return source;
+      verified.push(source);
     } catch (error) {
       if (error.code !== 'EVIDENCE') throw error;
     }
   }
-  requireThat(false, 'EVIDENCE',
+  requireThat(verified.length > 0, 'EVIDENCE',
     'Fork source repository observation no longer matches a selected Git fetch or push URL');
+  requireThat(verified.every(source => sameHostedRepository(source, verified[0])), 'EVIDENCE',
+    'Current fork source repository observations disagree on the hosted identity');
+  return verified.reduce((latest, source) => source.observedAt > latest.observedAt ? source : latest);
 }
 
 // Verification comes from the caller's current Git binding and provider adapter, not the observation itself.
@@ -286,10 +295,58 @@ function prIdentity(input, verification) {
   });
 }
 
+export function hostedRepositoryIdentity({ provider, connection, repositoryRef }) {
+  return { provider, connection, repositoryRef };
+}
+
+export function sameHostedRepository(left, right) {
+  return Boolean(left?.repositoryRef !== undefined && right?.repositoryRef !== undefined &&
+    ['provider', 'connection', 'repositoryRef'].every(field => left[field] === right[field]));
+}
+
+export function verifiedPullRequestSourceIdentity(verification) {
+  const { verifiedSourceRepositoryRef, verifiedSourceRepositoryProvider,
+    verifiedSourceRepositoryConnection } = verification;
+  if (verifiedSourceRepositoryRef === undefined) {
+    requireThat(verifiedSourceRepositoryProvider === undefined &&
+      verifiedSourceRepositoryConnection === undefined, 'EVIDENCE',
+    'A PR source namespace requires a verified source repository reference');
+    return undefined;
+  }
+  return {
+    provider: text(verifiedSourceRepositoryProvider === undefined ? verification.verifiedProvider :
+      verifiedSourceRepositoryProvider, 'verified PR source provider'),
+    connection: text(verifiedSourceRepositoryConnection === undefined ? verification.verifiedConnection :
+      verifiedSourceRepositoryConnection, 'verified PR source connection'),
+    repositoryRef: text(verifiedSourceRepositoryRef, 'verified PR source repository'),
+  };
+}
+
+// Reconstruct persisted verification for schema/digest checks, not for observation admission.
+export function pullRequestObservationVerification(observation) {
+  const source = observation.sourceRepositoryIdentity;
+  return {
+    canonicalLocalRepositoryPath: observation.localRepositoryPath,
+    verifiedRemoteRepositoryURL: observation.remoteRepositoryURL,
+    verifiedProvider: observation.provider,
+    verifiedConnection: observation.connection,
+    verifiedRepositoryRef: observation.repositoryRef,
+    verifiedPullRequestRef: observation.pullRequestRef,
+    verifiedSourceRepositoryURL: observation.sourceRepositoryURL,
+    verifiedDraftDescriptionDigest: observation.draftDescriptionDigest,
+    ...(source === undefined ? {} : {
+      verifiedSourceRepositoryRef: source?.repositoryRef,
+      verifiedSourceRepositoryProvider: source?.provider,
+      verifiedSourceRepositoryConnection: source?.connection,
+    }),
+  };
+}
+
 export function validatePullRequestObservation(input, verification) {
   object(input, ['localRepositoryPath', 'remoteRepositoryURL', 'provider',
     'connection', 'repositoryRef', 'pullRequestRef', 'sourceRepositoryURL',
-    'sourceBranchRef', 'targetBranchRef', 'sourceRevision', 'targetRevision',
+    'sourceRepositoryIdentity',
+    'sourceBranchRef', 'targetBranchRef', 'sourceRevision', 'targetRevision', 'draftDescriptionDigest',
     'state', 'sequence', 'previousObservationKey', 'observedAt', 'evidenceRef'],
   ['localRepositoryPath', 'remoteRepositoryURL', 'provider', 'connection',
     'repositoryRef', 'pullRequestRef', 'sourceBranchRef', 'targetBranchRef',
@@ -306,6 +363,20 @@ export function validatePullRequestObservation(input, verification) {
   } else {
     requireThat(verification.verifiedSourceRepositoryURL === undefined,
       'EVIDENCE', 'Provider reports a fork source repository that is absent from the PR observation');
+  }
+  const verifiedSource = verifiedPullRequestSourceIdentity(verification);
+  if (input.sourceRepositoryIdentity !== undefined) {
+    const fields = ['provider', 'connection', 'repositoryRef'];
+    object(input.sourceRepositoryIdentity, fields, fields);
+    requireThat(sameHostedRepository(input.sourceRepositoryIdentity, verifiedSource),
+      'EVIDENCE', 'PR source repository identity is not provider-verified');
+  }
+  // A verifier can supply the exact body digest only for a PR observed as draft.
+  const draftDescriptionDigest = verification.verifiedDraftDescriptionDigest;
+  if (draftDescriptionDigest !== undefined || input.draftDescriptionDigest !== undefined) {
+    requireThat(typeof draftDescriptionDigest === 'string' && sha256.test(draftDescriptionDigest) &&
+      (input.draftDescriptionDigest === undefined || input.draftDescriptionDigest === draftDescriptionDigest),
+    'EVIDENCE', 'Draft PR description digest is not provider-verified');
   }
   branch(input.sourceBranchRef, 'PR source branch');
   branch(input.targetBranchRef, 'PR target branch');
@@ -325,6 +396,8 @@ export function validatePullRequestObservation(input, verification) {
   return { ...identity, pullRequestRef: input.pullRequestRef,
     ...(input.sourceRepositoryURL === undefined ? {} :
       { sourceRepositoryURL: input.sourceRepositoryURL }),
+    ...(verifiedSource === undefined ? {} : { sourceRepositoryIdentity: verifiedSource }),
+    ...(draftDescriptionDigest === undefined ? {} : { draftDescriptionDigest }),
     sourceBranchRef: input.sourceBranchRef, targetBranchRef: input.targetBranchRef,
     sourceRevision: input.sourceRevision, targetRevision: input.targetRevision,
     state: input.state, sequence: input.sequence,
@@ -344,6 +417,67 @@ export function pullRequestIdentityKey(input, verification) {
 
 export function pullRequestObservationKey(input, verification) {
   return `pr-observation-${digest(validatePullRequestObservation(input, verification)).slice(0, 40)}`;
+}
+
+function sameObservedPullRequest(left, right) {
+  return left.repositoryId === right.repositoryId && left.provider === right.provider &&
+    left.connection === right.connection && left.repositoryRef === right.repositoryRef &&
+    left.pullRequestRef === right.pullRequestRef;
+}
+
+function samePullRequestEndpoint(left, right) {
+  return left.localRepositoryPath === right.localRepositoryPath &&
+    left.remoteRepositoryURL === right.remoteRepositoryURL;
+}
+
+export function latestPrObservationAtEndpoint(records, candidate) {
+  return records.reduce((latest, record) => record.type === 'pr-observation' &&
+    sameObservedPullRequest(record, candidate) && samePullRequestEndpoint(record, candidate) &&
+    (!latest || record.sequence >= latest.sequence) ? record : latest, undefined);
+}
+
+function prObservationCurrency(records, record) {
+  if (record?.type !== 'pr-observation') return 'stale';
+  let currency = 'current';
+  for (const other of records) {
+    if (other.type !== 'pr-observation' || other.id === record.id ||
+        !sameObservedPullRequest(other, record)) continue;
+    // Sequence numbers restart at each endpoint; only provider observation time orders migrations.
+    const field = samePullRequestEndpoint(other, record) ? 'sequence' : 'observedAt';
+    if (other[field] > record[field]) return 'stale';
+    if (other[field] === record[field]) currency = 'ambiguous';
+  }
+  return currency;
+}
+
+export function isCurrentPrObservation(records, record) {
+  return prObservationCurrency(records, record) === 'current';
+}
+
+export function effectivePullRequestSourceURL(observation) {
+  return observation.sourceRepositoryURL ?? observation.remoteRepositoryURL;
+}
+
+export function effectivePullRequestSourceIdentity(observation) {
+  return observation.sourceRepositoryIdentity ??
+    (effectivePullRequestSourceURL(observation) === observation.remoteRepositoryURL ?
+      hostedRepositoryIdentity(observation) : undefined);
+}
+
+function pullRequestSourceBinding(observation) {
+  const source = effectivePullRequestSourceIdentity(observation);
+  // URL-only fork evidence is usable for Review of this exact observation,
+  // never as a stable identity that a later observation can inherit.
+  return source ? { sourceRepositoryIdentity: source } :
+    { sourcePrObservationKey: observation.id };
+}
+
+export function pullRequestMatchesComparisonSource(observation, comparison) {
+  const source = effectivePullRequestSourceIdentity(observation);
+  return Boolean(comparison &&
+    effectivePullRequestSourceURL(observation) === comparison.sourceRepositoryURL &&
+    (source ? sameHostedRepository(source, comparison.sourceRepositoryIdentity) :
+      observation.id === comparison.sourcePrObservationKey));
 }
 
 export function validatePullRequestTransition(previous, current,
@@ -457,7 +591,7 @@ function repositoryObservationFromRecord(record) {
   return observation;
 }
 
-function latestObservation(records, repositoryId, localRepositoryPath, remoteRepositoryURL) {
+export function latestRepositoryObservation(records, repositoryId, localRepositoryPath, remoteRepositoryURL) {
   return records.filter(record => record.type === 'repository-observation' &&
     record.repositoryId === repositoryId &&
     record.localRepositoryPath === localRepositoryPath &&
@@ -536,7 +670,7 @@ export async function observeRepository(store, input) {
     requireThat(await selectedURL() === currentURL,
       'STALE', `Selected Git ${input.pushURL ? 'push' : 'fetch'} URL changed during hosting-service verification`);
     await validateBinding(member);
-    const previous = latestObservation(tx.all(), member.repositoryId,
+    const previous = latestRepositoryObservation(tx.all(), member.repositoryId,
       current.root, currentURL);
     if (previous) {
       assertRepositoryObservationCompatible(repositoryObservationFromRecord(previous),
@@ -580,7 +714,7 @@ export async function currentRepositoryObservation(store, workItemId, repository
   const config = await repositoryConfiguration(state.metadata, member.repositoryId);
   const selected = await selectedFetchRemote(member, config.remote, requestedRemoteName);
   const currentURL = validateSelectedFetchRemote(selected);
-  const observation = latestObservation(state.records, member.repositoryId,
+  const observation = latestRepositoryObservation(state.records, member.repositoryId,
     member.root, currentURL);
   return { selectedFetchRemote: selected, observation,
     ...(observation ? {} : {
@@ -593,6 +727,10 @@ export async function resolveRepositoryDefaultBranch(store, workItemId,
   const state = await store.load(workItemId);
   const member = memberFor(state, repositoryId);
   const config = await repositoryConfiguration(state.metadata, member.repositoryId);
+  return resolveBoundDefaultBranch(member, config, state.records, requestedRemoteName);
+}
+
+export async function resolveBoundDefaultBranch(member, config, records, requestedRemoteName) {
   let selected;
   try {
     selected = await selectedFetchRemote(member, config.remote, requestedRemoteName);
@@ -600,8 +738,12 @@ export async function resolveRepositoryDefaultBranch(store, workItemId,
     if (error.code !== 'EVIDENCE') throw error;
     if (!config.defaultBranch) return { resolved: false, reason: error.message };
   }
-  const observation = selected ? latestObservation(state.records,
-    member.repositoryId, member.root, validateSelectedFetchRemote(selected)) : null;
+  return boundDefaultBranch(member, config, records, selected);
+}
+
+function boundDefaultBranch(member, config, records, selected) {
+  const observation = selected ? latestRepositoryObservation(records, member.repositoryId,
+    member.root, validateSelectedFetchRemote(selected)) : null;
   return resolveDefaultBranch({
     ...(config.defaultBranch ? { configuredDefaultBranchRef: config.defaultBranch } : {}),
     ...(selected ? { selectedFetchRemote: selected } : {}),
@@ -618,4 +760,125 @@ export async function resolveRepositoryDefaultBranch(store, workItemId,
       },
     } : {}),
   });
+}
+
+function activeReviewPullRequests(records, member) {
+  return records.filter(record => {
+    if (record.type !== 'pr-observation' || record.repositoryId !== member.repositoryId ||
+        record.state !== 'active' || record.sourceBranchRef !== member.branch) return false;
+    const currency = prObservationCurrency(records, record);
+    requireThat(currency !== 'ambiguous', 'EVIDENCE',
+      `Candidate review base for ${member.repositoryId}: current PR observations are ambiguous`);
+    if (currency !== 'current') return false;
+    requireThat(record.localRepositoryPath === member.root, 'EVIDENCE',
+      `Candidate review base for ${member.repositoryId}: an active PR is still bound to a former checkout`);
+    return true;
+  });
+}
+
+export async function candidateReviewBase(metadata, member, revision, records, publicationTargets) {
+  const config = await repositoryConfiguration(metadata, member.repositoryId);
+  const why = message => `Candidate review base for ${member.repositoryId}: ${message}`;
+  const publications = publicationTargets.filter(effect =>
+    effect.repositoryId === member.repositoryId && effect.localRepositoryPath === member.root &&
+    effect.sourceRef === member.branch && effect.target &&
+    effect.remoteRepositoryURL && effect.sourceRepositoryURL &&
+    (effect.sourceRevision === undefined || effect.sourceRevision === revision) &&
+    (!effect.scope?.repositoryIds || effect.scope.repositoryIds.includes(member.repositoryId)) &&
+    (!effect.scope?.target || effect.scope.target === effect.target));
+  const pullRequests = activeReviewPullRequests(records, member);
+  const remotes = new Set(publications.map(effect => effect.target).filter(Boolean));
+  requireThat(remotes.size <= 1, 'EVIDENCE', why('the intended target repository is ambiguous'));
+  const [publicationRemote] = remotes;
+  let selected;
+  try {
+    selected = await selectedFetchRemote(member, config.remote, publicationRemote);
+  } catch (error) {
+    if (error.code !== 'EVIDENCE') throw error;
+    requireThat(!publicationRemote && !config.remote && !await git(member.root, ['remote']), 'EVIDENCE',
+      why('there is no unambiguous configured Git remote'));
+  }
+  const url = selected ? validateSelectedFetchRemote(selected) : undefined;
+  const hosted = selected ? latestRepositoryObservation(records, member.repositoryId, member.root, url) : null;
+  const targets = new Set();
+  const sourceURLs = new Set();
+  const targetRevisions = new Set();
+  const publicationSources = new Map();
+  const observedSources = new Map();
+  for (const effect of publications) {
+    requireThat(hosted && effect.remoteRepositoryURL === url, 'EVIDENCE',
+      why('the authorized PR target does not match the selected Git fetch repository'));
+    const source = hostedRepositoryIdentity(await requirePublicationSourceObservation(
+      metadata, records, hosted, effect.sourceRepositoryURL));
+    publicationSources.set(digest(source), source);
+    targets.add(effect.targetRef);
+    sourceURLs.add(effect.sourceRepositoryURL);
+  }
+  for (const record of pullRequests) {
+    requireThat(record.remoteRepositoryURL === url && sameHostedRepository(record, hosted),
+    'EVIDENCE', why('the observed PR target does not match the selected Git fetch repository'));
+    const source = pullRequestSourceBinding(record);
+    requireThat(effectivePullRequestSourceURL(record) !== url ||
+      sameHostedRepository(source.sourceRepositoryIdentity, hosted),
+    'EVIDENCE', why('the PR source identity contradicts the verified repository at its URL'));
+    observedSources.set(digest(source), source);
+    targets.add(record.targetBranchRef);
+    sourceURLs.add(effectivePullRequestSourceURL(record));
+    targetRevisions.add(record.targetRevision);
+  }
+  requireThat(targets.size <= 1, 'EVIDENCE', why('the intended target branch is ambiguous'));
+  requireThat(sourceURLs.size <= 1, 'EVIDENCE', why('the intended PR source repository is ambiguous'));
+  requireThat(publicationSources.size <= 1 && observedSources.size <= 1, 'EVIDENCE',
+    why('the intended PR source repository identity is ambiguous'));
+  let [publicationSource] = publicationSources.values();
+  const [observedSource] = observedSources.values();
+  requireThat(!publicationSource || !observedSource?.sourceRepositoryIdentity ||
+    sameHostedRepository(publicationSource, observedSource.sourceRepositoryIdentity), 'EVIDENCE',
+  why('the observed and intended PR source repository identities disagree'));
+  if (!sourceURLs.size && selected) {
+    try {
+      sourceURLs.add(validateSelectedPushRemote(await selectedPushRemote(member,
+        config.remote, selected.selectedRemoteName)));
+    } catch (error) {
+      // A local comparison can still run, but cannot pre-bind an unknown hosted source.
+      if (!['EVIDENCE', 'INPUT'].includes(error.code)) throw error;
+    }
+  }
+  const [sourceURL] = sourceURLs;
+  if (!observedSource && !publicationSource && sourceURL && hosted) {
+    const source = sourceURL === url ? hosted :
+      latestRepositoryObservation(records, member.repositoryId, member.root, sourceURL);
+    if (source?.provider === hosted.provider) publicationSource = hostedRepositoryIdentity(source);
+  }
+  let [targetRef] = targets;
+  if (!targetRef) {
+    const resolved = boundDefaultBranch(member, config, records, selected);
+    requireThat(resolved.resolved, 'EVIDENCE',
+      why(`no known intended or default target branch: ${resolved.reason}`));
+    targetRef = resolved.branchRef;
+  }
+  if (targetRef === member.branch) {
+    requireThat(hosted && sourceURL && sourceURL !== url, 'EVIDENCE',
+      why('equal branch refs require distinct verified hosted and fork repositories'));
+    const sources = publicationSourceObservations(metadata, records, hosted, sourceURL);
+    // Adopting an equal-ref PR already requires a verified independent fork identity,
+    // including when its adapter proved it without a separate repository observation.
+    requireThat((pullRequests.length > 0 || sources.length > 0) &&
+      sources.every(source => source.repositoryRef !== hosted.repositoryRef), 'EVIDENCE',
+    why('equal branch refs require distinct verified hosted and fork repositories'));
+  }
+  branch(targetRef, 'candidate review target branch');
+  if (hosted?.verifiedBranch?.branchRef === targetRef) {
+    targetRevisions.add(hosted.verifiedBranch.revision);
+  }
+  requireThat(targetRevisions.size <= 1, 'EVIDENCE', why('verified target revisions disagree'));
+  const [verifiedTargetRevision] = targetRevisions;
+  const trackingRef = selected ?
+    `refs/remotes/${selected.selectedRemoteName}/${targetRef.slice('refs/heads/'.length)}` : targetRef;
+  return { repositoryId: member.repositoryId, targetRef,
+    ...await reviewMergeBase(member, revision, trackingRef, verifiedTargetRevision),
+    ...(selected ? { targetRepositoryURL: url } : {}),
+    ...(hosted ? { targetRepositoryIdentity: hostedRepositoryIdentity(hosted) } : {}),
+    ...(sourceURL ? { sourceRepositoryURL: sourceURL } : {}),
+    ...(observedSource ?? (publicationSource ? { sourceRepositoryIdentity: publicationSource } : {})) };
 }

@@ -3,7 +3,7 @@ import { LIMITS, PHASES, byteSize, detailCommand, digest, recordLimit, requireTh
 import { exists, readBytes, readJson } from './files.mjs';
 import { artifactDocumentId, artifactPath, artifactRepositoryId,
   currentTestSpecification, parseRequirements, parseTestPlan } from './artifacts.mjs';
-import { activeEvents, applicableOverride, currentCycle, currentTestEvidence, hasStagingCompletion, reviewPassed } from './authority.mjs';
+import { activeEvents, applicableOverride, currentAutomaticReview, currentCycle, currentTestEvidence, hasStagingCompletion, reviewPassed } from './authority.mjs';
 import { cycleTests, requireCatalogSpecification } from './validation-catalog.mjs';
 import { resolveTestSpecification } from './artifacts.mjs';
 import { replayAudit } from './audit.mjs';
@@ -11,6 +11,7 @@ import { verifyEvent } from './decisions.mjs';
 import { validateCheckpoint } from './store.mjs';
 import { validateBinding } from './git.mjs';
 import { candidateContentDigest, candidateSnapshot } from './validation.mjs';
+import { validateAutomaticCandidateInputs, verifyDelegatedProvenance } from './doc-review.mjs';
 
 export const EXIT_CODES = { satisfied: 0, 'not-applicable': 0, 'authorized-deviation': 0, violation: 2, unverified: 3, error: 4 };
 export function aggregate(findings) {
@@ -137,7 +138,20 @@ async function stateChecks(store, state, report) {
   validateCheckpoint(state.checkpoint);
   for (const member of state.metadata.members) await validateBinding(member);
   report('state-schema', 'satisfied', 'Checkpoint schema, size and member bindings are valid');
-  for (const event of state.records.filter(r => r.type === 'event')) verifyEvent(event);
+  for (const event of state.records.filter(r => r.type === 'event')) {
+    verifyEvent(event);
+    if (event.delegatedDocReview) {
+      const provenance = await verifyDelegatedProvenance(store, event, state.records);
+      report(`provenance:${event.id}`,
+        provenance === 'verified' ? 'satisfied' :
+          provenance === 'inconsistent' ? 'violation' : 'unverified',
+        provenance === 'verified' ?
+          'Delegated doc-review provenance is verified against local session startup config and doc-review records' :
+          provenance === 'inconsistent' ?
+            'Delegated doc-review provenance is inconsistent with local session startup config or doc-review records' :
+            'Delegated doc-review local provenance is unavailable; Git alone records a delegated authorization claim');
+    }
+  }
   report('record-budgets', state.records.every(r => byteSize(r) <= recordLimit(r)) && byteSize(state.records) <= LIMITS.workingSet ? 'satisfied' : 'violation', 'Active records are bounded and retain recovery-critical metadata');
   if (state.checkpointMissing) report('checkpoint', 'unverified', 'Checkpoint is missing; run resume to persist the reconstructed projection');
   for (const reference of [...state.checkpoint.decisionRefs, ...state.checkpoint.operationRefs, ...state.checkpoint.blockerRefs]) {
@@ -145,10 +159,62 @@ async function stateChecks(store, state, report) {
   }
 }
 async function historyChecks(store, state, report) {
-  const replay = await replayAudit(store, state.checkpoint.workItemId, { persist: false });
+  const replay = await replayAudit(store, state.checkpoint.workItemId, {
+    persist: false, allowInconsistent: true,
+  });
   if (replay.historyStartsAt) report('adopted-history', 'unverified', 'Commits preceding the adopted boundary are pre-framework/unverified');
-  for (const event of state.records.filter(r => r.type === 'event')) {
-    report(`audit:${event.id}`, replay.events.some(e => e.id === event.id && e.digest === event.digest) ? 'satisfied' : 'unverified', 'Effective event must be auditable in the same relevant commit or ancestors');
+  const activeEventRecords = state.records.filter(r => r.type === 'event');
+  const replayedById = new Map();
+  for (const event of replay.events) {
+    if (!replayedById.has(event.id)) replayedById.set(event.id, []);
+    replayedById.get(event.id).push(event);
+  }
+  for (const event of activeEventRecords) {
+    const matchingReplayed = replayedById.get(event.id) ?? [];
+    const conflictingReplayed = matchingReplayed.some(e => e.digest !== event.digest);
+    if (conflictingReplayed) {
+      report(`audit:${event.id}`, 'violation',
+        'Committed audit history contains a conflicting event copy with the same ID but different digest');
+    } else {
+      report(`audit:${event.id}`, matchingReplayed.some(e => e.digest === event.digest) ? 'satisfied' : 'unverified',
+        'Effective event must be auditable in the same relevant commit or ancestors');
+    }
+  }
+  const allEventIds = new Set([
+    ...activeEventRecords.map(e => e.id),
+    ...replay.events.map(e => e.id),
+  ]);
+  const provenanceRank = { verified: 0, unverified: 1, inconsistent: 2 };
+  for (const eventId of allEventIds) {
+    const copies = [
+      ...activeEventRecords.filter(e => e.id === eventId),
+      ...(replayedById.get(eventId) ?? []),
+    ];
+    if (copies.some(e => e.delegatedDocReview)) {
+      let worst = 'verified';
+      for (const copy of copies) {
+        if (!copy.delegatedDocReview) {
+          worst = 'inconsistent';
+          break;
+        }
+        const status = await verifyDelegatedProvenance(store, copy, state.records);
+        if (provenanceRank[status] > provenanceRank[worst]) worst = status;
+      }
+      if (replay.delegatedProvenance?.[eventId] &&
+          provenanceRank[replay.delegatedProvenance[eventId]] > provenanceRank[worst]) {
+        worst = replay.delegatedProvenance[eventId];
+      }
+      report(`provenance:${eventId}`,
+        worst === 'verified' ? 'satisfied' :
+          worst === 'inconsistent' ? 'violation' : 'unverified',
+        worst === 'verified' ?
+          'Original local delegated doc-review provenance is verified; Git alone records a delegated authorization claim' :
+          worst === 'inconsistent' ?
+            'Delegated doc-review provenance is inconsistent with local session startup config or doc-review records' :
+            'Delegated doc-review local provenance is unavailable; Git alone records a delegated authorization claim');
+      continue;
+    }
+    const event = copies[0];
     const receipt = path.join(store.runtime, 'sessions', event.sessionId, 'receipts', `${event.sourceReceiptId}.json`);
     if (await exists(receipt)) requireThat(digest(await readJson(receipt)) === event.sourceReceiptDigest, 'PROVENANCE', 'Captured receipt content differs from its effective event');
     report(`provenance:${event.id}`, await exists(receipt) ? 'satisfied' : 'unverified', 'Original local input provenance availability; Git alone records an authorization claim');
@@ -186,10 +252,14 @@ async function evidenceChecks(store, state, report) {
     report(`operation:${operation.id}`, ['succeeded', 'failed', 'cancelled', 'not-started'].includes(operation.status) && operation.evidenceRef ? 'satisfied' : 'unverified',
       'Submission, timeout and missing handles are not successful external outcomes');
   }
-  const review = state.records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result');
-  report('candidate-review', reviewPassed(cycle, state.records, store.clock) ? 'satisfied' :
-    review?.effect.status === 'ChangesRequired' ? 'violation' : 'unverified',
-  'Current candidate needs passing GitHub Copilot CLI /review evidence');
+  const reviewStatus = cycle.automaticReview ? currentAutomaticReview(cycle, state.records, store.clock)?.status :
+    state.records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result')?.effect.status;
+  const currentInputs = !cycle.automaticReview || await validateAutomaticCandidateInputs(store, state, cycle);
+  report('candidate-review', !currentInputs ? 'unverified' :
+    reviewPassed(cycle, state.records, store.clock) ? 'satisfied' :
+      reviewStatus === 'ChangesRequired' ? 'violation' : 'unverified',
+  cycle.automaticReview ? 'Current candidate needs a passing correlated independent code review' :
+    'Current candidate needs passing GitHub Copilot CLI /review evidence');
   const stagingTests = cycleTests(cycle).some(test => test.environment === 'STAGING');
   if (stagingTests) {
     report('staging-completion', hasStagingCompletion(state.records, cycle, store.clock) ? 'satisfied' : 'unverified',

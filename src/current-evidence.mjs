@@ -1,4 +1,6 @@
-import { digest, requireThat } from './core.mjs';
+import { lstat } from 'node:fs/promises';
+import path from 'node:path';
+import { digest, requireThat, SdlcError } from './core.mjs';
 import { git, selectedFetchRemote, validateBinding } from './git.mjs';
 import { sameExecutionIdentity, validateCurrentExecutionIdentity,
   validateExecutionResultIdentity } from './provider-adapters.mjs';
@@ -9,33 +11,91 @@ const fullRevision = /^[a-f0-9]{40,64}$/u;
 const sha256 = /^[a-f0-9]{64}$/u;
 const repositoryIdentities = new WeakMap();
 
+export function isDispatchedHostedTest(operation) {
+  return operation?.type === 'operation' && operation.class === 'test' &&
+    ['DEV', 'STAGING', 'PROD'].includes(operation.action?.environment) &&
+    operation.intendedOutcome?.family === 'test' &&
+    Boolean(operation.executionSourceRef && operation.dispatchStartedAt) &&
+    ['dispatching', 'submitted', 'running', 'uncertain'].includes(operation.status);
+}
+
+async function missingWorktreePath(file) {
+  try {
+    await lstat(file);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return new SdlcError('BINDING',
+      'The bound secondary linked worktree is unavailable; restore it before projecting hosted test evidence');
+  }
+}
+
+async function inspectTerminalTestProjectionBinding(metadata, member, inspect) {
+  if (!member?.linkedWorktree || member.repositoryId === metadata.coordinatorId) {
+    return { value: await inspect() };
+  }
+  // The former checkout directory may exist even when its linked worktree is gone.
+  const marker = path.join(member.root, '.git');
+  const unavailable = await missingWorktreePath(marker);
+  if (unavailable) return { bindingRefusal: unavailable };
+  try {
+    return { value: await inspect() };
+  } catch (error) {
+    if (error.code === 'BINDING') return { bindingRefusal: error };
+    // Recheck the exact missing path if the checkout moved during the Git probe.
+    if (error.code !== 'GIT') throw error;
+    const cause = error.details?.cause;
+    const missingPath = cause === 'spawn git ENOENT' ? member.root :
+      /^Git (?:rev-parse|for-each-ref|symbolic-ref|remote) failed$/u.test(error.message) &&
+      /^fatal: not a git repository(?:\s|$)/u.test(cause ?? '') ? marker : null;
+    if (missingPath) {
+      const unavailable = await missingWorktreePath(missingPath);
+      if (unavailable) return { bindingRefusal: unavailable };
+    }
+    throw error;
+  }
+}
+
+async function snapshotRepositoryIdentity(member, config) {
+  let selected;
+  let remoteRepositoryURL;
+  let evidenceGap;
+  try {
+    selected = await selectedFetchRemote(member, config.remote);
+    remoteRepositoryURL = validateSelectedFetchRemote(selected);
+  } catch (error) {
+    if (!['INPUT', 'EVIDENCE'].includes(error.code)) throw error;
+    evidenceGap = error.message;
+  }
+  const revision = await git(member.root,
+    ['rev-parse', '--verify', '-q', 'HEAD'], { optional: true });
+  return {
+    localRepositoryPath: member.root, revision,
+    ...(evidenceGap ? { evidenceGap } :
+      { remoteRepositoryURL, selectedRemoteName: selected.selectedRemoteName }),
+    ...(config.defaultBranch ?
+      { configuredDefaultBranchRef: config.defaultBranch } : {}),
+  };
+}
+
 export async function snapshotCurrentRepositoryIdentities(metadata,
-  repositoryIds = metadata.members.map(member => member.repositoryId)) {
+  repositoryIds = metadata.members.map(member => member.repositoryId),
+  { deferSecondaryBindingRefusal = false, checkWorktreeInstance } = {}) {
   const { loadConfig } = await import('./artifacts.mjs');
   const identities = new Map();
   const selectedIds = new Set(repositoryIds);
   for (const member of metadata.members.filter(candidate =>
     selectedIds.has(candidate.repositoryId))) {
     const config = await loadConfig(metadata, member.repositoryId);
-    let selected;
-    let remoteRepositoryURL;
-    let evidenceGap;
-    try {
-      selected = await selectedFetchRemote(member, config.remote);
-      remoteRepositoryURL = validateSelectedFetchRemote(selected);
-    } catch (error) {
-      if (!['INPUT', 'EVIDENCE'].includes(error.code)) throw error;
-      evidenceGap = error.message;
-    }
-    const revision = await git(member.root,
-      ['rev-parse', '--verify', '-q', 'HEAD'], { optional: true });
-    identities.set(member.repositoryId, {
-      localRepositoryPath: member.root, revision,
-      ...(evidenceGap ? { evidenceGap } :
-        { remoteRepositoryURL, selectedRemoteName: selected.selectedRemoteName }),
-      ...(config.defaultBranch ?
-        { configuredDefaultBranchRef: config.defaultBranch } : {}),
-    });
+    const inspect = async () => {
+      const value = await snapshotRepositoryIdentity(member, config);
+      const bindingRefusal = await checkWorktreeInstance?.(member);
+      return bindingRefusal ? { evidenceGap: bindingRefusal.message, bindingRefusal } : value;
+    };
+    const { value, bindingRefusal } = deferSecondaryBindingRefusal ?
+      await inspectTerminalTestProjectionBinding(metadata, member, inspect) :
+      { value: await inspect() };
+    identities.set(member.repositoryId, bindingRefusal ?
+      { evidenceGap: bindingRefusal.message, bindingRefusal } : value);
   }
   return identities;
 }
@@ -123,6 +183,17 @@ export async function requireCurrentSourceRevision(metadata, cycle, repositoryId
   requireThat(revision === source.revision,
     'STALE', 'Bound Git HEAD differs from the selected candidate commit; start a new validation cycle before using environment evidence');
   return source.revision;
+}
+
+export async function terminalTestSourceBindingRefusal(metadata, cycle, repositoryId, checkWorktreeInstance) {
+  const member = metadata.members.find(candidate =>
+    candidate.repositoryId === repositoryId);
+  const { bindingRefusal } = await inspectTerminalTestProjectionBinding(metadata, member, async () => {
+    await requireCurrentSourceRevision(metadata, cycle, repositoryId);
+    const refusal = await checkWorktreeInstance?.(member);
+    if (refusal) throw refusal;
+  });
+  return bindingRefusal;
 }
 
 export async function requireCurrentCandidateRevisions(metadata, cycle, records) {

@@ -1,11 +1,18 @@
 import { choice, digest, now, object, requireThat, strings, text } from './core.mjs';
-import { activeEvents, assurancePending, currentCycle, matchesScope } from './authority.mjs';
-import { validateBinding } from './git.mjs';
+import { activeEvents, assurancePending, currentCycle, currentTestEvidence, isInteractiveReviewTest, matchesScope, reviewPassed, testCheckpoint } from './authority.mjs';
+import { evaluateRuntimeValidation, latestRuntimeDraftReport, otherMemberRuntimeCleanupGaps,
+  qualifyingRuntimeReview, runtimeCleanupGap, runtimeDraftReadinessGaps } from './runtime-validation.mjs';
+import { cycleTests } from './validation-catalog.mjs';
+import { publicationPaths, validateBinding, verifyPublicationBase } from './git.mjs';
 import { loadConfig } from './artifacts.mjs';
 import { currentArtifact, publicationDestination } from './current-evidence.mjs';
+import { allOperationClaims, lookupOperation } from './validation-evidence.mjs';
 import { archiveSupersededObservations, withObservationRetention } from './observation-retention.mjs';
-import { PR_DESCRIPTION_FIELDS, preparePrDescription,
-  prDescriptionWriteConflicts, validatePrDescriptionBinding } from './pr-description.mjs';
+import { isEarlyDraft, validateAction } from './policy.mjs';
+import { currentDraftCleanup, matchesPrDescriptionOperationOutcome, PR_DESCRIPTION_FIELDS,
+  preparePrDescription, requirePrDraftCleanupBinding, requiresPrRuntimeReport,
+  prDescriptionWriteConflicts, requirePrReviewEvidence,
+  validatePrDescriptionBinding, validatePrRuntimeSection } from './pr-description.mjs';
 export { preparePrDescription, publishPrDescription,
   reconcilePrDescription } from './pr-description.mjs';
 export { readArchivedPrFacts } from './observation-retention.mjs';
@@ -13,54 +20,23 @@ import { monitorAssociationKey, readActiveMonitor, readMonitorAssociation,
   runKey as monitorRunKey, withMonitorLocks } from './monitors.mjs';
 import { sameExecutionIdentity, validateAdapterExecutionIdentity,
   validateExecutionIdentity } from './provider-adapters.mjs';
-import { pullRequestIdentityKey, pullRequestObservationKey,
+import { effectivePullRequestSourceIdentity, effectivePullRequestSourceURL, hostedRepositoryIdentity,
+  isCurrentPrObservation, latestPrObservationAtEndpoint, latestRepositoryObservation,
+  pullRequestMatchesComparisonSource, pullRequestObservationKey, pullRequestObservationVerification,
+  sameHostedRepository, verifiedPullRequestSourceIdentity,
   validatePullRequestObservation, validatePullRequestTransition,
   validateRepositoryIdentity,
   requirePublicationSourceObservation,
   selectedPublicationRepositoryURL } from './repository-observations.mjs';
 
-const observationVerification = observation => ({
-  canonicalLocalRepositoryPath: observation.localRepositoryPath,
-  verifiedRemoteRepositoryURL: observation.remoteRepositoryURL,
-  verifiedProvider: observation.provider,
-  verifiedConnection: observation.connection,
-  verifiedRepositoryRef: observation.repositoryRef,
-  verifiedPullRequestRef: observation.pullRequestRef,
-  ...(observation.sourceRepositoryURL === undefined ? {} :
-    { verifiedSourceRepositoryURL: observation.sourceRepositoryURL }),
-});
-
 function prObservationValue(record) {
   return Object.fromEntries(['localRepositoryPath', 'remoteRepositoryURL',
     'provider', 'connection', 'repositoryRef', 'pullRequestRef',
-    'sourceRepositoryURL', 'sourceBranchRef', 'targetBranchRef',
-    'sourceRevision', 'targetRevision', 'state', 'sequence',
+    'sourceRepositoryURL', 'sourceRepositoryIdentity', 'sourceBranchRef', 'targetBranchRef',
+    'sourceRevision', 'targetRevision', 'draftDescriptionDigest', 'state', 'sequence',
     'previousObservationKey', 'observedAt', 'evidenceRef']
     .filter(field => record[field] !== undefined)
     .map(field => [field, record[field]]));
-}
-
-function currentPrObservation(records, candidate) {
-  const identity = pullRequestIdentityKey(prObservationValue(candidate),
-    observationVerification(candidate));
-  return records.filter(record => record.type === 'pr-observation' &&
-    pullRequestIdentityKey(prObservationValue(record),
-      observationVerification(record)) === identity)
-    .sort((left, right) => left.sequence - right.sequence).at(-1);
-}
-
-function currentObservation(records, record) {
-  return record?.type === 'pr-observation' &&
-    currentPrObservation(records, record)?.id === record.id &&
-    !records.some(other => other.type === 'pr-observation' &&
-      other.id !== record.id && other.repositoryId === record.repositoryId &&
-      other.provider === record.provider &&
-      other.connection === record.connection &&
-      other.repositoryRef === record.repositoryRef &&
-      other.pullRequestRef === record.pullRequestRef &&
-      other.observedAt >= record.observedAt &&
-      (other.localRepositoryPath !== record.localRepositoryPath ||
-        other.remoteRepositoryURL !== record.remoteRepositoryURL));
 }
 
 async function observedPr(store, input, tx) {
@@ -80,15 +56,9 @@ async function observedPr(store, input, tx) {
   const config = await loadConfig(tx.metadata, source.repositoryId);
   await selectedPublicationRepositoryURL(member, config.remote,
     source.remoteRepositoryURL, input.selectedRemoteName);
-  const repository = tx.all().filter(record =>
-    record.type === 'repository-observation' &&
-    record.repositoryId === source.repositoryId &&
-    record.localRepositoryPath === source.localRepositoryPath &&
-    record.remoteRepositoryURL === source.remoteRepositoryURL)
-    .sort((left, right) => left.observedAt.localeCompare(right.observedAt)).at(-1);
-  requireThat(repository && repository.provider === source.provider &&
-    repository.connection === source.connection &&
-    repository.repositoryRef === source.repositoryRef, 'EVIDENCE',
+  const repository = latestRepositoryObservation(tx.all(), source.repositoryId,
+    source.localRepositoryPath, source.remoteRepositoryURL);
+  requireThat(sameHostedRepository(repository, source), 'EVIDENCE',
   'A current verified repository observation is required for this checkout and hosted URL');
   // CLI-supplied provider fields cannot attest to their own PR identity or revisions.
   requireThat(typeof store.verifyPullRequest === 'function', 'ADAPTER',
@@ -101,10 +71,10 @@ async function observedPr(store, input, tx) {
   object(verification, ['canonicalLocalRepositoryPath',
     'verifiedRemoteRepositoryURL', 'verifiedProvider', 'verifiedConnection',
     'verifiedRepositoryRef', 'verifiedPullRequestRef', 'verifiedSourceRepositoryURL',
-    'verifiedSourceRepositoryRef',
+    'verifiedSourceRepositoryRef', 'verifiedSourceRepositoryProvider', 'verifiedSourceRepositoryConnection',
     'verifiedSourceBranchRef', 'verifiedTargetBranchRef',
     'verifiedSourceRevision', 'verifiedTargetRevision', 'verifiedState',
-    'verifiedObservedAt', 'verifiedEvidenceRef'],
+    'verifiedObservedAt', 'verifiedEvidenceRef', 'verifiedDraftDescriptionDigest'],
   ['canonicalLocalRepositoryPath', 'verifiedRemoteRepositoryURL',
     'verifiedProvider', 'verifiedConnection', 'verifiedRepositoryRef',
     'verifiedPullRequestRef', 'verifiedSourceBranchRef', 'verifiedTargetBranchRef',
@@ -139,36 +109,17 @@ async function observedPr(store, input, tx) {
   requireThat(source.pullRequestRef === verification.verifiedPullRequestRef &&
     source.sourceRepositoryURL === verification.verifiedSourceRepositoryURL,
   'EVIDENCE', 'Hosting-service adapter identified another PR or fork source');
+  const sourceIdentity = verifiedPullRequestSourceIdentity(verification);
   if (source.sourceBranchRef === source.targetBranchRef) {
     requireThat(source.sourceRepositoryURL &&
       source.sourceRepositoryURL !== source.remoteRepositoryURL,
     'EVIDENCE', 'Equal PR branch refs require a distinct verified fork source');
-    const sourceObservation = tx.all().find(record =>
-      record.type === 'repository-observation' &&
-      record.remoteRepositoryURL === source.sourceRepositoryURL &&
-      record.provider === source.provider &&
-      tx.metadata.members.some(candidate =>
-        candidate.repositoryId === record.repositoryId &&
-        candidate.root === record.localRepositoryPath));
-    requireThat(!sourceObservation ||
-      sourceObservation.repositoryRef !== repository.repositoryRef,
-    'EVIDENCE', 'Different Git URLs do not prove different hosted repositories');
-    if (verification.verifiedSourceRepositoryRef !== undefined) {
-      text(verification.verifiedSourceRepositoryRef, 'verified fork source repository');
-      requireThat(verification.verifiedSourceRepositoryRef !== repository.repositoryRef &&
-        (!sourceObservation ||
-          sourceObservation.repositoryRef === verification.verifiedSourceRepositoryRef),
-      'EVIDENCE', 'Hosting-service fork identity conflicts with the hosted repository');
-    } else {
-      const verifiedSource = await requirePublicationSourceObservation(
-        tx.metadata, tx.all(), repository, source.sourceRepositoryURL);
-      requireThat(verifiedSource.repositoryRef !== repository.repositoryRef,
+    const verifiedSource = sourceIdentity ?? await requirePublicationSourceObservation(
+      tx.metadata, tx.all(), repository, source.sourceRepositoryURL);
+    requireThat(verifiedSource.repositoryRef !== repository.repositoryRef,
       'EVIDENCE', 'Equal PR branch refs require a distinct verified fork');
-    }
   }
-  const predecessor = currentPrObservation(tx.all(), {
-    ...source, sequence: 1,
-  });
+  const predecessor = latestPrObservationAtEndpoint(tx.all(), source);
   requireThat(input.previousObservationKey === predecessor?.id, 'STALE',
     'PR refresh must name the current observation (or omit it for a new PR)');
   requireThat(!predecessor || source.observedAt > predecessor.observedAt,
@@ -176,15 +127,10 @@ async function observedPr(store, input, tx) {
   const observation = validatePullRequestObservation({
     ...prObservationValue(source), sequence: (predecessor?.sequence ?? 0) + 1,
     ...(predecessor ? { previousObservationKey: predecessor.id } : {}),
-  }, {
-    ...verifiedRepository,
-    verifiedPullRequestRef: verification.verifiedPullRequestRef,
-    ...(verification.verifiedSourceRepositoryURL === undefined ? {} :
-      { verifiedSourceRepositoryURL: verification.verifiedSourceRepositoryURL }),
-  });
+  }, verification);
   if (predecessor) validatePullRequestTransition(prObservationValue(predecessor), observation,
-    observationVerification(predecessor), observationVerification(observation));
-  const id = pullRequestObservationKey(observation, observationVerification(observation));
+    pullRequestObservationVerification(predecessor), verification);
+  const id = pullRequestObservationKey(observation, verification);
   return { ...observation, id, type: 'pr-observation',
     workItemId: input.workItemId, repositoryId: source.repositoryId };
 }
@@ -213,6 +159,128 @@ export function validatePrIdentity(pr, { hostedRepository, sourceRepository } = 
 export function prMatches(left, right) {
   return ['provider', 'connection', 'repositoryId', 'sourceRef', 'targetRef', 'sourceRevision'].every(key => left[key] === right[key]);
 }
+
+function currentPrForReuse(records, input, match, hostedRepository, sourceRepository) {
+  return records.find(record =>
+    record.type === 'pr-observation' && record.state === 'active' &&
+    record.repositoryId === input.repositoryId &&
+    record.localRepositoryPath === input.localRepositoryPath &&
+    record.remoteRepositoryURL === input.remoteRepositoryURL &&
+    sameHostedRepository(record, hostedRepository) &&
+    record.pullRequestRef === match.prId &&
+    record.sourceBranchRef === input.sourceRef &&
+    record.targetBranchRef === input.targetRef &&
+    record.sourceRevision === input.sourceRevision &&
+    record.targetRevision === input.targetRevision &&
+    effectivePullRequestSourceURL(record) === input.sourceRepositoryURL &&
+    isCurrentPrObservation(records, record) &&
+    matchesPublicationSource(record, sourceRepository));
+}
+
+function matchesPublicationSource(pr, sourceRepository) {
+  const source = effectivePullRequestSourceIdentity(pr);
+  // A URL-only fork read needs independent source proof at least as current as
+  // the PR read, not a historical observation of whoever formerly used its URL.
+  return source ? sameHostedRepository(source, sourceRepository) :
+    sourceRepository.observedAt >= pr.observedAt;
+}
+
+function matchesIntentSource(intent, source) {
+  if (intent.sourceRepositoryIdentity !== undefined) {
+    return sameHostedRepository(intent.sourceRepositoryIdentity, source);
+  }
+  // A legacy fork has no original source proof; the hosted identity only
+  // identifies the source when both endpoints are the same repository.
+  return intent.sourceRepositoryURL === source.remoteRepositoryURL &&
+    intent.remoteRepositoryURL === source.remoteRepositoryURL &&
+    intent.provider === source.provider && intent.connection === source.connection;
+}
+
+function matchesRecordedTarget(records, intent, hostedRepository) {
+  if (intent.connection !== hostedRepository.connection) return false;
+  if (intent.localRepositoryPath === hostedRepository.localRepositoryPath) return true;
+  // Target continuity requires agreement among old observations in the intent's provider connection.
+  const prior = records.filter(record => record.type === 'repository-observation' &&
+    record.repositoryId === intent.repositoryId &&
+    record.localRepositoryPath === intent.localRepositoryPath &&
+    record.remoteRepositoryURL === intent.remoteRepositoryURL &&
+    record.provider === intent.provider &&
+    record.connection === intent.connection);
+  return prior.length > 0 && prior.every(record => sameHostedRepository(record, hostedRepository));
+}
+
+export function conflictingPrIntentSource(records, publication, source) {
+  const actionClass = publication.class ?? 'pr-create';
+  return records.find(intent => intent.type === 'pr-intent' &&
+    (intent.class ?? 'pr-create') === actionClass &&
+    ['provider', 'repositoryId', 'localRepositoryPath', 'remoteRepositoryURL',
+      'sourceRepositoryURL', 'sourceRef', 'targetRef', 'sourceRevision', 'targetRevision',
+      'target', 'draft', 'prId'].every(field => intent[field] === publication[field]) &&
+    !matchesIntentSource(intent, source));
+}
+
+export function recordedPrPublications(records, publication) {
+  if ((publication.class ?? 'pr-create') !== 'pr-create') return [];
+  let operations;
+  // An update can establish a new comparison; relocating a checkout cannot.
+  return records.filter(intent => intent.type === 'pr-intent' &&
+    ['pr-create', 'pr-update'].includes(intent.class ?? 'pr-create') &&
+    ['provider', 'repositoryId', 'remoteRepositoryURL',
+      'sourceRepositoryURL', 'sourceRef', 'sourceRevision', 'targetRef', 'targetRevision']
+      .every(field => intent[field] === publication[field]) &&
+    (intent.status === 'recorded' ||
+      intent.status === 'prepared' &&
+      interruptedPrResultRefs(intent, operations ??= allOperationClaims(records)).size > 0))
+    // Keep an original create first when both records bind the same comparison.
+    .sort((left, right) => Number(left.class === 'pr-update') - Number(right.class === 'pr-update'));
+}
+
+function terminalPullRequestRef(intent, operation) {
+  if (operation?.type !== 'operation' || operation.class !== intent.class ||
+      operation.status !== 'succeeded' || operation.intendedOutcome?.family !== 'pull-request' ||
+      operation.resultProof?.status !== 'succeeded' ||
+      operation.resultProof.dispatchId !== operation.id ||
+      operation.resultProof.intendedOutcomeDigest !== operation.intendedOutcome.digest) return undefined;
+  const prId = operation.resultProof.providerResultId;
+  return intent.class === 'pr-update' && prId !== intent.prId ? undefined : prId;
+}
+
+function interruptedPrResultRefs(intent, operations) {
+  // The adapter result can be durable before its intent backlink is recorded.
+  const publication = intent.class === undefined ? { ...intent, class: 'pr-create' } : intent;
+  const descriptionBound = publication.descriptionDigest !== undefined;
+  const refs = new Set();
+  if (!descriptionBound && publication.class !== 'pr-create') return refs;
+  for (const operation of operations) {
+    const prId = terminalPullRequestRef(publication, operation);
+    const causalKey = operation?.resultProof?.causalKey;
+    // An interactive create can prove its result without an atomic dispatch claim.
+    if (typeof prId !== 'string' || prId.length === 0 ||
+        (descriptionBound && operation.dispatchBound !== true) || operation.handle !== prId ||
+        typeof causalKey !== 'string' || causalKey.length === 0) continue;
+    // Legacy interactive creates can pin the source only in the verified outcome.
+    const matchedOperation = !descriptionBound && operation.action.sourceRevision == null ?
+      { ...operation, action: { ...operation.action,
+        sourceRevision: operation.intendedOutcome.requested.sourceRevision } } :
+      operation;
+    if (matchesPrDescriptionOperationOutcome(publication, matchedOperation)) refs.add(prId);
+  }
+  return refs;
+}
+
+function recordedPullRequestRef(tx, intent) {
+  if (intent.status !== 'recorded') {
+    if (intent.status !== 'prepared') return undefined;
+    const refs = interruptedPrResultRefs(intent, allOperationClaims(tx.all()));
+    return refs.size === 1 ? refs.values().next().value : undefined;
+  }
+  if (intent.prRecordId !== undefined) {
+    const recorded = tx.get(intent.prRecordId);
+    return recorded?.type === 'pr' ? recorded.prId : undefined;
+  }
+  return terminalPullRequestRef(intent, lookupOperation(tx.all(), intent.operationId));
+}
+
 export function publicationAuthority(records, pr, clock = Date, { cycleId, allowUnreservedOnce = false } = {}) {
   const action = { class: pr.class ?? 'pr-create', repositoryId: pr.repositoryId,
     sourceRef: pr.sourceRef, targetRef: pr.targetRef, draft: pr.draft,
@@ -253,26 +321,27 @@ export async function preparePr(store, input) {
   object(input, ['workItemId', 'provider', 'connection', 'repositoryId', 'sourceRef', 'targetRef', 'sourceRevision',
     'targetRevision', 'remoteSourceRevision', 'draft', 'scope', 'matches',
     'localRepositoryPath', 'remoteRepositoryURL', 'sourceRepositoryURL', 'target',
-    'class', 'prId', 'description'],
+    'class', 'prId', 'description', 'sessionId', 'earlyDraft', 'paths'],
   ['workItemId', 'remoteSourceRevision', 'matches']);
   requireThat(Array.isArray(input.matches), 'INPUT', 'Supply the provider search result, including an empty list when no PR exists');
   let description;
   if (input.description !== undefined) {
-    object(input.description, ['body', 'descriptionVersion'], ['body']);
+    object(input.description, ['body', 'descriptionVersion', 'runtimeReportId', 'removeRuntimeSection'], ['body']);
     choice(input.class ?? 'pr-create', ['pr-create', 'pr-update'], 'PR publication action');
     requireThat(input.class === 'pr-update' ? typeof input.prId === 'string' &&
       input.prId.length > 0 : input.prId === undefined, 'INPUT',
     'Only PR updates identify the existing provider PR');
     description = await preparePrDescription(store, {
       workItemId: input.workItemId, repositoryId: input.repositoryId,
-      sourceRevision: input.sourceRevision, class: input.class ?? 'pr-create',
+      sourceRevision: input.sourceRevision, class: input.class ?? 'pr-create', draft: input.draft,
       ...input.description,
     });
   } else requireThat(input.class === undefined && input.prId === undefined, 'INPUT',
     'Explicit PR create/update actions require description data');
+  const { sessionId, earlyDraft, paths, ...prInput } = input;
   const publication = description ? {
-    ...input, class: input.class ?? 'pr-create', ...description.binding,
-  } : input;
+    ...prInput, class: input.class ?? 'pr-create', ...description.binding,
+  } : prInput;
   return store.transaction(input.workItemId, async tx => {
     const member = tx.metadata.members.find(m => m.repositoryId === input.repositoryId);
     requireThat(member?.branch === input.sourceRef, 'BINDING', 'PR source differs from the bound member');
@@ -283,13 +352,10 @@ export async function preparePr(store, input) {
     requireThat(input.localRepositoryPath === member.root &&
       typeof input.sourceRepositoryURL === 'string',
     'EVIDENCE', 'PR preparation requires the selected verified local checkout, hosted URL and source repository');
-    const hostedObservation = tx.all().find(record =>
-      record.type === 'repository-observation' &&
-      record.repositoryId === member.repositoryId &&
-      record.localRepositoryPath === member.root &&
-      record.remoteRepositoryURL === selected.remoteRepositoryURL &&
-      record.provider === input.provider && record.connection === input.connection);
-    requireThat(hostedObservation, 'EVIDENCE',
+    const hostedObservation = latestRepositoryObservation(tx.all(), member.repositoryId,
+      member.root, selected.remoteRepositoryURL);
+    requireThat(hostedObservation && hostedObservation.provider === input.provider &&
+      hostedObservation.connection === input.connection, 'EVIDENCE',
       'PR preparation requires a trusted observation of its hosted repository');
     const sourceObservation = await requirePublicationSourceObservation(tx.metadata, tx.all(),
       hostedObservation, input.sourceRepositoryURL);
@@ -298,53 +364,105 @@ export async function preparePr(store, input) {
     };
     validatePrIdentity(input, verifiedRepositories);
     requireThat(input.remoteSourceRevision === input.sourceRevision, 'EVIDENCE', 'Commit/push the authorized candidate before publishing a PR');
+    const action = { class: publication.class ?? 'pr-create', draft: input.draft,
+      repositoryId: input.repositoryId, sourceRevision: input.sourceRevision,
+      targetRevision: input.targetRevision, earlyDraft, paths };
+    if (earlyDraft !== undefined || paths !== undefined) {
+      validateAction(action);
+      requireThat(isEarlyDraft(tx, action), 'EVIDENCE',
+        'Early draft publication must contain only registered documents/framework manifest paths');
+      const verifiedBase = await verifyPublicationBase(member, input.target,
+        input.targetRef, input.targetRevision, tx.all(), store.clock,
+        { actionClass: action.class, remoteRepositoryURL: input.remoteRepositoryURL,
+          configuredRemote: configuration.remote });
+      requireThat(digest(await publicationPaths(member, input.sourceRevision, verifiedBase)) ===
+        digest([...paths].sort()), 'EVIDENCE',
+      'Early draft paths must exactly match the current source-vs-target Git diff');
+    }
+    const cleanup = action.draft === true ? await currentDraftCleanup(store, tx, input.repositoryId) : undefined;
+    const runtime = description ? await validatePrRuntimeSection(store, tx, {
+      body: description.body, originalBody: input.description.body, repositoryId: input.repositoryId,
+      sourceRevision: input.sourceRevision, draft: input.draft, class: publication.class,
+    }, cleanup) : {};
+    requirePrDraftCleanupBinding(cleanup, description && { ...description.binding, ...runtime });
+    const requireReport = await requiresPrRuntimeReport(store, tx, action, sessionId);
+    const assertRuntimeReport = () => requireThat(!requireReport || runtime.runtimeReportId !== undefined, 'EVIDENCE',
+      'Automatic draft publication requires the current runtime draft report ID');
+    const requirePublicationEvidence = async () => {
+      assertRuntimeReport();
+      await requirePrReviewEvidence(store, tx, {
+        ...action, targetRef: input.targetRef, remoteRepositoryURL: input.remoteRepositoryURL,
+      }, { requireCurrentReview: runtime.runtimeReportId !== undefined });
+    };
     requireThat(publicationAuthority(tx.all(), publication, store.clock, {
       cycleId: currentCycle(tx.all(), tx.checkpoint)?.id, allowUnreservedOnce: true,
     }), 'AUTHORITY', 'PR prerequisite is not publication consent; request the missing authority once');
     const existing = tx.all().find(r => r.type === 'pr-intent' &&
       prMatches(r, publication) &&
+      r.runtimeReportId === runtime.runtimeReportId &&
+      r.runtimeCleanupDigest === runtime.runtimeCleanupDigest &&
       ['localRepositoryPath', 'remoteRepositoryURL', 'sourceRepositoryURL',
         'target', 'targetRevision', 'draft', 'class', 'prId',
         ...PR_DESCRIPTION_FIELDS].every(field => r[field] === publication[field]));
-    if (existing) return { intent: existing, ...(description ? { description } : {}),
-      action: existing.status === 'recorded' ? 'reuse' : 'reconcile-before-create' };
-    if (description) requireThat(!tx.all().some(record =>
-      prDescriptionWriteConflicts({ class: publication.class, action: publication }, record)),
-    'UNCERTAIN', 'Reconcile the existing PR write before preparing a changed description');
     const matches = input.matches.filter(pr => prMatches(pr, input) && pr.state === 'active');
     requireThat(matches.length <= 1, 'CONFLICT', 'Multiple appropriate PRs; resolve ambiguity instead of creating another');
+    const sourceConflict = conflictingPrIntentSource(tx.all(), publication, sourceObservation);
+    const handoff = description ? { description } : {};
+    const reconcile = intent => ({ intent, ...handoff, action: 'reconcile-before-create' });
+    if (sourceConflict) return reconcile(sourceConflict);
+    if (existing && existing.status !== 'recorded' && !recordedPullRequestRef(tx, existing)) {
+      assertRuntimeReport();
+      return reconcile(existing);
+    }
+    if (description || action.class === 'pr-create') requireThat(!tx.all().some(record =>
+      prDescriptionWriteConflicts({ class: action.class, action: publication }, record)),
+    'UNCERTAIN', 'Reconcile the existing PR write before preparing a changed description');
+
+    const [match] = matches;
+    const records = tx.all();
+    const observation = match && currentPrForReuse(records, input, match, hostedObservation, sourceObservation);
+    const priorPublications = recordedPrPublications(records, publication);
+    const recorded = existing ?
+      [existing, ...priorPublications.filter(item => item.id !== existing.id)] : priorPublications;
+    const unreconciled = recorded.find(intent => !observation ||
+      match.prId !== recordedPullRequestRef(tx, intent) ||
+      !matchesRecordedTarget(records, intent, hostedObservation) || !matchesIntentSource(intent, sourceObservation) ||
+      match.draft !== input.draft || match.targetRevision !== input.targetRevision ||
+      (action.class === 'pr-update' && match.prId !== input.prId));
+    if (unreconciled) return reconcile(unreconciled);
+
     if (description && publication.class === 'pr-update') {
-      requireThat(matches.length === 1 && matches[0].prId === input.prId &&
-        matches[0].draft === input.draft, 'EVIDENCE',
+      requireThat(match && match.prId === input.prId && match.draft === input.draft, 'EVIDENCE',
       'Description update requires the exact existing PR source/target and draft intent');
     }
-    if (matches.length === 1) {
-      requireThat(tx.all().some(record => record.type === 'pr-observation' &&
-        currentObservation(tx.all(), record) &&
-        record.repositoryId === input.repositoryId &&
-        record.localRepositoryPath === input.localRepositoryPath &&
-        record.remoteRepositoryURL === input.remoteRepositoryURL &&
-        (record.sourceRepositoryURL ?? record.remoteRepositoryURL) ===
-          input.sourceRepositoryURL &&
-        record.provider === input.provider && record.connection === input.connection &&
-        record.pullRequestRef === matches[0].prId &&
-        record.sourceBranchRef === input.sourceRef &&
-        record.targetBranchRef === input.targetRef &&
-        record.sourceRevision === input.sourceRevision &&
-        record.targetRevision === input.targetRevision &&
-        record.state === 'active'), 'EVIDENCE',
+    if (match) {
+      requireThat(observation && match.targetRevision === input.targetRevision, 'EVIDENCE',
       'An existing PR needs a current trusted observation of the exact hosted and source repositories');
-      if (!description || publication.class === 'pr-create') {
-        const pr = normalizedPr(input.workItemId, matches[0], verifiedRepositories);
+      if (recorded.length || action.class === 'pr-create') {
+        const pr = normalizedPr(input.workItemId, match, verifiedRepositories);
         requireThat(pr.draft === input.draft, 'CONFLICT', 'Existing PR draft/ready state differs from requested intent');
+        await requirePublicationEvidence();
+        if ((requireReport || cleanup) &&
+            observation.draftDescriptionDigest !== description.binding.descriptionDigest) {
+          return { prId: pr.prId, action: 'require-description-update',
+            nextAction: 'Verify the current provider description or obtain separate exact consent for a conditional PR description update.' };
+        }
+        if (recorded.length) return { intent: recorded[0], ...handoff, action: 'reuse' };
         tx.put(pr);
         return { pr, action: 'reuse' };
       }
     }
+    await requirePublicationEvidence();
     const { matches: ignored, remoteSourceRevision, description: ignoredDescription,
       ...identity } = publication;
     if (description) validatePrDescriptionBinding(description.binding, identity.class);
-    const intent = { ...identity, id: `pr-intent-${digest(identity).slice(0, 40)}`, type: 'pr-intent', status: 'prepared', createdAt: now(store.clock) };
+    // Keep the request key independent of volatile evidence so drift cannot
+    // give the same publication effect a new create intent.
+    const intentId = `pr-intent-${digest(identity).slice(0, 40)}`;
+    requireThat(!tx.get(intentId), 'ID_CONFLICT',
+      'The same PR intent already exists with different evidence; reconcile it before preparing another');
+    const intent = { ...identity, ...runtime, sourceRepositoryIdentity: hostedRepositoryIdentity(sourceObservation),
+      id: intentId, type: 'pr-intent', status: 'prepared', createdAt: now(store.clock) };
     tx.put(intent);
     return { intent, ...(description ? { description } : {}), action: 'prepare-operation',
       nextAction: description ?
@@ -420,18 +538,15 @@ export async function adoptPr(store, input) {
       const config = await loadConfig(tx.metadata, member.repositoryId);
       await selectedPublicationRepositoryURL(member, config.remote,
         intent.remoteRepositoryURL, intent.target);
-      const hostedRepository = tx.all().filter(record =>
-        record.type === 'repository-observation' &&
-        record.repositoryId === member.repositoryId &&
-        record.localRepositoryPath === member.root &&
-        record.remoteRepositoryURL === intent.remoteRepositoryURL &&
-        record.provider === input.pr.provider &&
-        record.connection === input.pr.connection)
-        .sort((left, right) => left.observedAt.localeCompare(right.observedAt)).at(-1);
-      requireThat(hostedRepository, 'EVIDENCE',
+      const hostedRepository = latestRepositoryObservation(tx.all(), member.repositoryId,
+        member.root, intent.remoteRepositoryURL);
+      requireThat(hostedRepository?.provider === intent.provider &&
+        hostedRepository.connection === intent.connection, 'EVIDENCE',
         'PR result requires a current trusted hosted repository observation');
       const sourceRepository = await requirePublicationSourceObservation(
         tx.metadata, tx.all(), hostedRepository, intent.sourceRepositoryURL);
+      requireThat(matchesIntentSource(intent, sourceRepository), 'EVIDENCE',
+        'PR result source repository no longer matches the independently verified publication intent');
       verifiedRepositories = { hostedRepository, sourceRepository };
     }
     const pr = normalizedPr(input.workItemId, input.pr, verifiedRepositories);
@@ -487,7 +602,7 @@ export async function updatePrFacts(store, input) {
     requireThat(['pr', 'pr-observation'].includes(pr?.type), 'INPUT',
       'PR record is unavailable');
     requireThat(pr.type !== 'pr-observation' ||
-      currentObservation(tx.all(), pr), 'STALE',
+      isCurrentPrObservation(tx.all(), pr), 'STALE',
     'PR facts cannot be updated for an older observation');
     requireThat(pr.sourceRevision === input.sourceRevision &&
       pr.targetRevision === input.targetRevision,
@@ -513,7 +628,7 @@ export async function updatePrFacts(store, input) {
         record.id === input.prRecordId && ['pr', 'pr-observation'].includes(record.type));
       requireThat(observedPr, 'INPUT', 'PR record is unavailable');
       requireThat(observedPr.type !== 'pr-observation' ||
-        currentObservation(state.records, observedPr), 'STALE',
+        isCurrentPrObservation(state.records, observedPr), 'STALE',
       'Checks belong to an older PR observation');
       if (observedPr.type === 'pr-observation') {
         for (const check of input.checks.filter(item => item.runKey)) {
@@ -580,17 +695,69 @@ export async function updatePrFacts(store, input) {
       return persistFacts(verifiedMonitorRefs);
     });
 }
-export function evaluateReadiness(records, input, { clock = Date, maxAgeMs = 60000, cycle } = {}) {
+export function evaluateReadiness(records, input, {
+  clock = Date, maxAgeMs = 60000, cycle, automatic = cycle?.automaticReview === true,
+  committedCandidateMember, candidateReviewInspection, runtimeSettlementCurrent,
+} = {}) {
   object(input, ['environment', 'repositoryId', 'prRecordId',
     'sourceRevision', 'targetRevision', 'policyVersion', 'policy',
     'localRepositoryPath', 'remoteRepositoryURL', 'prId',
-    'requireArtifact', 'artifactId'],
-    ['environment']);
-  choice(input.environment, ['DEV', 'STAGING', 'PROD'], 'environment');
+    'requireArtifact', 'artifactId', 'purpose', 'runtimeReport']);
+  const signOff = input.purpose === 'sign-off';
+  if (input.purpose !== undefined) choice(input.purpose, ['sign-off'], 'PR evaluation purpose');
+  if (!signOff) choice(input.environment, ['DEV', 'STAGING', 'PROD'], 'environment');
+  else requireThat(input.environment === undefined && !input.requireArtifact, 'INPUT',
+    'PR sign-off is separate from deployment readiness; omit environment and requireArtifact');
   const policy = { required: input.environment === 'PROD', validation: input.environment === 'PROD',
     reviews: false, merge: false, ...(input.policy ?? {}) };
-  if (input.environment === 'PROD') { policy.required = true; policy.validation = true; }
+  if (signOff || input.environment === 'PROD') { policy.required = true; policy.validation = true; }
+  const requiresPr = policy.required || policy.validation || policy.reviews || policy.merge;
+  const pr = requiresPr ? records.find(r => r.id === input.prRecordId &&
+    ['pr', 'pr-observation'].includes(r.type)) : undefined;
+  const currentPr = isCurrentPrObservation(records, pr) ? pr : undefined;
   const gaps = [];
+  let runtimeValidation;
+  if (signOff && automatic) {
+    const candidateInputsCurrent = Boolean(candidateReviewInspection?.review);
+    if (!cycle) gaps.push('automatic-validation-cycle-missing');
+    if (!candidateInputsCurrent) gaps.push('automatic-candidate-inputs-unverified');
+    if (!cycle?.automaticReview || !reviewPassed(cycle, records, clock)) gaps.push('automatic-candidate-review-unverified');
+    for (const test of cycleTests(cycle) ?? []) {
+      const checkpoint = testCheckpoint(test);
+      if (test.environment !== 'local' || test.level === 'runtime' ||
+          !['review', 'post-review'].includes(checkpoint)) continue;
+      if (isInteractiveReviewTest(test)) continue;
+      const status = currentTestEvidence(cycle, records, test, clock)?.status ?? 'NotRun';
+      if (status !== 'Passed') gaps.push(`automatic-local-check:${test.id}:${status}`);
+    }
+    const source = cycle?.sources.find(source => source.repositoryId === input.repositoryId);
+    const comparison = candidateReviewInspection?.comparisonBases?.find(item =>
+      item.repositoryId === input.repositoryId);
+    if (!committedCandidateMember || !source || source.revision !== input.sourceRevision ||
+        (currentPr && (currentPr.repositoryId !== committedCandidateMember.repositoryId ||
+          currentPr.localRepositoryPath !== committedCandidateMember.root ||
+          currentPr.sourceBranchRef !== committedCandidateMember.branch ||
+          currentPr.sourceRevision !== source.revision ||
+          !pullRequestMatchesComparisonSource(currentPr, comparison)))) {
+      gaps.push('automatic-pr-source-unverified');
+    }
+    if (currentPr && (!comparison?.targetRepositoryURL ||
+        currentPr.remoteRepositoryURL !== comparison.targetRepositoryURL ||
+        !sameHostedRepository(currentPr, comparison.targetRepositoryIdentity) ||
+        currentPr.targetBranchRef !== comparison.targetRef ||
+        currentPr.targetRevision !== comparison.targetRevision)) {
+      gaps.push('automatic-pr-target-unverified');
+    }
+    runtimeValidation = evaluateRuntimeValidation(cycle, records, clock);
+    gaps.push(...runtimeValidation.gaps.map(gap => gap.testId ? `${gap.code}:${gap.testId}` : gap.code));
+    gaps.push(...runtimeDraftReadinessGaps(input.runtimeReport, {
+      cycle, sourceRevision: input.sourceRevision, evidenceDigest: runtimeValidation.evidenceDigest,
+      latest: latestRuntimeDraftReport(records, input.repositoryId),
+      review: qualifyingRuntimeReview(cycle, records, clock),
+      // A records-only caller without verified inputs cannot sign off regardless of settlement evidence.
+      settlementCurrent: runtimeSettlementCurrent ?? !candidateInputsCurrent,
+    }));
+  }
   const artifactEnvironment = input.environment === 'PROD' ? 'STAGING' :
     input.environment;
   if (input.requireArtifact && (assurancePending(cycle, records) ||
@@ -604,17 +771,26 @@ export function evaluateReadiness(records, input, { clock = Date, maxAgeMs = 600
     currentArtifact(cycle, records, record, input.repositoryId)))) {
     gaps.push('current-deployable-artifact-unverified');
   }
-  if (!policy.required && !policy.validation && !policy.reviews && !policy.merge) return {
+  if (!requiresPr) return {
     verdict: gaps.length ? 'unverified' : 'not-applicable',
     ready: gaps.length === 0, gaps,
     permissions: { publish: false, merge: false, deploy: false },
     reason: 'This environment does not require a PR; artifact/deployment authority remains separate.' };
-  const pr = records.find(r => r.id === input.prRecordId &&
-    ['pr', 'pr-observation'].includes(r.type));
+  if (signOff) {
+    const workItemId = cycle?.workItemId ?? pr?.workItemId ?? records[0]?.workItemId;
+    const repositoryId = input.repositoryId ?? pr?.repositoryId;
+    // Interactive sign-off has no runtime-report prerequisite, but opt-out does not release cleanup.
+    if (!automatic) {
+      const latest = latestRuntimeDraftReport(records, repositoryId);
+      const cleanupGap = latest && latest.workItemId === workItemId && runtimeCleanupGap(latest.runtimeReport);
+      if (cleanupGap) gaps.push(cleanupGap);
+    }
+    gaps.push(...otherMemberRuntimeCleanupGaps(records, workItemId, repositoryId));
+  }
   const facts = records.find(r => r.type === 'pr-facts' && r.prRecordId === pr?.id);
   if (!pr) gaps.push('qualifying-pr-missing');
   if (pr?.type === 'pr') gaps.push('pr-observation-unverified');
-  if (pr?.type === 'pr-observation' && !currentObservation(records, pr))
+  if (pr?.type === 'pr-observation' && !currentPr)
     gaps.push('current-pr-observation-differs');
   if (pr?.type === 'pr-observation' &&
       (pr.localRepositoryPath !== input.localRepositoryPath ||
@@ -630,6 +806,7 @@ export function evaluateReadiness(records, input, { clock = Date, maxAgeMs = 600
     gaps.push('pr-repository-mismatch');
   }
   if (pr?.state === 'closed') gaps.push('pr-closed-without-merge');
+  if (signOff && pr && pr.state !== 'active') gaps.push('pr-not-open-for-sign-off');
   if (!facts) gaps.push('provider-policy-or-check-metadata-unavailable');
   if (facts) {
     if (pr.sourceRevision !== input.sourceRevision ||
@@ -670,5 +847,6 @@ export function evaluateReadiness(records, input, { clock = Date, maxAgeMs = 600
     if (policy.merge && (facts.merged !== true || pr?.state !== 'merged')) gaps.push('required-merge-missing');
   }
   return { verdict: gaps.length ? 'unverified' : 'satisfied', ready: gaps.length === 0, gaps,
+    ...(runtimeValidation ? { runtimeValidation } : {}),
     permissions: { publish: false, merge: false, deploy: false }, prUrl: pr?.url ?? null };
 }

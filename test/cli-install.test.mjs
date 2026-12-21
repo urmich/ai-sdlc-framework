@@ -19,6 +19,9 @@ export const validationDeclarations = {
       {"name": "T-42 ordinary uninstall accepts schema-one ownership with compatible version labels", "parents": []},
       {"name": "T-42 partial uninstall preserves valid empty inventories and accepts omitted legacy optional fields", "parents": []},
       {"name": "T-42 uninstall preflight preserves missing modified and redirected owned entries", "parents": []}
+    ]},
+    {"id": "T-227", "selectors": [
+      {"name": "T-227 invalid inline review input is rejected before CLI dispatch", "parents": []}
     ]}
   ],
   "groups": [
@@ -32,7 +35,8 @@ export const validationDeclarations = {
     {"root": "T-23 canonical ownership file keys reject aliases before update or uninstall mutations", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-23 uninstall rejects a last serialized root alias before any owned file removal", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-23 uninstall preflights non-file and unreadable entries before deleting owned assets", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-42 uninstall preflight preserves missing modified and redirected owned entries", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+    {"root": "T-42 uninstall preflight preserves missing modified and redirected owned entries", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-227 invalid inline review input is rejected before CLI dispatch", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
 };
 import test from 'node:test';
@@ -53,9 +57,25 @@ import { aggregate, check } from '../src/checks.mjs';
 import { readJson, writeJson } from '../src/files.mjs';
 import { digest, LIMITS, safeRecord } from '../src/core.mjs';
 import { evaluateGate as gate } from '../src/gate.mjs';
+import { runCli } from '../src/cli.mjs';
 const execute = promisify(execFile);
 const packageVersion = JSON.parse(await fs.readFile(
   new URL('../package.json', import.meta.url), 'utf8')).version;
+
+test('T-227 invalid inline review input is rejected before CLI dispatch', async () => {
+  const createStore = () => assert.fail('Invalid review input must not initialize a Store or execute a command');
+  for (const args of [
+    ['uninstall', '--purge'],
+    ['install', '--purge-existing'],
+    ['coverage', 'prepare'],
+    ['doc-review', 'status'],
+    ['decision', 'apply'],
+    ['candidate-review', 'prepare', '--input-file', 'unused.json'],
+  ]) {
+    await assert.rejects(runCli([...args, '--input-json', '{}'], {}, { createStore }),
+      { code: 'INPUT', message: /--input-json/u }, args.join(' '));
+  }
+});
 
 test('T-38 installed framework text uses canonical LF without changing source', () => {
   const source = Buffer.from('first\r\nsecond\rthird\n');
