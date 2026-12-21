@@ -526,8 +526,9 @@ export async function handleHook(store, event, payload, options = {}) {
     const explicitHostFailure = outerFailureStatus || innerHostFailure || nativeFailure;
     const includeResultFailure = explicitHostFailure ||
       (failureCallback && !hasReviewFields(result));
-    const readResultDiagnostics = wrappedResult || includeResultFailure;
-    const validateOuterTransport = readResultDiagnostics || unreportedTransportCompletion;
+    const readResultAliasDiagnostics = wrappedResult || includeResultFailure ||
+      (failureCallback && !hasDeclaredVerdict(result));
+    const validateOuterTransport = readResultAliasDiagnostics || unreportedTransportCompletion;
     const resultFailureAliases = failureAliases.map(field => result?.[field]);
     const wrappedFailureAliases = !nativeEnvelope && parsedEnvelope ?
       failureAliases.map(field => parsedEnvelope[field]) : [];
@@ -538,13 +539,13 @@ export async function handleHook(store, event, payload, options = {}) {
     const primaryFailure = readReviewFailure(includeResultFailure ? [primaryText, diagnostic] : []);
     const errors = readReviewFailure([
       payload?.error, payload?.toolError, payload?.reason,
-      ...(readResultDiagnostics ? resultFailureAliases : []),
+      ...(readResultAliasDiagnostics ? resultFailureAliases : []),
     ], { rootsAreAliases: true });
     const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || acknowledgedRunning);
     // Supplemental metadata can veto a verdict or handle, but cannot supply a rejection reason.
     const supplemental = readReviewFailure([], {
       metadataAliases: [
-        ...(readResultDiagnostics ? [] : resultFailureAliases),
+        ...(readResultAliasDiagnostics ? [] : resultFailureAliases),
         ...wrappedFailureAliases,
       ],
       textGroups: [trailingParts, ...alternateGroups], blocks,
@@ -715,7 +716,7 @@ export async function handleHook(store, event, payload, options = {}) {
       );
     }
     if (verdict && !isBackgroundDispatch) {
-      if (terminalModel && !correlation.collectionAgentId) {
+      if (!correlation.collectionAgentId) {
         const currentAttempt = preparedReviewAttempt(correlation);
         if (currentAttempt && Object.values(reviewSession.backgroundDocReviewAgents ?? {}).some(entry =>
           entry?.attemptId === attemptId && matchesPreparedReviewDispatch(currentAttempt, entry.dispatch))) return null;

@@ -1033,15 +1033,45 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     toolResult: { status: 'running', agentId: currentAgent } });
   const currentHandle = (await backgroundHandles())[currentAgent];
   assert.equal(currentHandle?.attemptId, mixedFailure.attemptId);
-  await completeWithFakeHost(mixedFallbackArgs, { reportModel: true });
-  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId), null);
-  assert.deepEqual((await backgroundHandles())[currentAgent], currentHandle);
+  for (const reportModel of [true, false]) {
+    await completeWithFakeHost(mixedFallbackArgs, { reportModel });
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId), null);
+    assert.deepEqual((await backgroundHandles())[currentAgent], currentHandle);
+  }
   await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent', toolArgs: { agent_id: currentAgent },
     toolResult: { status: 'completed', agentId: currentAgent, model: hostDefaultModel,
       textResultForLlm: JSON.stringify(cleanVerdict) },
   });
-  assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId))?.status, 'Passed');
+  const collectedFallback = await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId);
+  assert.equal(collectedFallback?.status, 'Passed');
+  assert.equal(collectedFallback?.effectiveModel, hostDefaultModel);
+  assert.equal(collectedFallback?.modelConfirmedByHost, true);
   assert.equal((await backgroundHandles())[currentAgent], undefined);
+
+  const mixedCallback = await prepareReview();
+  const mixedCallbackBefore = await readJson(f.store.recordPath(f.workItemId, mixedCallback.attemptId));
+  const mixedCallbackRequest = { ...mixedRequest,
+    toolArgs: { ...mixedRequest.toolArgs, prompt: mixedCallback.dispatchPlan.prompt } };
+  for (const [event, model, retry] of [
+    ['postToolUse', parentModel, false],
+    ['postToolUseFailure', hostDefaultModel, false],
+    ['postToolUseFailure', parentModel, true],
+  ]) {
+    const reply = await handleHook(f.store, event, { ...mixedCallbackRequest,
+      toolResult: { findingsCount: 0, model, toolError: {
+        status: 'failed', findingsCount: 0, model: parentModel, message: rejection,
+      } },
+    });
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, mixedCallback.attemptId), null);
+    if (retry) {
+      assert.match(reply.additionalContext ?? '', /Retry this attempt once/u);
+      const record = await readJson(f.store.recordPath(f.workItemId, mixedCallback.attemptId));
+      assert.equal(record.fallbackDispatched, true);
+    } else {
+      assert.doesNotMatch(reply.additionalContext ?? '', /Retry this attempt once/u);
+      assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, mixedCallback.attemptId)), mixedCallbackBefore);
+    }
+  }
 
   const effortReview = await prepareDocReview(f.store, { ...actor, scope: 'per-doc',
     role: 'requirements', parentSessionModel: parentModel });
