@@ -853,9 +853,11 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   }
 
   const callbackOutcomes = {};
-  for (const [name, model] of [
+  for (const [name, model, serialized = false] of [
     ['countOnlyPrimaryModelMismatch', hostDefaultModel],
     ['countOnlyPrimaryModelMatches', parentModel],
+    ['serializedVerdictModelMismatch', hostDefaultModel, true],
+    ['serializedVerdictModelMatches', parentModel, true],
   ]) {
     const prep = await prepareReview();
     const agentId = `fixture-${name}`;
@@ -865,8 +867,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     });
     await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent',
       toolArgs: { agent_id: agentId },
-      toolResult: { ...cleanVerdict, agentId, status: 'completed',
-        summary: JSON.stringify({ status: 'completed', findingsCount: 0, model }) },
+      toolResult: serialized ? JSON.stringify({ ...cleanVerdict, agentId, status: 'completed', model }) :
+        { ...cleanVerdict, agentId, status: 'completed',
+          summary: JSON.stringify({ status: 'completed', findingsCount: 0, model }) },
     });
     const attempt = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
     const observation = await readObservedReviewVerdict(f.store, f.workItemId, prep.attemptId);
@@ -987,6 +990,12 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
     assert.equal((await backgroundHandles())[runningAgent]?.attemptId, ackReview.attemptId);
   }
+  const statuslessAgent = 'count-only-statusless-ack';
+  await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: ackArgs,
+    toolResult: { findingsCount: 0, textResultForLlm: JSON.stringify({ agentId: statuslessAgent, findingsCount: 0 }) },
+  });
+  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
+  assert.equal((await backgroundHandles())[statuslessAgent]?.attemptId, ackReview.attemptId);
   const confirmedHandles = await backgroundHandles();
   const completedAck = { agentId: wrappedAgent, status: 'completed', ...cleanVerdict };
   const nestedRunning = JSON.stringify({ status: 'completed', findingsCount: 0, toolError: { detail: { background: true } } });
@@ -1141,7 +1150,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   });
   const effortRejected = await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent',
     toolArgs: { agent_id: 'effort-review' },
-    toolResult: { agentId: 'effort-review', status: 'failed', message: 'Unsupported reasoning effort max' },
+    toolResult: JSON.stringify({ agentId: 'effort-review', status: 'failed', reasoning_effort: 'max',
+      message: 'Unsupported reasoning effort max' }),
   });
   assert.match(effortRejected.additionalContext, /effort-unavailable.*model=fixture-session-model, no reasoning_effort override/u);
   const { reasoning_effort: _rejectedEffort, ...retryArgs } = effortArgs;
@@ -1262,22 +1272,24 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   const lateAckRequest = { ...dispatch, toolArgs: lateArgs };
   const lateHandles = await backgroundHandles();
   for (const response of [
-    { status: 'running', textResultForLlm: JSON.stringify({ findingsCount: 0, toolError: { agentId: lateAgentId } }) },
-    { status: 'running', textResultForLlm: JSON.stringify({ findingsCount: 0, agentId: lateAgentId }),
+    { textResultForLlm: JSON.stringify({ findingsCount: 0, toolError: { agentId: lateAgentId } }) },
+    { textResultForLlm: JSON.stringify({ findingsCount: 0, agentId: lateAgentId }),
       summary: JSON.stringify({ findingsCount: 0, agentId: 'different-agent' }) },
   ]) {
     await handleHook(f.store, 'postToolUse', { ...lateAckRequest, toolResult: response });
     assert.deepEqual(await backgroundHandles(), lateHandles);
   }
   await handleHook(f.store, 'postToolUse', { ...lateAckRequest,
-    toolResult: { status: 'running', textResultForLlm: JSON.stringify({ agentId: lateAgentId, findingsCount: 0 }) },
+    toolResult: { textResultForLlm: JSON.stringify({ agentId: lateAgentId, findingsCount: 0 }) },
   });
   const lateHandle = (await backgroundHandles())?.[lateAgentId];
   await collect(lateAgentId, { ...cleanVerdict, status: 'completed', agentId: lateAgentId });
   assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, late.attemptId), null);
   assert.deepEqual((await backgroundHandles())?.[lateAgentId], lateHandle);
-  const lateFailure = await collect(lateAgentId, { status: 'failed', agentId: lateAgentId, model: parentModel,
-    message: rejection });
+  const lateFailure = await handleHook(f.store, 'postToolUseFailure', { ...context, toolName: 'read_agent',
+    toolArgs: { agent_id: lateAgentId },
+    toolResult: JSON.stringify({ status: 'failed', agentId: lateAgentId, model: parentModel, message: rejection }),
+  });
   const lateRecord = await readJson(f.store.recordPath(f.workItemId, late.attemptId));
   callbackOutcomes.lateWrappedAck = {
     saved: lateHandle?.attemptId === late.attemptId,
@@ -1333,6 +1345,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     statuslessAlternateIdentityMatches: unconfirmedCollection,
     countOnlyPrimaryModelMismatch: { status: 'Blocked', observation: null, consumed: true },
     countOnlyPrimaryModelMatches: { status: null, observation: 'Passed', consumed: true },
+    serializedVerdictModelMismatch: { status: 'Blocked', observation: null, consumed: true },
+    serializedVerdictModelMatches: { status: null, observation: 'Passed', consumed: true },
     contradictoryFailureResult: { state: 'prepared', fallback: false, retry: false },
     matchingFailureResult: { state: 'prepared', fallback: true, retry: true },
     authoredFailureClaim: { state: 'prepared', fallback: true, retry: true },

@@ -496,11 +496,18 @@ export async function handleHook(store, event, payload, options = {}) {
     const outerAgentId = result?.agent_id ?? result?.agentId;
     const echoedCollection = Boolean(collectionAgentId && outerAgentId === collectionAgentId);
     const wrappedReviewFields = !native && hasReviewFields(parsedEnvelope);
+    const resultDeclaresVerdict = hasDeclaredVerdict(result);
     const parsedDeclaresVerdict = hasDeclaredVerdict(parsedEnvelope);
+    const primaryIds = reportedValues(nativeEnvelope ? [] : [parsedEnvelope], 'agentId');
+    // An explicit execution status is transport metadata even when the envelope carries a verdict.
+    const structuredPrimary = !nativeEnvelope && parsedEnvelope && (innerExecutionState || innerAcknowledgment ||
+      (!parsedDeclaresVerdict &&
+        Object.values(transportAliases).some(aliases => aliases.some(alias => Object.hasOwn(parsedEnvelope, alias)))));
     const correlatedOuterCompletion = !failureCallback && outerExecutionState === 'completed';
     const correlatedNativeCompletion = matchesCollection && !native.invalid &&
       native.executionStates[0] === 'completed' && COMPLETED_REVIEW_STATUSES.has(native.status);
-    const correlatedCompletion = correlatedOuterCompletion || correlatedNativeCompletion;
+    const correlatedCompletion = correlatedOuterCompletion || correlatedNativeCompletion ||
+      (!failureCallback && innerExecutionState === 'completed');
     // A wrapper or a saved collection handle separates outer model metadata from the verdict.
     const unreportedTransportCompletion = !failureCallback && outerExecutionState === null &&
       (wrappedReviewFields || (Boolean(collectionAgentId) && hasReviewFields(result)));
@@ -510,7 +517,7 @@ export async function handleHook(store, event, payload, options = {}) {
       parsedAck?.agent_id ?? parsedAck?.agentId ?? null;
     const backgroundDispatch = !collectionAgentId && (!executionState || executionState === 'running') && (
         executionState === 'running' ||
-        (isBackgroundMode && !hasReviewFields(result) && !hasReviewFields(parsedEnvelope) &&
+        (isBackgroundMode && !resultDeclaresVerdict && !parsedDeclaresVerdict &&
           typeof effectiveAgentId === 'string' &&
           (result?.background === true || parsedEnvelope?.background === true || !primaryText.trim() ||
             Boolean(parsedEnvelope) || /\b(?:started|running|dispatched) in background\b/iu.test(primaryText)))
@@ -518,21 +525,15 @@ export async function handleHook(store, event, payload, options = {}) {
     const structuredHostResult = outerExecutionState !== null ||
       (Boolean(outerAgentId) && (Boolean(collectionAgentId) || result.background === true));
     const wrappedResult = hostText !== undefined || nativeEnvelope || backgroundDispatch || structuredHostResult ||
-      wrappedReviewFields || innerFailureStatus;
+      wrappedReviewFields || structuredPrimary;
     const innerHostFailure = innerFailureStatus && !parsedDeclaresVerdict;
     const explicitHostFailure = outerFailureStatus || innerHostFailure || nativeFailure;
-    const includeResultFailure = explicitHostFailure ||
-      (failureCallback && !hasDeclaredVerdict(result));
+    const includeResultFailure = explicitHostFailure || (failureCallback && !resultDeclaresVerdict);
     const readResultAliasDiagnostics = wrappedResult || includeResultFailure;
     const validateOuterTransport = readResultAliasDiagnostics || unreportedTransportCompletion;
     const resultFailureAliases = failureAliases.map(field => result?.[field]);
     const wrappedFailureAliases = !nativeEnvelope && parsedEnvelope ?
       failureAliases.map(field => parsedEnvelope[field]) : [];
-    // A findings count can accompany transport metadata without declaring a verdict.
-    const structuredPrimary = !native && parsedEnvelope && (backgroundDispatch || innerAcknowledgment ||
-      innerExecutionState === 'interrupted' ||
-      (!parsedDeclaresVerdict && (innerExecutionState ||
-        Object.values(transportAliases).some(aliases => aliases.some(alias => Object.hasOwn(parsedEnvelope, alias))))));
     const nativeModel = matchesCollection ? native.fields.model : undefined;
     const outerReportedModel = correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined;
     const terminalReportedModel = nativeModel ?? outerReportedModel ??
@@ -582,7 +583,6 @@ export async function handleHook(store, event, payload, options = {}) {
       agreesWith(reportedValues(sources, 'agentType'), dispatch?.agentType) &&
       agreesWith(reportedValues(sources, 'model'), expectedModel) &&
       agreesWith(reportedValues(sources, 'reasoningEffort'), dispatch?.effort);
-    const primaryIds = reportedValues(nativeEnvelope ? [] : [parsedEnvelope], 'agentId');
     const primaryCollectionUnambiguous = !nativeEnvelope?.invalid && primaryStates.size <= 1 &&
       agreesWith([...reportedValues(primarySources, 'agentId'), ...primaryIds], collectionAgentId) &&
       agreesWith(reportedValues(primarySources, 'model'));
@@ -658,8 +658,9 @@ export async function handleHook(store, event, payload, options = {}) {
       supplementalVeto,
       reportedFailure: outerFailureStatus || innerFailureStatus ||
         executionStates.has('failed') || executionStates.has('interrupted'),
-      hostFailed: outerFailureStatus || nativeFailure,
-      correlatedHostFailure: (matchesCollection && nativeFailure) || (outerFailureStatus && echoedCollection),
+      hostFailed: explicitHostFailure,
+      correlatedHostFailure: (matchesCollection && nativeFailure) || (outerFailureStatus && echoedCollection) ||
+        (innerHostFailure && Boolean(collectionAgentId) && primaryIds.includes(collectionAgentId)),
       failureText: failureCallback || explicitHostFailure ?
         [primaryFailure.text, errors.text].filter(Boolean).join(': ') : '',
     };
