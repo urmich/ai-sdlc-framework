@@ -539,7 +539,9 @@ export async function handleHook(store, event, payload, options = {}) {
     const resultFailureAliases = failureAliases.map(field => result?.[field]);
     const wrappedFailureAliases = !nativeEnvelope && parsedEnvelope ?
       failureAliases.map(field => parsedEnvelope[field]) : [];
-    const decodedText = structuredPrimary ? extractReviewTextSources(parsedEnvelope) : { groups: [], blocks: [] };
+    // Statusless verdicts do not establish transport identity, but their wrapper metadata can veto it.
+    const decodedText = !nativeEnvelope && parsedEnvelope ?
+      extractReviewTextSources(parsedEnvelope) : { groups: [], blocks: [] };
     const nativeModel = matchesCollection ? native.fields.model : undefined;
     const outerReportedModel = correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined;
     const terminalReportedModel = nativeModel ?? outerReportedModel ??
@@ -551,14 +553,15 @@ export async function handleHook(store, event, payload, options = {}) {
       payload?.error, payload?.toolError, payload?.reason,
       ...(readResultAliasDiagnostics ? resultFailureAliases : []),
       ...(innerHostFailure ? wrappedFailureAliases : []),
-    ], { rootsAreAliases: true, readDiagnostics: failureCallback || explicitHostFailure });
+    ], {
+      metadataAliases: innerHostFailure ? [] : wrappedFailureAliases,
+      rootsAreAliases: true,
+      readDiagnostics: failureCallback || explicitHostFailure,
+    });
     const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || acknowledgedRunning);
     // Supplemental metadata can veto a verdict or handle, but cannot supply a rejection reason.
     const supplemental = readReviewFailure([], {
-      metadataAliases: [
-        ...(readResultAliasDiagnostics ? [] : resultFailureAliases),
-        ...(innerHostFailure ? [] : wrappedFailureAliases),
-      ],
+      metadataAliases: readResultAliasDiagnostics ? [] : resultFailureAliases,
       textGroups: [trailingParts, ...alternateGroups, ...decodedText.groups],
       blocks: [...blocks, ...decodedText.blocks],
     });

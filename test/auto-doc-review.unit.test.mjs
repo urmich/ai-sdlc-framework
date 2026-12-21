@@ -898,14 +898,16 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   const multipartRequest = { ...context, toolName: 'read_agent', toolArgs: { agent_id: multipartAgent } };
   const multipartBefore = await readJson(f.store.recordPath(f.workItemId, multipartReview.attemptId));
   const multipartHandle = (await backgroundHandles())[multipartAgent];
-  const multipartCompletion = { ...cleanVerdict, agentId: multipartAgent, status: 'completed' };
+  const multipartCompletion = { ...cleanVerdict, agentId: multipartAgent };
   const conflictingBlock = { text: 'Diagnostic text', status: 'failed', agentId: multipartAgent };
-  for (const toolResult of [{ ...multipartCompletion, content: [conflictingBlock] },
-    JSON.stringify({ ...multipartCompletion, content: [conflictingBlock] })]) {
-    await handleHook(f.store, 'postToolUse', { ...multipartRequest, toolResult });
-    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, multipartReview.attemptId), null);
-    assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, multipartReview.attemptId)), multipartBefore);
-    assert.deepEqual((await backgroundHandles())[multipartAgent], multipartHandle);
+  for (const status of [{ status: 'completed' }, {}]) {
+    const conflicting = { ...multipartCompletion, ...status, content: [conflictingBlock] };
+    for (const toolResult of [conflicting, JSON.stringify(conflicting)]) {
+      await handleHook(f.store, 'postToolUse', { ...multipartRequest, toolResult });
+      assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, multipartReview.attemptId), null);
+      assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, multipartReview.attemptId)), multipartBefore);
+      assert.deepEqual((await backgroundHandles())[multipartAgent], multipartHandle);
+    }
   }
   await handleHook(f.store, 'postToolUse', { ...multipartRequest,
     toolResult: JSON.stringify({ ...multipartCompletion, content: [{ ...conflictingBlock, status: 'completed' }] }),
@@ -1213,6 +1215,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     ['interruptedCollectionFailure', 'interrupted', rejection],
     ['interruptOnlyInCallbackError', 'interrupted', { status: 'interrupted', model: parentModel, message: rejection },
       'error-only'],
+    ['interruptOnlyInSerializedResultAlias', 'interrupted', rejection, 'serialized-error-only'],
   ]) {
     const prep = await prepareReview();
     await handleHook(f.store, 'postToolUse', { ...dispatch,
@@ -1240,7 +1243,10 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     }
     const reply = await handleHook(f.store, 'postToolUseFailure', { ...request, error: diagnostic,
       toolResult: representation === 'structured' ? terminal :
-        representation === 'error-only' ? undefined : JSON.stringify(terminal) });
+        representation === 'error-only' ? undefined :
+        representation === 'serialized-error-only' ?
+          JSON.stringify({ agentId: name, toolError: { status, model: parentModel, message: rejection } }) :
+          JSON.stringify(terminal) });
     const attempt = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, prep.attemptId), null, name);
     callbackOutcomes[name] = {
@@ -1367,6 +1373,13 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   await collect(lateAgentId, { ...cleanVerdict, status: 'completed', agentId: lateAgentId });
   assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, late.attemptId), null);
   assert.deepEqual((await backgroundHandles())?.[lateAgentId], lateHandle);
+  const beforeUnattributedInterruption = await readJson(f.store.recordPath(f.workItemId, late.attemptId));
+  await handleHook(f.store, 'postToolUseFailure', { ...context, toolName: 'read_agent',
+    toolArgs: { agent_id: lateAgentId },
+    toolResult: JSON.stringify({ agentId: lateAgentId, toolError: { status: 'interrupted' } }),
+  });
+  assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, late.attemptId)), beforeUnattributedInterruption);
+  assert.deepEqual((await backgroundHandles())?.[lateAgentId], lateHandle);
   const lateFailure = await handleHook(f.store, 'postToolUseFailure', { ...context, toolName: 'read_agent',
     toolArgs: { agent_id: lateAgentId }, error: rejection,
     toolResult: JSON.stringify({ verdict: 'Blocked', findingsCount: 0, status: 'failed',
@@ -1447,6 +1460,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     serializedAliasOnlyFailure: { status: 'Blocked', retry: false, consumed: true },
     interruptedCollectionFailure: { status: 'Blocked', retry: false, consumed: true },
     interruptOnlyInCallbackError: { status: 'Blocked', retry: false, consumed: true },
+    interruptOnlyInSerializedResultAlias: { status: 'Blocked', retry: false, consumed: true },
     lateWrappedAck: { saved: true, status: 'Blocked', fallback: false, blocked: true, consumed: true },
     contradictoryAckAlias: { saved: false, retry: false },
     matchingAckAlias: { saved: true, retry: false },
