@@ -920,6 +920,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     ['wrapped running flag', { ...cleanVerdict, message: JSON.stringify({ background: true, agentId: wrappedAgent }) }],
     ['alternate running flag', { ...completedAck, textResultForLlm: JSON.stringify(cleanVerdict),
       summary: JSON.stringify({ ...cleanVerdict, agentId: wrappedAgent, background: true }) }],
+    ['nested alternate running flag', { ...completedAck, textResultForLlm: JSON.stringify(cleanVerdict),
+      summary: JSON.stringify({ status: 'completed', findingsCount: 0, toolError: { detail: { background: true } } }) }],
     ['block running flag', { ...completedAck,
       content: [{ text: JSON.stringify(cleanVerdict), agentId: wrappedAgent, background: true }] }],
     ['nested alias running flag', { ...completedAck, toolError: { detail: { background: true } } }],

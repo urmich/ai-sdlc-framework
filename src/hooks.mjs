@@ -393,23 +393,24 @@ export async function handleHook(store, event, payload, options = {}) {
         return;
       }
       if (!value || typeof value !== 'object') return;
-      if (hasReviewFields(value)) {
-        if (!ackAliasMetadataOnly && role === 'plain') {
-          executionStates.push(...structuredReviewStates(value));
-          return;
-        }
-        includeText = false;
-      }
+      const hasVerdictBody = hasReviewFields(value);
+      if (hasVerdictBody) includeText = false;
       const visited = visitedByRole[role];
       const previous = visited.get(value);
       if (previous === true || previous === includeText) return;
       visited.set(value, includeText);
       if (Array.isArray(value)) return value.forEach(visitSameRole);
       failureAliases.forEach(field => visit(value[field], includeText, 'alias'));
-      // A bare verdict in a failure alias is not host metadata; its explicit nested aliases still matter.
-      if (role === 'alias' && !ackAliasMetadataOnly &&
-          (VALID_VERDICTS.has(value.verdict) || VALID_VERDICTS.has(value.status)) &&
-          structuredReviewStates(value).length === 0) return;
+      if (hasVerdictBody && !ackAliasMetadataOnly) {
+        // Verdict identity is not host evidence. Explicit states and nested failure metadata can veto it.
+        const states = structuredReviewStates(value);
+        const bareAliasVerdict = role === 'alias' && states.length === 0 &&
+          (VALID_VERDICTS.has(value.verdict) || VALID_VERDICTS.has(value.status));
+        if (role === 'plain' || bareAliasVerdict) {
+          executionStates.push(...states);
+          return;
+        }
+      }
       sources.push(value);
       if (ackAliasMetadataOnly) return;
       // Alternate representations can contradict the failure but cannot classify it.
