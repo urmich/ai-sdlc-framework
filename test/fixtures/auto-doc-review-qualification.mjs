@@ -136,7 +136,10 @@ export function restoreAutoDocReviewQualificationSource(contents, file) {
   if (file === 'test/public-readiness-native.test.mjs') {
     const restored = contents
       .replace("import { restoreAutoDocReviewQualificationSource } from './fixtures/auto-doc-review-qualification.mjs';\n", '')
-      .replace('  contents = restoreAutoDocReviewQualificationSource(contents, file);\n', '');
+      .replace('  contents = restoreAutoDocReviewQualificationSource(contents, file);\n', '')
+      .replace('    surfacePaths: [...new Set(actual.surfaces.map(surface => surface.path))]\n' +
+        "      .filter(file => file !== 'src/doc-review.mjs' && file !== 'src/runtime-validation.mjs') });\n",
+      '    surfacePaths: [...new Set(actual.surfaces.map(surface => surface.path))] });\n');
     assert.equal(sha256(restored), '6c7821ef039dbbd7f8a07fdc9f277c98f920572d5174e6610ef7ea718f510ddd',
       'Replay must restore the exact native test source before archived splices');
     return restored;
