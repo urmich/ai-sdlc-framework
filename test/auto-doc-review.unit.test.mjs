@@ -882,6 +882,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     ['contradictoryFailureResult', 'failed', hostDefaultModel],
     ['matchingFailureResult', 'failed', parentModel],
     ['authoredFailureClaim', 'Passed', hostDefaultModel],
+    ['interruptedTaskFailure', 'interrupted', parentModel],
   ]) {
     const prep = await prepareReview();
     const reply = await handleHook(f.store, 'postToolUseFailure', {
@@ -1168,6 +1169,44 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   assert.equal(exhausted.modelConfirmed, false);
   assert.equal(exhausted.fallbackCategory, 'effort-unavailable');
 
+  for (const [name, status, diagnostic, representation = 'serialized'] of [
+    ['serializedVerdictFailureRetry', 'failed', rejection],
+    ['serializedAuthoredFailureText', 'failed', undefined],
+    ['structuredAuthoredFailureText', 'failed', undefined, 'structured'],
+    ['serializedAliasOnlyFailure', 'failed', rejection, 'alias-only'],
+    ['interruptedCollectionFailure', 'interrupted', rejection],
+  ]) {
+    const prep = await prepareReview();
+    await handleHook(f.store, 'postToolUse', { ...dispatch,
+      toolArgs: { ...originalArgs, prompt: prep.dispatchPlan.prompt, mode: 'background' },
+      toolResult: { agentId: name, status: 'running' },
+    });
+    const request = { ...context, toolName: 'read_agent', toolArgs: { agent_id: name } };
+    const terminal = { status, verdict: 'Blocked', findingsCount: 0, message: rejection,
+      ...(representation === 'alias-only' ? { toolError: { agentId: name } } : { agentId: name }) };
+    if (status === 'interrupted') {
+      const before = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
+      const saved = (await backgroundHandles())[name];
+      for (const conflict of [
+        { status: 'failed', textResultForLlm: JSON.stringify(terminal) },
+        { textResultForLlm: JSON.stringify(terminal), toolError: { status: 'running' } },
+        { textResultForLlm: JSON.stringify({ ...terminal, agentId: 'wrong-agent' }) },
+      ]) {
+        await handleHook(f.store, 'postToolUseFailure', { ...request, error: rejection, toolResult: conflict });
+        assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, prep.attemptId)), before);
+        assert.deepEqual((await backgroundHandles())[name], saved);
+      }
+    }
+    const reply = await handleHook(f.store, 'postToolUseFailure', { ...request, error: diagnostic,
+      toolResult: representation === 'structured' ? terminal : JSON.stringify(terminal) });
+    const attempt = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, prep.attemptId), null, name);
+    callbackOutcomes[name] = {
+      status: attempt.status ?? null, retry: /Retry this attempt once/u.test(reply.additionalContext ?? ''),
+      consumed: (await backgroundHandles())?.[name] === undefined,
+    };
+  }
+
   await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
     env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: invalidModel },
   });
@@ -1287,8 +1326,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, late.attemptId), null);
   assert.deepEqual((await backgroundHandles())?.[lateAgentId], lateHandle);
   const lateFailure = await handleHook(f.store, 'postToolUseFailure', { ...context, toolName: 'read_agent',
-    toolArgs: { agent_id: lateAgentId },
-    toolResult: JSON.stringify({ status: 'failed', agentId: lateAgentId, model: parentModel, message: rejection }),
+    toolArgs: { agent_id: lateAgentId }, error: rejection,
+    toolResult: JSON.stringify({ verdict: 'Blocked', findingsCount: 0, status: 'failed',
+      agentId: lateAgentId, model: parentModel, message: rejection }),
   });
   const lateRecord = await readJson(f.store.recordPath(f.workItemId, late.attemptId));
   callbackOutcomes.lateWrappedAck = {
@@ -1350,12 +1390,18 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     contradictoryFailureResult: { state: 'prepared', fallback: false, retry: false },
     matchingFailureResult: { state: 'prepared', fallback: true, retry: true },
     authoredFailureClaim: { state: 'prepared', fallback: true, retry: true },
+    interruptedTaskFailure: { state: 'finalized', fallback: false, retry: false },
     statuslessAliasWithoutHostFailure: { state: 'prepared', fallback: false, retry: false },
     statuslessAliasWithConflictingHostModel: { state: 'prepared', fallback: false, retry: false },
     statuslessAliasWithMatchingHostFailure: { state: 'prepared', fallback: true, retry: true },
     serializedAliasWithoutHostFailure: { state: 'prepared', fallback: false, retry: false },
     serializedAliasWithConflictingHostModel: { state: 'prepared', fallback: false, retry: false },
     serializedAliasWithMatchingHostFailure: { state: 'prepared', fallback: true, retry: true },
+    serializedVerdictFailureRetry: { status: null, retry: true, consumed: true },
+    serializedAuthoredFailureText: { status: 'Blocked', retry: false, consumed: true },
+    structuredAuthoredFailureText: { status: 'Blocked', retry: false, consumed: true },
+    serializedAliasOnlyFailure: { status: 'Blocked', retry: false, consumed: true },
+    interruptedCollectionFailure: { status: 'Blocked', retry: false, consumed: true },
     lateWrappedAck: { saved: true, status: 'Blocked', fallback: false, blocked: true, consumed: true },
     contradictoryAckAlias: { saved: false, retry: false },
     matchingAckAlias: { saved: true, retry: false },

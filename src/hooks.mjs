@@ -213,15 +213,19 @@ export async function handleHook(store, event, payload, options = {}) {
     if (!value || typeof value !== 'object') return { groups: [[String(value ?? '')]], blocks: [] };
     const groups = [];
     const blocks = [];
+    let primaryField;
     for (const field of reviewTextFields) {
       const entry = value[field];
       const parts = typeof entry === 'string' ? [entry] : reviewTextParts(entry);
-      if (parts.length) groups.push(parts);
+      if (parts.length) {
+        primaryField ??= field;
+        groups.push(parts);
+      }
       if (Array.isArray(entry)) {
         for (const item of entry) if (item && typeof item === 'object') blocks.push(item);
       }
     }
-    return { groups, blocks };
+    return { groups, blocks, primaryField };
   };
   const parseJsonObjectFromText = raw => {
     if (typeof raw !== 'string') return null;
@@ -249,6 +253,7 @@ export async function handleHook(store, event, payload, options = {}) {
     if (COMPLETED_REVIEW_STATUSES.has(status)) return 'completed';
     return null;
   };
+  const isUnsuccessfulReviewState = state => state === 'failed' || state === 'interrupted';
   const hasDeclaredVerdict = value => value?.verdict !== undefined || VALID_VERDICTS.has(value?.status);
   const hasReviewFields = value => hasDeclaredVerdict(value) ||
     value?.findingsCount !== undefined || value?.findings !== undefined;
@@ -467,7 +472,8 @@ export async function handleHook(store, event, payload, options = {}) {
     return null;
   };
   const normalizeReviewEnvelope = (result, { collectionAgentId, dispatch, isBackgroundMode }) => {
-    const { groups: [primaryParts = [], ...alternateGroups], blocks } = extractReviewTextSources(result);
+    const { groups: [primaryParts = [], ...alternateGroups], blocks, primaryField } =
+      extractReviewTextSources(result);
     const { text: primaryText, native: nativeEnvelope, diagnostic, supplemental: trailingParts } =
       partitionReviewText(primaryParts);
     const hostText = [result?.textResultForLlm, result?.text_result_for_llm]
@@ -490,9 +496,9 @@ export async function handleHook(store, event, payload, options = {}) {
     const statusLower = statuses.find(status => FAILED_REVIEW_STATUSES.has(status)) ??
       statuses.find(status => reviewExecutionState(status)) ?? '';
     const executionState = reviewExecutionState(statusLower);
-    const outerFailureStatus = FAILED_REVIEW_STATUSES.has(structuredStatus);
-    const innerFailureStatus = !native && FAILED_REVIEW_STATUSES.has(innerStatus.toLowerCase());
-    const nativeFailure = native?.executionStates.includes('failed') === true;
+    const outerHostFailure = isUnsuccessfulReviewState(outerExecutionState);
+    const innerHostFailure = isUnsuccessfulReviewState(innerExecutionState);
+    const nativeFailure = native?.executionStates.some(isUnsuccessfulReviewState) === true;
     const outerAgentId = result?.agent_id ?? result?.agentId;
     const echoedCollection = Boolean(collectionAgentId && outerAgentId === collectionAgentId);
     const wrappedReviewFields = !native && hasReviewFields(parsedEnvelope);
@@ -526,8 +532,7 @@ export async function handleHook(store, event, payload, options = {}) {
       (Boolean(outerAgentId) && (Boolean(collectionAgentId) || result.background === true));
     const wrappedResult = hostText !== undefined || nativeEnvelope || backgroundDispatch || structuredHostResult ||
       wrappedReviewFields || structuredPrimary;
-    const innerHostFailure = innerFailureStatus && !parsedDeclaresVerdict;
-    const explicitHostFailure = outerFailureStatus || innerHostFailure || nativeFailure;
+    const explicitHostFailure = outerHostFailure || innerHostFailure || nativeFailure;
     const includeResultFailure = explicitHostFailure || (failureCallback && !resultDeclaresVerdict);
     const readResultAliasDiagnostics = wrappedResult || includeResultFailure;
     const validateOuterTransport = readResultAliasDiagnostics || unreportedTransportCompletion;
@@ -538,7 +543,9 @@ export async function handleHook(store, event, payload, options = {}) {
     const outerReportedModel = correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined;
     const terminalReportedModel = nativeModel ?? outerReportedModel ??
       (structuredPrimary ? parsedEnvelope.model : undefined);
-    const primaryFailure = readReviewFailure(includeResultFailure ? [primaryText, diagnostic] : []);
+    const primaryFailure = readReviewFailure(includeResultFailure ? [primaryText, diagnostic] : [], {
+      readDiagnostics: !resultDeclaresVerdict || (primaryField !== 'message' && primaryField !== 'summary'),
+    });
     const errors = readReviewFailure([
       payload?.error, payload?.toolError, payload?.reason,
       ...(readResultAliasDiagnostics ? resultFailureAliases : []),
@@ -566,8 +573,10 @@ export async function handleHook(store, event, payload, options = {}) {
       ...errors.executionStates,
       ...supplementalSources.flatMap(structuredReviewStates),
     ].filter(Boolean);
+    // The notification rules out success or running but does not override a reported interruption.
+    const callbackState = failureCallback ? (executionState === 'interrupted' ? 'interrupted' : 'failed') : null;
     const primaryStates = new Set([
-      ...(failureCallback ? ['failed'] : []),
+      callbackState,
       outerExecutionState,
       innerExecutionState,
       ...(acknowledgedRunning ? ['running'] : []),
@@ -609,7 +618,7 @@ export async function handleHook(store, event, payload, options = {}) {
         .some(state => state !== 'running'));
     const supplementalAgrees = primaryModelMismatch ?
       matchesTransport(allSources, primaryIds, terminalReportedModel) : matchesTransport(supplementalSources);
-    const expectedState = failureCallback ? 'failed' : executionState ??
+    const expectedState = callbackState ?? executionState ??
       (backgroundDispatch ? 'running' : hasReviewFields(result) || hasReviewFields(parsedEnvelope) ? 'completed' : null);
     const supplementalVeto = errors.invalid || supplemental.invalid || ackAliasVeto ||
       supplementalStates.some(state => state !== expectedState) ||
@@ -647,8 +656,9 @@ export async function handleHook(store, event, payload, options = {}) {
           outerReportedModel !== undefined && correlatedOuterCompletion && wrappedReviewFields &&
             (!collectionAgentId || echoedCollection),
       } : null;
+    const failureText = failureCallback || explicitHostFailure ?
+      [primaryFailure.text, errors.text].filter(Boolean).join(': ') : '';
     return {
-      effectiveStatus: identityMatches ? statusLower : '',
       verdict,
       terminalModel,
       effectiveAgentId,
@@ -656,13 +666,12 @@ export async function handleHook(store, event, payload, options = {}) {
       running: executionStates.has('running'),
       identityMatches,
       supplementalVeto,
-      reportedFailure: outerFailureStatus || innerFailureStatus ||
-        executionStates.has('failed') || executionStates.has('interrupted'),
+      reportedFailure: explicitHostFailure || [...executionStates].some(isUnsuccessfulReviewState),
       hostFailed: explicitHostFailure,
-      correlatedHostFailure: (matchesCollection && nativeFailure) || (outerFailureStatus && echoedCollection) ||
+      correlatedHostFailure: (matchesCollection && nativeFailure) || (outerHostFailure && echoedCollection) ||
         (innerHostFailure && Boolean(collectionAgentId) && primaryIds.includes(collectionAgentId)),
-      failureText: failureCallback || explicitHostFailure ?
-        [primaryFailure.text, errors.text].filter(Boolean).join(': ') : '',
+      failureText,
+      rejectionText: executionStates.has('interrupted') ? '' : failureText,
     };
   };
   const preparedReviewAttempt = correlation => {
@@ -673,7 +682,6 @@ export async function handleHook(store, event, payload, options = {}) {
   };
   const settleCompletedReviewResult = async (envelope, correlation) => {
     const {
-      effectiveStatus: statusLower,
       verdict,
       terminalModel,
       effectiveAgentId: bgAgentId,
@@ -684,9 +692,9 @@ export async function handleHook(store, event, payload, options = {}) {
       hostFailed,
       correlatedHostFailure,
       failureText,
+      rejectionText,
     } = envelope;
     if (supplementalVeto || (reportedFailure && !identityMatches)) return null;
-    const isExplicitFailure = FAILED_REVIEW_STATUSES.has(statusLower);
     const attemptId = extractDocReviewAttemptId(correlation.attemptId, correlation.prompt);
     if (isBackgroundDispatch && preparedReviewAttempt(correlation) && typeof bgAgentId === 'string' &&
         /^[A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127}$/u.test(bgAgentId)) {
@@ -707,12 +715,12 @@ export async function handleHook(store, event, payload, options = {}) {
         if (error.code !== 'LOCK_BUSY') throw error;
       }
     }
-    if (correlation.failureOnly && (!isExplicitFailure || !hostFailed)) return null;
-    if (isExplicitFailure) {
+    if (correlation.failureOnly && !hostFailed) return null;
+    if (hostFailed) {
       const rejectionCorrelated = correlation.collectionAgentId ? correlatedHostFailure : hostFailed;
       return settleReviewRuntimeFailure(
-        failureText || 'Review subagent reported a failed/cancelled execution status',
-        { ...correlation, rejectionReason: correlation.failureOnly || !rejectionCorrelated ? '' : failureText },
+        failureText || 'Review subagent reported unsuccessful terminal execution',
+        { ...correlation, rejectionReason: correlation.failureOnly || !rejectionCorrelated ? '' : rejectionText },
       );
     }
     if (verdict && !isBackgroundDispatch) {
@@ -786,7 +794,7 @@ export async function handleHook(store, event, payload, options = {}) {
     } else if (event === 'postToolUseFailure' && envelope.identityMatches) {
       const settled = await settleReviewRuntimeFailure(
         envelope.failureText || 'Review subagent failed at runtime (postToolUseFailure)',
-        { ...taskCorrelation, rejectionReason: delayedTask ? '' : envelope.failureText },
+        { ...taskCorrelation, rejectionReason: delayedTask ? '' : envelope.rejectionText },
       );
       if (settled) return settled;
     }
@@ -810,7 +818,7 @@ export async function handleHook(store, event, payload, options = {}) {
       if (!envelope.supplementalVeto && admissible && !envelope.running) {
         const settled = collectionFailure ? await settleReviewRuntimeFailure(
           envelope.failureText || 'Background review agent collection failed (postToolUseFailure)',
-          { ...bgEntry, rejectionReason: envelope.correlatedHostFailure ? envelope.failureText : '' },
+          { ...bgEntry, rejectionReason: envelope.correlatedHostFailure ? envelope.rejectionText : '' },
         ) : await settleCompletedReviewResult(envelope, correlation);
         if (settled || !failureOnly) {
           await updateJson(store.sessionPath(sessionId), {}, current => {
