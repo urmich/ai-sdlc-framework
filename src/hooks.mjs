@@ -364,11 +364,11 @@ export async function handleHook(store, event, payload, options = {}) {
     const sources = [];
     const executionStates = [];
     const messages = new Set();
-    const visitedWhole = new Map();
-    const visitedBlockMetadata = new Map();
+    const visitedByRole = { plain: new Map(), block: new Map(), alias: new Map() };
     let invalid = false;
-    const visit = (value, includeText, blockMetadataOnly = false) => {
+    const visit = (value, includeText, role = 'plain') => {
       const visitChild = child => visit(child, includeText);
+      const visitSameRole = child => visit(child, includeText, role);
       if (typeof value === 'string') {
         const native = readNativeReviewTransport(value);
         if (native) {
@@ -379,24 +379,24 @@ export async function handleHook(store, event, payload, options = {}) {
           return;
         }
         const parsed = parseJsonObjectFromText(value);
-        if (parsed) return visitChild(parsed);
+        if (parsed) return visitSameRole(parsed);
         if (includeText && value.trim()) messages.add(value.trim());
         return;
       }
       if (!value || typeof value !== 'object' ||
-          (!ackAliasMetadataOnly && !blockMetadataOnly && hasReviewFields(value))) return;
-      const visited = blockMetadataOnly ? visitedBlockMetadata : visitedWhole;
+          (!ackAliasMetadataOnly && role === 'plain' && hasReviewFields(value))) return;
+      const visited = visitedByRole[role];
       const previous = visited.get(value);
       if (previous === true || previous === includeText) return;
       visited.set(value, includeText);
-      if (Array.isArray(value)) return value.forEach(visitChild);
+      if (Array.isArray(value)) return value.forEach(visitSameRole);
       sources.push(value);
-      failureAliases.forEach(field => visitChild(value[field]));
+      failureAliases.forEach(field => visit(value[field], includeText, role === 'plain' ? 'plain' : 'alias'));
       if (ackAliasMetadataOnly) return;
       // Alternate representations can contradict the failure but cannot classify it.
       let primary = true;
       for (const field of reviewTextFields) {
-        if (blockMetadataOnly && field === 'text') continue;
+        if (role === 'block' && field === 'text') continue;
         const entry = value[field];
         if (typeof entry !== 'string' && (!entry || typeof entry !== 'object')) continue;
         if (Array.isArray(entry) && !entry.length) continue;
@@ -420,7 +420,7 @@ export async function handleHook(store, event, payload, options = {}) {
       }
     };
     const visitBlockMetadata = item => {
-      if (item && typeof item === 'object') visit(item, false, typeof item.text === 'string');
+      if (item && typeof item === 'object') visit(item, false, typeof item.text === 'string' ? 'block' : 'plain');
     };
     roots.forEach(root => visit(root, !ackAliasMetadataOnly));
     metadataRoots.forEach(root => visit(root, false));
@@ -466,8 +466,10 @@ export async function handleHook(store, event, payload, options = {}) {
     const structuredStatus = outerStatus.toLowerCase();
     const outerExecutionState = reviewExecutionState(outerStatus);
     const failureCallback = event === 'postToolUseFailure';
+    const innerAcknowledgment = !native && reviewExecutionState(innerStatus) === 'running';
     const statuses = [outerStatus, native?.status, !native && innerStatus].filter(Boolean).map(status => status.toLowerCase());
-    const statusLower = statuses.find(status => FAILED_REVIEW_STATUSES.has(status)) ?? statuses[0] ?? '';
+    const statusLower = statuses.find(status => FAILED_REVIEW_STATUSES.has(status)) ??
+      statuses.find(status => reviewExecutionState(status)) ?? '';
     const outerFailureStatus = FAILED_REVIEW_STATUSES.has(structuredStatus);
     const innerFailureStatus = !native && FAILED_REVIEW_STATUSES.has(innerStatus.toLowerCase());
     const nativeFailure = native?.executionStates.includes('failed') === true;
@@ -489,8 +491,11 @@ export async function handleHook(store, event, payload, options = {}) {
     const terminalReportedModel = nativeModel ??
       (correlatedCompletion || statuslessCollectionCompletion ? result?.model : undefined);
     const transportAgentId = native?.fields.agentId ?? outerAgentId;
+    const textAckId = !collectionAgentId && isBackgroundMode && !nativeEnvelope && !parsedEnvelope ?
+      /^(?:Agent )?(?:started|running|dispatched) in background \(\s*agent_id:\s*([A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127})\s*\)[.!]?$/iu
+        .exec(primaryText.trim())?.[1] : undefined;
     const effectiveAgentId = transportAgentId ?? parsedEnvelope?.agent_id ?? parsedEnvelope?.agentId ??
-      (/\bagent_id["']?\s*[:=]\s*["']?([A-Za-z0-9._:-]+)["']?/iu.exec(primaryText)?.[1] ?? null);
+      textAckId ?? null;
     const backgroundDispatch = !collectionAgentId && !FAILED_REVIEW_STATUSES.has(statusLower) &&
       !COMPLETED_REVIEW_STATUSES.has(statusLower) && (
         NONTERMINAL_REVIEW_STATUSES.has(statusLower) ||
@@ -514,7 +519,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const validateOuterTransport = readResultDiagnostics || statuslessCollectionCompletion ||
       (failureCallback && outerExecutionState !== null);
     const resultFailureAliases = validateOuterTransport ? failureAliases.map(field => result?.[field]) : [];
-    const structuredPrimary = !native && parsedEnvelope && (backgroundDispatch ||
+    const structuredPrimary = !native && parsedEnvelope && (backgroundDispatch || innerAcknowledgment ||
       (!hasReviewFields(parsedEnvelope) && (reviewExecutionState(parsedEnvelope.status) ||
         Object.values(transportAliases).some(aliases => aliases.some(alias => Object.hasOwn(parsedEnvelope, alias))))));
     const primaryFailure = readReviewFailure(includeResultFailure ? [primaryText, diagnostic] : []);
@@ -522,7 +527,8 @@ export async function handleHook(store, event, payload, options = {}) {
       payload?.error, payload?.toolError, payload?.reason,
       ...(readResultDiagnostics ? resultFailureAliases : []),
     ]);
-    const primaryAckAliases = backgroundDispatch && structuredPrimary ?
+    const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || innerAcknowledgment);
+    const primaryAckAliases = inspectAcknowledgment && structuredPrimary ?
       failureAliases.map(field => parsedEnvelope[field]) : [];
     // Supplemental metadata can veto a verdict or handle, but cannot supply a rejection reason.
     const supplemental = readReviewFailure([], {
@@ -561,7 +567,10 @@ export async function handleHook(store, event, payload, options = {}) {
       agreesWith(reportedValues(sources, 'agentType'), dispatch?.agentType) &&
       agreesWith(reportedValues(sources, 'model'), expectedModel) &&
       agreesWith(reportedValues(sources, 'reasoningEffort'), dispatch?.effort);
-    const primaryIds = reportedValues(native ? [] : [parsedEnvelope], 'agentId');
+    const primaryIds = [
+      ...reportedValues(native ? [] : [parsedEnvelope], 'agentId'),
+      ...(backgroundDispatch && textAckId ? [textAckId] : []),
+    ];
     const primaryCollectionUnambiguous = !native?.invalid && primaryStates.size <= 1 &&
       agreesWith([...reportedValues(primarySources, 'agentId'), ...primaryIds], collectionAgentId) &&
       agreesWith(reportedValues(primarySources, 'model'));
@@ -573,11 +582,17 @@ export async function handleHook(store, event, payload, options = {}) {
     const allSources = [...primarySources, ...supplementalSources];
     const identitiesAgree = matchesTransport(allSources, primaryIds);
     // Explicit ACK aliases can veto a handle but cannot classify a terminal response.
-    const ackMetadata = backgroundDispatch && !failureCallback ?
+    const ackMetadata = inspectAcknowledgment && !failureCallback ?
       readReviewFailure([...resultFailureAliases, ...primaryAckAliases], { ackAliasMetadataOnly: true }) : null;
+    const ackSources = [...supplementalSources, ...ackMetadata?.sources ?? []];
     const ackAliasVeto = ackMetadata && (ackMetadata.invalid ||
-      !matchesTransport(ackMetadata.sources) ||
-      (identitiesAgree && !matchesTransport([...allSources, ...ackMetadata.sources], primaryIds)) ||
+      !matchesTransport(ackSources) ||
+      Object.keys(transportAliases).some(field => {
+        const aliases = reportedValues(ackSources, field);
+        return aliases.length > 0 && !agreesWith([
+          ...reportedValues(primarySources, field), ...(field === 'agentId' ? primaryIds : []), ...aliases,
+        ]);
+      }) ||
       [...ackMetadata.executionStates, ...ackMetadata.sources.map(source => reviewExecutionState(source.status))]
         .some(state => state && state !== 'running'));
     const supplementalAgrees = primaryModelMismatch ?

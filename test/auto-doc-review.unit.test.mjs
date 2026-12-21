@@ -863,6 +863,57 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     };
   }
 
+  const ackArgs = { ...originalArgs, prompt: ackReview.dispatchPlan.prompt, mode: 'background' };
+  const ackRecord = () => readJson(f.store.recordPath(f.workItemId, ackReview.attemptId));
+  const mixedIdentity = agentId => ({ findingsCount: 0,
+    cause: JSON.stringify({ findingsCount: 0, detail: { agentId } }) });
+  const supplementalBlock = {
+    text: 'Diagnostic text', toolError: mixedIdentity('different-agent'),
+  };
+  const wrappedAck = (agentId, nestedAgentId) => ({
+    status: 'Passed',
+    textResultForLlm: JSON.stringify({
+      agentId, status: 'running', findingsCount: 0, findings: [],
+      toolError: mixedIdentity(nestedAgentId),
+    }),
+  });
+  const initialAck = await ackRecord();
+  const initialHandles = await backgroundHandles();
+  for (const [name, toolResult] of Object.entries({
+    verdictCannotMaskAck: wrappedAck('wrapped-running-ack', 'different-agent'),
+    mixedSupplementalBlock: { status: 'running', agentId: 'block-ack', content: [supplementalBlock] },
+    textTransportConflict: { status: 'running', message: 'Started in background (agent_id: text-ack)',
+      toolError: mixedIdentity('different-agent') },
+    twoIndependentMismatches: { status: 'running', agentId: 'wrong-model-ack', model: hostDefaultModel,
+      toolError: mixedIdentity('different-agent') },
+  })) {
+    await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: ackArgs, toolResult });
+    assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null, name);
+    assert.deepEqual(await ackRecord(), initialAck, name);
+    assert.deepEqual(await backgroundHandles(), initialHandles, name);
+  }
+  const wrappedAgent = 'wrapped-matching-ack';
+  await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: ackArgs,
+    toolResult: wrappedAck(wrappedAgent, wrappedAgent) });
+  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
+  assert.equal((await backgroundHandles())[wrappedAgent]?.attemptId, ackReview.attemptId);
+  const confirmedHandles = await backgroundHandles();
+  await handleHook(f.store, 'postToolUse', { ...context, toolName: 'read_agent',
+    toolArgs: { agent_id: wrappedAgent },
+    toolResult: { agentId: wrappedAgent, status: 'completed', ...cleanVerdict, content: [supplementalBlock] },
+  });
+  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId), null);
+  assert.deepEqual(await ackRecord(), initialAck);
+  assert.deepEqual(await backgroundHandles(), confirmedHandles);
+
+  const unownedAck = await prepareReview();
+  await handleHook(f.store, 'postToolUse', {
+    ...dispatch, toolArgs: { ...ackArgs, prompt: unownedAck.dispatchPlan.prompt },
+    toolResult: { textResultForLlm: JSON.stringify({ status: 'running', toolError: { agent_id: 'alias-only' } }) },
+  });
+  assert.deepEqual(await backgroundHandles(), confirmedHandles);
+  assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, unownedAck.attemptId), null);
+
   const effortReview = await prepareDocReview(f.store, { ...actor, scope: 'per-doc',
     role: 'requirements', parentSessionModel: parentModel });
   const effortArgs = { ...originalArgs, prompt: effortReview.dispatchPlan.prompt };
@@ -875,6 +926,13 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   });
   assert.match(effortRejected.additionalContext, /effort-unavailable.*model=fixture-session-model, no reasoning_effort override/u);
   const { reasoning_effort: _rejectedEffort, ...retryArgs } = effortArgs;
+  const beforeEffortConflict = await readJson(f.store.recordPath(f.workItemId, effortReview.attemptId));
+  await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: { ...retryArgs, mode: 'background' },
+    toolResult: { status: 'running', agentId: 'wrong-effort-ack', model: hostDefaultModel,
+      reasoningEffort: 'high', toolError: { findingsCount: 0, cause: { reasoning_effort: 'max' } } },
+  });
+  assert.equal((await backgroundHandles())['wrong-effort-ack'], undefined);
+  assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, effortReview.attemptId)), beforeEffortConflict);
   assert.match((await fail(retryArgs, 'Reviewer timed out')).additionalContext, /recorded as Blocked/u);
   const exhausted = await readJson(f.store.recordPath(f.workItemId, effortReview.attemptId));
   assert.equal(exhausted.status, 'Blocked');
