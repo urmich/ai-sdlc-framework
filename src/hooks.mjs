@@ -397,7 +397,7 @@ export async function handleHook(store, event, payload, options = {}) {
       if (!value || typeof value !== 'object') return;
       const states = structuredReviewStates(value);
       const declaredVerdict = hasDeclaredVerdict(value);
-      if (declaredVerdict || (role !== 'alias' && hasReviewFields(value))) includeText = false;
+      if (declaredVerdict) includeText = false;
       const visited = visitedByRole[role];
       const previous = visited.get(value);
       if (previous === true || previous === includeText) return;
@@ -495,19 +495,17 @@ export async function handleHook(store, event, payload, options = {}) {
     const nativeFailure = native?.executionStates.includes('failed') === true;
     const outerAgentId = result?.agent_id ?? result?.agentId;
     const echoedCollection = Boolean(collectionAgentId && outerAgentId === collectionAgentId);
-    const wrappedVerdict = !native && hasReviewFields(parsedEnvelope);
+    const wrappedReviewFields = !native && hasReviewFields(parsedEnvelope);
+    const parsedDeclaresVerdict = hasDeclaredVerdict(parsedEnvelope);
     const correlatedOuterCompletion = !failureCallback && outerExecutionState === 'completed';
     const correlatedNativeCompletion = matchesCollection && !native.invalid &&
       native.executionStates[0] === 'completed' && COMPLETED_REVIEW_STATUSES.has(native.status);
     const correlatedCompletion = correlatedOuterCompletion || correlatedNativeCompletion;
     // A wrapper or a saved collection handle separates outer model metadata from the verdict.
     const unreportedTransportCompletion = !failureCallback && outerExecutionState === null &&
-      (wrappedVerdict || (Boolean(collectionAgentId) && hasReviewFields(result)));
-    const nativeModel = matchesCollection ? native.fields.model : undefined;
-    const terminalReportedModel = nativeModel ??
-      (correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined);
+      (wrappedReviewFields || (Boolean(collectionAgentId) && hasReviewFields(result)));
     // Only the primary host envelope can supply a collectable handle.
-    const parsedAck = innerAcknowledgment || !hasReviewFields(parsedEnvelope) ? parsedEnvelope : null;
+    const parsedAck = innerAcknowledgment || !parsedDeclaresVerdict ? parsedEnvelope : null;
     const effectiveAgentId = nativeEnvelope?.fields.agentId ?? outerAgentId ??
       parsedAck?.agent_id ?? parsedAck?.agentId ?? null;
     const backgroundDispatch = !collectionAgentId && (!executionState || executionState === 'running') && (
@@ -520,21 +518,25 @@ export async function handleHook(store, event, payload, options = {}) {
     const structuredHostResult = outerExecutionState !== null ||
       (Boolean(outerAgentId) && (Boolean(collectionAgentId) || result.background === true));
     const wrappedResult = hostText !== undefined || nativeEnvelope || backgroundDispatch || structuredHostResult ||
-      hasReviewFields(parsedEnvelope) || innerFailureStatus;
-    const innerHostFailure = innerFailureStatus && !hasReviewFields(parsedEnvelope);
+      wrappedReviewFields || innerFailureStatus;
+    const innerHostFailure = innerFailureStatus && !parsedDeclaresVerdict;
     const explicitHostFailure = outerFailureStatus || innerHostFailure || nativeFailure;
     const includeResultFailure = explicitHostFailure ||
-      (failureCallback && !hasReviewFields(result));
-    const readResultAliasDiagnostics = wrappedResult || includeResultFailure ||
       (failureCallback && !hasDeclaredVerdict(result));
+    const readResultAliasDiagnostics = wrappedResult || includeResultFailure;
     const validateOuterTransport = readResultAliasDiagnostics || unreportedTransportCompletion;
     const resultFailureAliases = failureAliases.map(field => result?.[field]);
     const wrappedFailureAliases = !nativeEnvelope && parsedEnvelope ?
       failureAliases.map(field => parsedEnvelope[field]) : [];
+    // A findings count can accompany transport metadata without declaring a verdict.
     const structuredPrimary = !native && parsedEnvelope && (backgroundDispatch || innerAcknowledgment ||
       innerExecutionState === 'interrupted' ||
-      (!hasReviewFields(parsedEnvelope) && (reviewExecutionState(parsedEnvelope.status) ||
+      (!parsedDeclaresVerdict && (innerExecutionState ||
         Object.values(transportAliases).some(aliases => aliases.some(alias => Object.hasOwn(parsedEnvelope, alias))))));
+    const nativeModel = matchesCollection ? native.fields.model : undefined;
+    const outerReportedModel = correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined;
+    const terminalReportedModel = nativeModel ?? outerReportedModel ??
+      (structuredPrimary ? parsedEnvelope.model : undefined);
     const primaryFailure = readReviewFailure(includeResultFailure ? [primaryText, diagnostic] : []);
     const errors = readReviewFailure([
       payload?.error, payload?.toolError, payload?.reason,
@@ -642,7 +644,8 @@ export async function handleHook(store, event, payload, options = {}) {
         canConfirm: nativeModel !== undefined ?
           native.terminalCollection && !native.diagnostics.length &&
             (!outerStatus || COMPLETED_REVIEW_STATUSES.has(structuredStatus)) :
-          correlatedOuterCompletion && wrappedVerdict && (!collectionAgentId || echoedCollection),
+          outerReportedModel !== undefined && correlatedOuterCompletion && wrappedReviewFields &&
+            (!collectionAgentId || echoedCollection),
       } : null;
     return {
       effectiveStatus: identityMatches ? statusLower : '',
