@@ -343,7 +343,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   // Unsafe credential-shaped invalid model is redacted before persistence
   const unsafeModelParsed = parseAutoDocReviewEnv({
     [AUTO_DOC_REVIEW_ENV]: '1',
-    [DOC_REVIEW_MODEL_ENV]: 'ghp_1234567890abcdefghijklmnopqrstuvwxyz123456',
+    [DOC_REVIEW_MODEL_ENV]: 'ghp_' + 'A'.repeat(36),
   });
   assert.equal(unsafeModelParsed.modelState, 'invalid');
   assert.match(unsafeModelParsed.requestedModel, /^redacted:\[sha256:[a-f0-9]{12}\]$/u);
