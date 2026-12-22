@@ -1513,7 +1513,7 @@ export class Store {
         abandonedWorkItemIds: [...new Set(abandoned.map(([, workItemId]) => workItemId))] };
     }), registryLockOptions);
   }
-  async invalidateSession(sessionId, reason = 'session-start', isCurrent = () => true) {
+  async invalidateSession(sessionId, reason = 'session-start', isCurrent = () => true, lockOptions = {}) {
     return updateJson(this.sessionPath(sessionId), { schemaVersion: 1, revision: 0, sessionId }, async session => await isCurrent() ? ({
       ...session, orientationGeneration: (session.orientationGeneration ?? 0) + 1,
       acknowledgedToken: null, orientationReason: text(reason, 'orientation reason'), resumeToken: null,
@@ -1522,7 +1522,7 @@ export class Store {
           autoDocReview: { ...session.autoDocReview, suspended: true },
         } : {}),
       } : {}),
-    }) : session);
+    }) : session, lockOptions);
   }
 }
 export function validateCheckpoint(value) {

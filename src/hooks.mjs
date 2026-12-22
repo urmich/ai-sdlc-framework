@@ -14,6 +14,12 @@ import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionSt
   markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, persistSessionGeneration,
   readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, withSessionStartupLock } from './doc-review.mjs';
 
+// Copilot runs the session-start and first-prompt hooks together, and both update
+// the session record. If either gave up, the session would silently start without
+// unattended mode or without the user's instruction. Wait for most of the hooks'
+// five-second limit, because a busy disk can hold the lock for a while.
+const SESSION_LOCK = { waitMs: 3000 };
+
 async function persistReceipt(store, input, captureProvenance) {
   object(input, ['sessionId', 'source', 'input', 'timestamp', 'pendingDecisionId', 'sourceRef'],
     ['sessionId', 'source', 'input']);
@@ -38,7 +44,7 @@ async function persistReceipt(store, input, captureProvenance) {
     await immutableJson(path.join(store.runtime, 'sessions', input.sessionId, 'receipts', `${receipt.id}.json`), receipt);
     session.lastReceiptId = receipt.id;
     return session;
-  });
+  }, SESSION_LOCK);
   return receipt;
 }
 
@@ -103,7 +109,7 @@ export async function handleHook(store, event, payload, options = {}) {
   if (['sessionStart', 'preCompact', 'sessionEnd'].includes(event)) {
     const startupToken = event === 'sessionStart' ? await markDocReviewStartup(store, sessionId) : null;
     await store.invalidateSession(sessionId, event, startupToken ?
-      () => docReviewStartupIsCurrent(store, sessionId, startupToken) : undefined);
+      () => docReviewStartupIsCurrent(store, sessionId, startupToken) : undefined, SESSION_LOCK);
     if (event === 'sessionStart') {
       const hookEnv = options.env ?? process.env;
       let autoContext = '';
@@ -130,7 +136,7 @@ export async function handleHook(store, event, payload, options = {}) {
           }
           autoContext = autonomousSessionStartContext(session);
           return session;
-        });
+        }, SESSION_LOCK);
       }, { waitMs: 1000 });
       if (autoContext && !await docReviewStartupIsCurrent(store, sessionId, startupToken)) autoContext = '';
       const baseContext = 'AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with Copilot and host/external controls. Reported pipeline monitoring alone needs no development work item.';

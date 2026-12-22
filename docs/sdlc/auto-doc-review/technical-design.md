@@ -137,6 +137,10 @@ Host per-subagent default semantics:
     in session JSON to match the latest published token. A contended, interrupted,
     or uncredited startup leaves delegation suspended until the latest credited
     configuration is durable; historical generation provenance remains usable.
+  - Copilot runs `sessionStart` and `userPromptSubmitted` together, and both
+    update the session JSON. Each waits up to three seconds for that lock, within
+    the hooks' five-second limit, so a slow disk does not silently cost the run
+    its unattended mode or its launch prompt.
   - Inside a single atomic `updateJson(store.sessionPath(sessionId), ...)`
     critical section (preventing any TOCTOU race), check
     `Boolean(session.unmanagedInputHookRequests?.length || session.unmanagedInputHookOverflow)`

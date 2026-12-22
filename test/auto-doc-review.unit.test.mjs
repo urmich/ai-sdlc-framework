@@ -226,6 +226,22 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
       }, { env: { [AUTO_DOC_REVIEW_ENV]: '0' } }), { code: 'LOCK_BUSY' });
       assert.equal(activeStartupGeneration(await readJson(f.store.sessionPath(f.sessionId))), null);
     });
+    // Copilot runs both startup hooks together. A session file that stays busy for
+    // a while, as on a slow disk, must cost neither unattended mode nor the prompt.
+    let release;
+    const busy = new Promise(resolve => { release = resolve; });
+    const held = withLock(`${sessionFile}.lock`, () => busy);
+    const startup = Promise.all([
+      handleHook(f.store, 'sessionStart', { sessionId: f.sessionId, cwd: f.repo, source: 'new' },
+        { env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra' } }),
+      handleHook(f.store, 'userPromptSubmitted', { sessionId: f.sessionId, cwd: f.repo, prompt: 'Start under load.' }),
+    ]);
+    const before = (await readJson(sessionFile)).lastReceiptId;
+    setTimeout(release, 700);
+    const [{ additionalContext }] = await startup;
+    await held;
+    assert.match(additionalContext, /Autonomous document review mode is active/u);
+    assert.notEqual((await readJson(sessionFile)).lastReceiptId, before);
   } finally {
     f.store.clock = fixtureClock;
   }

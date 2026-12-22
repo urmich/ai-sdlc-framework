@@ -41,6 +41,12 @@ These apply in interactive mode too. Check them before you upgrade:
 - An interactive session cannot write in a worktree or branch that an unattended
   run has reserved.
 
+### Fixed
+
+- On a slow or busy disk, a session could start without recording the user's
+  first message, because Copilot runs the session-start and first-message hooks
+  together. Each now waits for the other to finish.
+
 ### Documentation
 
 The README now leads with workflow benefits, a first-use path, a concrete
