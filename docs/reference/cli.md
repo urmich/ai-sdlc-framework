@@ -551,8 +551,9 @@ Commands:
   without a user receipt and grants no external authority. Interactive Review uses the
   existing user-confirmed `review-result` instead.
 
-Default branch identity comes from the symbolic remote HEAD or explicit
-repository policy `defaultBranch`; the framework does not guess `main`.
+The comparison base comes from the repository policy `defaultBranch` or from a
+default branch that a trusted hosting-service adapter has verified; the framework
+does not guess `main` or rely on the cached remote HEAD.
 A local-only repository remains usable with an explicit base-branch policy
 or scoped user workflow override.
 

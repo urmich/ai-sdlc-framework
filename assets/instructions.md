@@ -150,6 +150,11 @@ current token with `sdlc context ack`. Apply
 bypass; ordinary immediate-action language does not skip orientation. Report
 lost evidence and reconcile external effects before retrying them by default.
 
+Copilot CLI sets the session ID in its shell as `COPILOT_AGENT_SESSION_ID`. Print
+it once, then pass the printed value as `--session <id>`. In `sdlc` commands, write
+the CLI path and IDs out in full. The hooks do not resolve shell variables: they
+treat such a command as an unknown action, which makes the orientation token stale.
+
 Use `decision prepare` before asking for approval. Apply the response using the
 captured input receipt and complete matching user input, never invented evidence.
 One explicit reply may combine completion and next-stage authority. Unsolicited

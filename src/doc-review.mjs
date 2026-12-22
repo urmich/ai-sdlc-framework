@@ -1508,7 +1508,7 @@ export async function prepareDocReview(store, input) {
           ...(specificationChanges.length ? { specificationChanges } : {}),
           ...(focus ? { focus } : {}),
         }),
-        'Return one JSON object with verdict (Passed, ChangesRequired, or Blocked), findingsCount, and the complete actionable blocking findings array. Return Blocked if the exact inputs cannot be reviewed.',
+        'Return only one JSON object, without any text before or after it, with verdict (Passed, ChangesRequired, or Blocked), findingsCount, and the complete actionable blocking findings array. Return Blocked if the exact inputs cannot be reviewed.',
         `Return one text entry per finding that names the file and line, at most ${MAX_REVIEW_FINDINGS} findings and ${MAX_REVIEW_FINDINGS_BYTES / 1024} KiB in total, most severe first. Describe credentials by location and never quote or assign their values.`,
       ].filter(Boolean).join('\n');
       const record = {

@@ -65,6 +65,10 @@ shown below.
 - Git is version 2.31 or later, and the clone has its full history. In a shallow
   clone, run `git fetch --unshallow` first. Reviewers need the history to
   compare your branch with its base.
+- The repository's default branch is recorded in a committed
+  [`.sdlc/config.json`](../reference/cli.md#configuration-and-conflicts), for
+  example `{"schemaVersion":1,"defaultBranch":"refs/heads/main"}`. The code review
+  compares your branch with it, and the framework does not guess the name.
 - The task is small and specific enough to describe in one prompt. Nobody will
   be there to answer questions.
 - If you want a pull request, Git can push and your GitHub or Azure DevOps tool

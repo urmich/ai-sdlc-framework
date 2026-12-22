@@ -279,7 +279,8 @@ export async function handleHook(store, event, payload, options = {}) {
   const readNativeReviewTransport = raw => {
     if (typeof raw !== 'string') return null;
     const text = raw.trim();
-    const shortAck = /^(?:Agent )?(?:started|running|dispatched) in background \(\s*agent_id:\s*([A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127})\s*\)[.!]?$/iu.exec(text);
+    const shortAck = /^(?:Agent )?(?:started|running|dispatched) in background \(\s*agent_id:\s*([A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127})\s*\)[.!]?$/iu.exec(text) ??
+      /^Agent started in background with agent_id: ([A-Za-z0-9:-](?:[A-Za-z0-9._:-]{0,126}[A-Za-z0-9:-])?)\.(?:\s|$)/u.exec(text);
     if (shortAck) return {
       fields: { agentId: shortAck[1] }, ack: true, status: 'running',
       executionStates: ['running'], invalid: false, diagnostics: [],

@@ -775,6 +775,36 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
     .find(record => record.id === differentModel.attemptId)?.state, 'prepared');
   assert.equal(await readObservedReviewVerdict(fReg.store, fReg.workItemId, differentModel.attemptId), null);
 
+  // (1b) A reviewer started in the background stays open until its verdict is collected. These are the literal replies
+  // of Copilot CLI 1.0.129.
+  const started = await prepareDocReview(fReg.store, {
+    workItemId: fReg.workItemId, sessionId: fReg.sessionId, scope: 'per-doc', role: 'requirements',
+  });
+  const nativeId = '2b79345a-3656-4eee-a218-b6ecf78d1705';
+  const nativeReply = (toolName, toolArgs, textResultForLlm) => handleHook(fReg.store, 'postToolUse', {
+    sessionId: fReg.sessionId, cwd: fReg.repo, toolName, toolArgs, toolResult: { resultType: 'success', textResultForLlm },
+  });
+  const startedState = async () => (await fReg.store.load(fReg.workItemId)).records
+    .find(record => record.id === started.attemptId)?.state;
+  await nativeReply('task', { ...taskArgs(started), mode: 'background' },
+    `Agent started in background with agent_id: ${nativeId}. You'll be notified when it completes. Tell the user ` +
+    "you're waiting and end your response, or continue unrelated work until notified. The agent supports multi-turn " +
+    'conversations. Use write_agent only for same-task follow-ups where retained context is useful.');
+  assert.equal(await startedState(), 'prepared', 'A start notice is not a verdict');
+  assert.equal((await readJson(fReg.store.sessionPath(fReg.sessionId))).backgroundDocReviewAgents?.[nativeId]?.attemptId,
+    started.attemptId);
+  await nativeReply('read_agent', { agent_id: nativeId, wait: true, timeout: 1 },
+    `Agent is still running after waiting 1s. agent_id: ${nativeId}, agent_type: code-review, status: running, ` +
+    'description: Review specification, elapsed: 1s, total_turns: 0, (timed out waiting for completion) Keep using this agent_id');
+  assert.equal(await startedState(), 'prepared', 'A reviewer that is still running has no verdict');
+  await nativeReply('read_agent', { agent_id: nativeId, wait: true, timeout: 20 },
+    `Agent is idle (waiting for messages). agent_id: ${nativeId}, agent_type: code-review, status: idle, ` +
+    'description: Review specification, elapsed: 2s, total_turns: 1\n\n[Turn 0]\n' +
+    '{"verdict":"Passed","findingsCount":0,"findings":[]}');
+  const startedPass = await finalizeViaCli({ ...finalizeInput, attemptId: started.attemptId });
+  assert.equal(startedPass.code, 0, startedPass.stdout);
+  assert.equal(startedPass.json.status, 'Passed');
+
   // (2) A native synchronous-task spillover is still open during polling and settles its wrapped verdict.
   const bgPrep = await prepareDocReview(fReg.store, {
     workItemId: fReg.workItemId, sessionId: fReg.sessionId, scope: 'per-doc', role: 'requirements',
