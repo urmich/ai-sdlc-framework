@@ -13,6 +13,7 @@ See [integration support and pipelines](integrations/README.md).
 | Getting started | [Requirements, platforms and first workflow](getting-started/README.md) |
 | Installation | [Install, update, channels and troubleshooting](installation/README.md) |
 | Usage | [Lifecycle and recovery](usage/README.md); [generic evidence and coverage](usage/evidence.md) |
+| Unattended runs | [From one prompt to a reviewed draft PR](usage/unattended.md) |
 | Architecture | [Trust boundaries](architecture/README.md); [design overview](architecture/design-overview.md) |
 | Reference | [CLI and formats](reference/README.md) |
 | Integrations | [GitHub and Azure DevOps](integrations/README.md) |

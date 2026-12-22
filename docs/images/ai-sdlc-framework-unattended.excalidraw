@@ -1,0 +1,2516 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "claude",
+  "elements": [
+    {
+      "type": "rectangle",
+      "id": "loop-panel",
+      "x": 70,
+      "y": 1068,
+      "width": 1660,
+      "height": 236,
+      "strokeColor": "#adb5bd",
+      "backgroundColor": "#ffffff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "arrow",
+      "id": "launch-start",
+      "x": 250,
+      "y": 224,
+      "width": 0,
+      "height": 80,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          80
+        ]
+      ],
+      "strokeColor": "#d9822b",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "requirements-to-review",
+      "x": 430,
+      "y": 366,
+      "width": 66,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          66,
+          0
+        ]
+      ],
+      "strokeColor": "#4a8fc9",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "requirements-approved",
+      "x": 685,
+      "y": 428,
+      "width": 435,
+      "height": 62,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          33
+        ],
+        [
+          -435,
+          33
+        ],
+        [
+          -435,
+          62
+        ]
+      ],
+      "strokeColor": "#4a8fc9",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "test-plan-to-review",
+      "x": 430,
+      "y": 556,
+      "width": 66,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          66,
+          0
+        ]
+      ],
+      "strokeColor": "#4a8fc9",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "test-plan-approved",
+      "x": 685,
+      "y": 618,
+      "width": 435,
+      "height": 62,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          33
+        ],
+        [
+          -435,
+          33
+        ],
+        [
+          -435,
+          62
+        ]
+      ],
+      "strokeColor": "#4a8fc9",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "technical-design-to-review",
+      "x": 430,
+      "y": 746,
+      "width": 66,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          66,
+          0
+        ]
+      ],
+      "strokeColor": "#4a8fc9",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "design-to-holistic",
+      "x": 685,
+      "y": 808,
+      "width": 0,
+      "height": 62,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          62
+        ]
+      ],
+      "strokeColor": "#4a8fc9",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "coding-approved",
+      "x": 470,
+      "y": 986,
+      "width": 466,
+      "height": 654,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          34
+        ],
+        [
+          434,
+          34
+        ],
+        [
+          434,
+          -620
+        ],
+        [
+          466,
+          -620
+        ]
+      ],
+      "strokeColor": "#4f9d60",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "implement-to-tests",
+      "x": 1125,
+      "y": 428,
+      "width": 0,
+      "height": 62,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          62
+        ]
+      ],
+      "strokeColor": "#4f9d60",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "tests-to-review",
+      "x": 1125,
+      "y": 618,
+      "width": 0,
+      "height": 62,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          62
+        ]
+      ],
+      "strokeColor": "#4f9d60",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "code-findings",
+      "x": 1310,
+      "y": 732,
+      "width": 26,
+      "height": 348,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          26,
+          0
+        ],
+        [
+          26,
+          -348
+        ],
+        [
+          5,
+          -348
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "review-to-runtime",
+      "x": 1310,
+      "y": 802,
+      "width": 76,
+      "height": 436,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          53,
+          0
+        ],
+        [
+          53,
+          -436
+        ],
+        [
+          76,
+          -436
+        ]
+      ],
+      "strokeColor": "#d9822b",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "runtime-to-pr",
+      "x": 1560,
+      "y": 428,
+      "width": 0,
+      "height": 62,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          62
+        ]
+      ],
+      "strokeColor": "#d9822b",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "pr-to-stop",
+      "x": 1560,
+      "y": 618,
+      "width": 0,
+      "height": 62,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          62
+        ]
+      ],
+      "strokeColor": "#d9822b",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "stop-to-person",
+      "x": 1560,
+      "y": 740,
+      "width": 0,
+      "height": 44,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          44
+        ]
+      ],
+      "strokeColor": "#d9822b",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "loop-0",
+      "x": 359,
+      "y": 1180,
+      "width": 70,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          70,
+          0
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "loop-1",
+      "x": 695,
+      "y": 1180,
+      "width": 70,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          70,
+          0
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "loop-2",
+      "x": 1031,
+      "y": 1180,
+      "width": 70,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          70,
+          0
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "loop-3",
+      "x": 1367,
+      "y": 1180,
+      "width": 70,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          70,
+          0
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "loop-repeat",
+      "x": 1236,
+      "y": 1226,
+      "width": 672,
+      "height": 22,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          22
+        ],
+        [
+          -672,
+          22
+        ],
+        [
+          -672,
+          5
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "loop-repeat-focused",
+      "x": 900,
+      "y": 1226,
+      "width": 0,
+      "height": 22,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          22
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
+      "startArrowhead": null,
+      "endArrowhead": null
+    },
+    {
+      "type": "arrow",
+      "id": "loop-first-pass",
+      "x": 228,
+      "y": 1134,
+      "width": 1344,
+      "height": 14,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          -14
+        ],
+        [
+          1344,
+          -14
+        ],
+        [
+          1344,
+          -4
+        ]
+      ],
+      "strokeColor": "#4a8fc9",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "text",
+      "id": "title",
+      "x": 346,
+      "y": 22,
+      "width": 1108,
+      "height": 55,
+      "text": "Unattended mode: from requirement to draft PR",
+      "fontSize": 44,
+      "fontFamily": 2,
+      "strokeColor": "#16191d",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "subtitle",
+      "x": 514,
+      "y": 81,
+      "width": 772,
+      "height": 29,
+      "text": "Which reviews run, when they run, and where a person decides",
+      "fontSize": 23,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "launch",
+      "x": 70,
+      "y": 132,
+      "width": 1660,
+      "height": 92,
+      "strokeColor": "#f08c00",
+      "backgroundColor": "#fff4e6",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "launch-title",
+      "x": 796,
+      "y": 152,
+      "width": 209,
+      "height": 28,
+      "text": "You start the run",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "launch-copy-1",
+      "x": 206,
+      "y": 186,
+      "width": 1388,
+      "height": 20,
+      "text": "A dedicated worktree and feature branch, unattended mode switched on, and a launch prompt that states the outcome and may allow commit, push and a draft PR",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "section-1",
+      "x": 70,
+      "y": 253,
+      "width": 117,
+      "height": 26,
+      "text": "1  SPECIFY",
+      "fontSize": 21,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "section-2",
+      "x": 940,
+      "y": 253,
+      "width": 270,
+      "height": 26,
+      "text": "2  IMPLEMENT AND VERIFY",
+      "fontSize": 21,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "section-3",
+      "x": 1390,
+      "y": 253,
+      "width": 141,
+      "height": 26,
+      "text": "3  HAND OVER",
+      "fontSize": 21,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "requirements",
+      "x": 70,
+      "y": 304,
+      "width": 360,
+      "height": 124,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "#d0ebff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "requirements-badge",
+      "x": 82,
+      "y": 316,
+      "width": 30,
+      "height": 28,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "#1971c2",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "requirements-badge-label",
+      "x": 82,
+      "y": 322,
+      "width": 30,
+      "height": 18,
+      "text": "1",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "requirements-title",
+      "x": 177,
+      "y": 329,
+      "width": 147,
+      "height": 28,
+      "text": "Requirements",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "requirements-copy-1",
+      "x": 143,
+      "y": 363,
+      "width": 215,
+      "height": 20,
+      "text": "Outcome, constraints and",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "requirements-copy-2",
+      "x": 165,
+      "y": 386,
+      "width": 170,
+      "height": 20,
+      "text": "acceptance criteria",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "requirements-review",
+      "x": 500,
+      "y": 304,
+      "width": 370,
+      "height": 124,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "requirements-review-badge",
+      "x": 512,
+      "y": 316,
+      "width": 40,
+      "height": 28,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#c2255c",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "requirements-review-badge-label",
+      "x": 512,
+      "y": 322,
+      "width": 40,
+      "height": 18,
+      "text": "R1",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "requirements-review-title",
+      "x": 568,
+      "y": 329,
+      "width": 234,
+      "height": 28,
+      "text": "Requirements review",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "requirements-review-copy-1",
+      "x": 569,
+      "y": 363,
+      "width": 232,
+      "height": 20,
+      "text": "Clear, complete, testable,",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "requirements-review-copy-2",
+      "x": 609,
+      "y": 386,
+      "width": 152,
+      "height": 20,
+      "text": "no contradictions",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "requirements-approval",
+      "x": 353,
+      "y": 445,
+      "width": 230,
+      "height": 32,
+      "strokeColor": "#f08c00",
+      "backgroundColor": "#fff4e6",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "requirements-approval-label",
+      "x": 398,
+      "y": 452,
+      "width": 141,
+      "height": 18,
+      "text": "DELEGATED APPROVAL",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#f08c00",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "test-plan",
+      "x": 70,
+      "y": 494,
+      "width": 360,
+      "height": 124,
+      "strokeColor": "#7048e8",
+      "backgroundColor": "#e5dbff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "test-plan-badge",
+      "x": 82,
+      "y": 506,
+      "width": 30,
+      "height": 28,
+      "strokeColor": "#7048e8",
+      "backgroundColor": "#7048e8",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "test-plan-badge-label",
+      "x": 82,
+      "y": 512,
+      "width": 30,
+      "height": 18,
+      "text": "2",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "test-plan-title",
+      "x": 195,
+      "y": 519,
+      "width": 110,
+      "height": 28,
+      "text": "Test Plan",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "test-plan-copy-1",
+      "x": 134,
+      "y": 553,
+      "width": 232,
+      "height": 20,
+      "text": "Evidence planned for every",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "test-plan-copy-2",
+      "x": 161,
+      "y": 576,
+      "width": 179,
+      "height": 20,
+      "text": "acceptance criterion",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "test-plan-review",
+      "x": 500,
+      "y": 494,
+      "width": 370,
+      "height": 124,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "test-plan-review-badge",
+      "x": 512,
+      "y": 506,
+      "width": 40,
+      "height": 28,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#c2255c",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "test-plan-review-badge-label",
+      "x": 512,
+      "y": 512,
+      "width": 40,
+      "height": 18,
+      "text": "R2",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "test-plan-review-title",
+      "x": 587,
+      "y": 519,
+      "width": 197,
+      "height": 28,
+      "text": "Test Plan review",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "test-plan-review-copy-1",
+      "x": 569,
+      "y": 553,
+      "width": 232,
+      "height": 20,
+      "text": "Covers each criterion with",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "test-plan-review-copy-2",
+      "x": 565,
+      "y": 576,
+      "width": 241,
+      "height": 20,
+      "text": "positive and negative cases",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "test-plan-approval",
+      "x": 353,
+      "y": 635,
+      "width": 230,
+      "height": 32,
+      "strokeColor": "#f08c00",
+      "backgroundColor": "#fff4e6",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "test-plan-approval-label",
+      "x": 398,
+      "y": 642,
+      "width": 141,
+      "height": 18,
+      "text": "DELEGATED APPROVAL",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#f08c00",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "technical-design",
+      "x": 70,
+      "y": 684,
+      "width": 360,
+      "height": 124,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "#d0ebff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "technical-design-badge",
+      "x": 82,
+      "y": 696,
+      "width": 30,
+      "height": 28,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "#1971c2",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "technical-design-badge-label",
+      "x": 82,
+      "y": 702,
+      "width": 30,
+      "height": 18,
+      "text": "3",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "technical-design-title",
+      "x": 152,
+      "y": 709,
+      "width": 197,
+      "height": 28,
+      "text": "Technical Design",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "technical-design-copy-1",
+      "x": 130,
+      "y": 743,
+      "width": 241,
+      "height": 20,
+      "text": "Architecture that satisfies",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "technical-design-copy-2",
+      "x": 152,
+      "y": 766,
+      "width": 197,
+      "height": 20,
+      "text": "both earlier documents",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "technical-design-review",
+      "x": 500,
+      "y": 684,
+      "width": 370,
+      "height": 124,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "technical-design-review-badge",
+      "x": 512,
+      "y": 696,
+      "width": 40,
+      "height": 28,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#c2255c",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "technical-design-review-badge-label",
+      "x": 512,
+      "y": 702,
+      "width": 40,
+      "height": 18,
+      "text": "R3",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "technical-design-review-title",
+      "x": 605,
+      "y": 709,
+      "width": 160,
+      "height": 28,
+      "text": "Design review",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "technical-design-review-copy-1",
+      "x": 587,
+      "y": 743,
+      "width": 197,
+      "height": 20,
+      "text": "Sound and traceable to",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "technical-design-review-copy-2",
+      "x": 587,
+      "y": 766,
+      "width": 197,
+      "height": 20,
+      "text": "requirements and tests",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "holistic-review",
+      "x": 70,
+      "y": 874,
+      "width": 800,
+      "height": 112,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "holistic-review-badge",
+      "x": 82,
+      "y": 886,
+      "width": 40,
+      "height": 28,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#c2255c",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "holistic-review-badge-label",
+      "x": 82,
+      "y": 892,
+      "width": 40,
+      "height": 18,
+      "text": "R4",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "holistic-review-title",
+      "x": 341,
+      "y": 893,
+      "width": 258,
+      "height": 28,
+      "text": "Cross-document review",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "holistic-review-copy-1",
+      "x": 103,
+      "y": 927,
+      "width": 734,
+      "height": 20,
+      "text": "Requirements, Test Plan and Technical Design together: no gaps, drift or conflicts",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "holistic-review-copy-2",
+      "x": 273,
+      "y": 950,
+      "width": 394,
+      "height": 20,
+      "text": "Coding cannot start until this review passes",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "coding-approval",
+      "x": 572,
+      "y": 1004,
+      "width": 230,
+      "height": 32,
+      "strokeColor": "#f08c00",
+      "backgroundColor": "#fff4e6",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "coding-approval-label",
+      "x": 617,
+      "y": 1011,
+      "width": 141,
+      "height": 18,
+      "text": "DELEGATED APPROVAL",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#f08c00",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "implement",
+      "x": 940,
+      "y": 304,
+      "width": 370,
+      "height": 124,
+      "strokeColor": "#2b8a3e",
+      "backgroundColor": "#d3f9d8",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "implement-badge",
+      "x": 952,
+      "y": 316,
+      "width": 30,
+      "height": 28,
+      "strokeColor": "#2b8a3e",
+      "backgroundColor": "#2b8a3e",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "implement-badge-label",
+      "x": 952,
+      "y": 322,
+      "width": 30,
+      "height": 18,
+      "text": "4",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "implement-title",
+      "x": 1002,
+      "y": 329,
+      "width": 246,
+      "height": 28,
+      "text": "Implement and commit",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "implement-copy-1",
+      "x": 991,
+      "y": 363,
+      "width": 268,
+      "height": 20,
+      "text": "Code and tests from the design",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "implement-copy-2",
+      "x": 987,
+      "y": 386,
+      "width": 277,
+      "height": 20,
+      "text": "Commit before validation starts",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "local-tests",
+      "x": 940,
+      "y": 494,
+      "width": 370,
+      "height": 124,
+      "strokeColor": "#2b8a3e",
+      "backgroundColor": "#d3f9d8",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "local-tests-badge",
+      "x": 952,
+      "y": 506,
+      "width": 30,
+      "height": 28,
+      "strokeColor": "#2b8a3e",
+      "backgroundColor": "#2b8a3e",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "local-tests-badge-label",
+      "x": 952,
+      "y": 512,
+      "width": 30,
+      "height": 18,
+      "text": "5",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "local-tests-title",
+      "x": 1052,
+      "y": 519,
+      "width": 147,
+      "height": 28,
+      "text": "Test locally",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "local-tests-copy-1",
+      "x": 987,
+      "y": 553,
+      "width": 277,
+      "height": 20,
+      "text": "Unit tests first, then the rest",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "local-tests-copy-2",
+      "x": 969,
+      "y": 576,
+      "width": 313,
+      "height": 20,
+      "text": "Results belong to these exact files",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "code-review",
+      "x": 940,
+      "y": 684,
+      "width": 370,
+      "height": 150,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "code-review-badge",
+      "x": 952,
+      "y": 696,
+      "width": 40,
+      "height": 28,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#c2255c",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "code-review-badge-label",
+      "x": 952,
+      "y": 702,
+      "width": 40,
+      "height": 18,
+      "text": "R5",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "code-review-title",
+      "x": 1058,
+      "y": 710,
+      "width": 135,
+      "height": 28,
+      "text": "Code review",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "code-review-copy-1",
+      "x": 973,
+      "y": 744,
+      "width": 304,
+      "height": 20,
+      "text": "Changed code and all it can affect",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "code-review-copy-2",
+      "x": 960,
+      "y": 768,
+      "width": 331,
+      "height": 20,
+      "text": "Specifications changed since approval",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "code-review-copy-3",
+      "x": 982,
+      "y": 790,
+      "width": 286,
+      "height": 20,
+      "text": "A reviewer other than the author",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "code-findings-label-1",
+      "x": 1005,
+      "y": 852,
+      "width": 241,
+      "height": 20,
+      "text": "Findings: fix, commit, then",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "code-findings-label-2",
+      "x": 1009,
+      "y": 874,
+      "width": 232,
+      "height": 20,
+      "text": "start again at local tests",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "runtime",
+      "x": 1390,
+      "y": 304,
+      "width": 340,
+      "height": 124,
+      "strokeColor": "#e67700",
+      "backgroundColor": "#fff3bf",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "runtime-badge",
+      "x": 1402,
+      "y": 316,
+      "width": 30,
+      "height": 28,
+      "strokeColor": "#e67700",
+      "backgroundColor": "#e67700",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "runtime-badge-label",
+      "x": 1402,
+      "y": 322,
+      "width": 30,
+      "height": 18,
+      "text": "6",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "runtime-title",
+      "x": 1406,
+      "y": 329,
+      "width": 308,
+      "height": 28,
+      "text": "Try it for real, clean up",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "runtime-copy-1",
+      "x": 1431,
+      "y": 363,
+      "width": 259,
+      "height": 20,
+      "text": "Run the candidate if possible",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "runtime-copy-2",
+      "x": 1431,
+      "y": 386,
+      "width": 259,
+      "height": 20,
+      "text": "Failed or blocked is reported",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "draft-pr",
+      "x": 1390,
+      "y": 494,
+      "width": 340,
+      "height": 124,
+      "strokeColor": "#e67700",
+      "backgroundColor": "#fff3bf",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "rectangle",
+      "id": "draft-pr-badge",
+      "x": 1402,
+      "y": 506,
+      "width": 30,
+      "height": 28,
+      "strokeColor": "#e67700",
+      "backgroundColor": "#e67700",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "draft-pr-badge-label",
+      "x": 1402,
+      "y": 512,
+      "width": 30,
+      "height": 18,
+      "text": "7",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#ffffff",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "draft-pr-title",
+      "x": 1456,
+      "y": 519,
+      "width": 209,
+      "height": 28,
+      "text": "Push and draft PR",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "draft-pr-copy-1",
+      "x": 1404,
+      "y": 553,
+      "width": 313,
+      "height": 20,
+      "text": "Only if the launch prompt allows it",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "draft-pr-copy-2",
+      "x": 1408,
+      "y": 576,
+      "width": 304,
+      "height": 20,
+      "text": "States the test and cleanup result",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "stop",
+      "x": 1390,
+      "y": 684,
+      "width": 340,
+      "height": 56,
+      "strokeColor": "#c92a2a",
+      "backgroundColor": "#ffe3e3",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "stop-label",
+      "x": 1475,
+      "y": 701,
+      "width": 171,
+      "height": 22,
+      "text": "THE RUN ENDS HERE",
+      "fontSize": 18,
+      "fontFamily": 2,
+      "strokeColor": "#c92a2a",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "person",
+      "x": 1390,
+      "y": 788,
+      "width": 340,
+      "height": 198,
+      "strokeColor": "#f08c00",
+      "backgroundColor": "#fff4e6",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "person-title",
+      "x": 1443,
+      "y": 827,
+      "width": 234,
+      "height": 28,
+      "text": "A person takes over",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "person-copy-1",
+      "x": 1475,
+      "y": 861,
+      "width": 170,
+      "height": 20,
+      "text": "Review the draft PR",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "person-copy-2",
+      "x": 1404,
+      "y": 884,
+      "width": 313,
+      "height": 20,
+      "text": "Sign off when the evidence is there",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "person-copy-3",
+      "x": 1538,
+      "y": 907,
+      "width": 44,
+      "height": 20,
+      "text": "Merge",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "person-copy-4",
+      "x": 1431,
+      "y": 930,
+      "width": 259,
+      "height": 20,
+      "text": "Deploy and accept the release",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "never",
+      "x": 1417,
+      "y": 996,
+      "width": 286,
+      "height": 20,
+      "text": "The run never merges or deploys.",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-heading",
+      "x": 648,
+      "y": 1082,
+      "width": 505,
+      "height": 28,
+      "text": "How each review, R1 to R5, reaches a pass",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "loop-full",
+      "x": 97,
+      "y": 1134,
+      "width": 262,
+      "height": 92,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "loop-full-title",
+      "x": 161,
+      "y": 1154,
+      "width": 135,
+      "height": 28,
+      "text": "Full review",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-full-copy-1",
+      "x": 166,
+      "y": 1188,
+      "width": 125,
+      "height": 20,
+      "text": "Complete scope",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "loop-fix",
+      "x": 433,
+      "y": 1134,
+      "width": 262,
+      "height": 92,
+      "strokeColor": "#2b8a3e",
+      "backgroundColor": "#d3f9d8",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "loop-fix-title",
+      "x": 466,
+      "y": 1154,
+      "width": 197,
+      "height": 28,
+      "text": "Fix the findings",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-fix-copy-1",
+      "x": 439,
+      "y": 1188,
+      "width": 250,
+      "height": 20,
+      "text": "Code fixes: test again first",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "loop-focused",
+      "x": 769,
+      "y": 1134,
+      "width": 262,
+      "height": 92,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "loop-focused-title",
+      "x": 814,
+      "y": 1154,
+      "width": 172,
+      "height": 28,
+      "text": "Focused review",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-focused-copy-1",
+      "x": 771,
+      "y": 1188,
+      "width": 259,
+      "height": 20,
+      "text": "Only findings and their fixes",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "loop-confirm",
+      "x": 1105,
+      "y": 1134,
+      "width": 262,
+      "height": 92,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "loop-confirm-title",
+      "x": 1132,
+      "y": 1154,
+      "width": 209,
+      "height": 28,
+      "text": "Full review again",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-confirm-copy-1",
+      "x": 1120,
+      "y": 1188,
+      "width": 232,
+      "height": 20,
+      "text": "Fresh reviewer, same files",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "loop-pass",
+      "x": 1441,
+      "y": 1134,
+      "width": 262,
+      "height": 92,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "#d0ebff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "loop-pass-title",
+      "x": 1536,
+      "y": 1154,
+      "width": 73,
+      "height": 28,
+      "text": "Passed",
+      "fontSize": 22,
+      "fontFamily": 2,
+      "strokeColor": "#111827",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-pass-copy-1",
+      "x": 1460,
+      "y": 1188,
+      "width": 224,
+      "height": 20,
+      "text": "Continue to the next step",
+      "fontSize": 16,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-label-0",
+      "x": 365,
+      "y": 1157,
+      "width": 62,
+      "height": 18,
+      "text": "findings",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-label-2",
+      "x": 1049,
+      "y": 1157,
+      "width": 39,
+      "height": 18,
+      "text": "clean",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-label-3",
+      "x": 1385,
+      "y": 1157,
+      "width": 39,
+      "height": 18,
+      "text": "clean",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-repeat-label",
+      "x": 654,
+      "y": 1254,
+      "width": 156,
+      "height": 18,
+      "text": "new findings: repeat",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-first-pass-label",
+      "x": 484,
+      "y": 1100,
+      "width": 86,
+      "height": 18,
+      "text": "no findings",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "blocked",
+      "x": 239,
+      "y": 1321,
+      "width": 1323,
+      "height": 21,
+      "text": "A rejected reviewer model is retried once with the session default. If a reviewer still cannot run, the run stops and sdlc status says why.",
+      "fontSize": 17,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "legend-define",
+      "x": 150,
+      "y": 1366,
+      "width": 28,
+      "height": 18,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "#d0ebff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "legend-define-label",
+      "x": 190,
+      "y": 1366,
+      "width": 133,
+      "height": 18,
+      "text": "Define and design",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "legend-test",
+      "x": 385,
+      "y": 1366,
+      "width": 28,
+      "height": 18,
+      "strokeColor": "#7048e8",
+      "backgroundColor": "#e5dbff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "legend-test-label",
+      "x": 425,
+      "y": 1366,
+      "width": 101,
+      "height": 18,
+      "text": "Plan evidence",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "legend-build",
+      "x": 590,
+      "y": 1366,
+      "width": 28,
+      "height": 18,
+      "strokeColor": "#2b8a3e",
+      "backgroundColor": "#d3f9d8",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "legend-build-label",
+      "x": 630,
+      "y": 1366,
+      "width": 109,
+      "height": 18,
+      "text": "Build and test",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "legend-release",
+      "x": 805,
+      "y": 1366,
+      "width": 28,
+      "height": 18,
+      "strokeColor": "#e67700",
+      "backgroundColor": "#fff3bf",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "legend-release-label",
+      "x": 845,
+      "y": 1366,
+      "width": 133,
+      "height": 18,
+      "text": "Try and hand over",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "legend-review",
+      "x": 1050,
+      "y": 1366,
+      "width": 28,
+      "height": 18,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffe3ec",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "legend-review-label",
+      "x": 1090,
+      "y": 1366,
+      "width": 141,
+      "height": 18,
+      "text": "Independent review",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "rectangle",
+      "id": "legend-person",
+      "x": 1300,
+      "y": 1366,
+      "width": 28,
+      "height": 18,
+      "strokeColor": "#f08c00",
+      "backgroundColor": "#fff4e6",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "roundness": {
+        "type": 3
+      }
+    },
+    {
+      "type": "text",
+      "id": "legend-person-label",
+      "x": 1340,
+      "y": 1366,
+      "width": 243,
+      "height": 18,
+      "text": "Your decision or its delegation",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "left",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "footer",
+      "x": 277,
+      "y": 1401,
+      "width": 1247,
+      "height": 21,
+      "text": "Delegated approval moves the work to its next phase. It never replaces your permission to commit, push, open a PR, merge or deploy.",
+      "fontSize": 17,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    }
+  ],
+  "appState": {
+    "viewBackgroundColor": "#ffffff"
+  }
+}

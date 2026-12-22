@@ -10,118 +10,46 @@ In every mode, the agent runs independent work at the maximum safe capacity
 available to the session. Dependencies, required approvals and check order
 still apply, and concurrent writers use separate owned checkouts.
 
-## Autonomous document review mode
+## Choose how much you approve
 
-When started with `SDLC_AUTO_DOC_REVIEW=1` (or `true`/`yes`/`on`, with optional
-`SDLC_DOC_REVIEW_MODEL` and `SDLC_DOC_REVIEW_REASONING_EFFORT`), the `sessionStart`
-hook enables automatic document and candidate review for that session startup
-generation. The narrow FR-003 exception delegates Requirements → Test Design → Technical Design → Coding
-transitions to passing document-review records, not a human receipt. Use
-`sdlc doc-review prepare` and `sdlc doc-review finalize` for independent
-per-role specification critique, address findings until `Passed`, and run
-the mandatory holistic `final-3doc` coherence review across all three roles
-before Coding. Use `sdlc decision prepare --delegated` and
-`sdlc decision apply --delegated` for those transitions. Omitted model or
-reasoning overrides use the corresponding session defaults; invalid or
-unsupported overrides use the supported session-default fallback.
+| | Interactive (default) | Unattended |
+| --- | --- | --- |
+| Who approves each phase | You | An independent review of each document |
+| Who reviews the code | Copilot `/review`, and you confirm the result | An independent reviewer agent |
+| Where it stops | Wherever you decide | At a draft PR, if your launch prompt allows one |
+| Who merges and deploys | You | You |
 
-Each automatic writing task uses its own linked Git worktree and feature
-branch, including concurrent writing subagents. Create a non-overlapping path and unique branch
-from the intended base with `git -C <repo> worktree add -b <feature> <new-path> <base>`.
-Run `sdlc init` for new work or `sdlc resume` for an existing binding there before
-writing. Never switch another task's checkout or force reuse of its branch.
-Read-only reviewers may share a frozen checkout. If you cannot verify
-isolation, report the blocker before writing.
-
-Choose a read-only reviewer by function from the current session's enabled
-tools, configured subagents or installed plugins. Confirm that it can read the
-exact artifacts and be invoked unattended with an observable, correlated
-result. Specification critique and implementation diff review are different
-jobs; a specialist that fits can qualify if the host supports correlation.
-Lack of a suitable capability or observable result blocks review. This mode
-does not install or enable tools, elevate access, or substitute a user-only
-command for unattended invocation.
-Startup settings do not grant push, publication, merge, policy or deployment
-permissions.
+Interactive mode is right when you want to shape the work as it develops.
+Unattended mode suits a small, well-described task that you want to come back
+to. Start it by setting `SDLC_AUTO_DOC_REVIEW=1` for one session, in a
+dedicated worktree. [Run unattended](unattended.md) shows every review, how to
+launch, and what to do when a run stops.
 
 ## Validation and delivery
 
-Each candidate-changing fix restarts the applicable unit-first local checkpoint.
-After required local checks pass, interactive mode uses the existing
-user-directed GitHub Copilot CLI `/review` and receipt-bound decision. Automatic
-mode independently reviews the candidate's impacted scope with all applicable
-specifications, using `sdlc candidate-review prepare`, `finalize`, and `status`.
-Review changed code and tests from each pinned member comparison, including
-earlier commits and effective working changes, plus unchanged behavior in the
-blast radius. Do not review unrelated code.
-Only a matching host-observed result for the current candidate, cycle,
-specifications and review configuration counts; no human acknowledgment is
-required. A blocking finding sends work back to Coding, then fresh unit-first
-validation and focused review. In automatic specification or candidate
-review, each retry checks only the current findings, fixes, regressions and
-directly affected behavior. After clean focus, independently review the same
-frozen inputs across the complete specification scope or the candidate's
-impacted scope, as applicable. Focus alone cannot advance or complete Review.
-If confirmation finds more issues, return to focused passes.
+Validate the exact candidate you intend to publish: local unit tests first, then
+the other required local checks, then review. Any fix makes a new candidate, so
+it starts again at the unit tests and needs a fresh review.
 
-### Automatic draft delivery
+In interactive mode you run GitHub Copilot CLI `/review` and confirm its
+result. In unattended mode an independent reviewer examines the changed code
+and everything it can affect. Neither review is a provider approval or
+permission to publish.
 
-The milestone is an authorized **draft PR**, not ready-to-merge sign-off.
-Attempt applicable Test Plan Level `runtime` cases against the actual candidate
-at local `post-review` or authorized `DEV`/`STAGING`. Select a relevant scenario,
-steps and supported evidence adapter from trusted work context. Verify access
-and authority, and retain sanitized candidate, artifact, running instance,
-environment, scenario, run and outcome evidence. Unit tests, mocks and CI
-status alone do not count.
+A draft PR and a PR that is ready to merge are different milestones. A draft
+may state that testing failed or could not run. For a merge-readiness check, use
+`sdlc pr evaluate` with `purpose: "sign-off"`. After unattended work it requires
+a clean current review, a passing test of the running candidate, verified
+cleanup of everything that test created, and your provider's checks. The
+[CLI reference](../reference/cli.md) describes the inputs.
 
-Before setup can create resources, durably record the attempt and cleanup
-obligation with `sdlc pr runtime-report`: use `attempt.status: "Preparing"` and
-`cleanup.status: "Unverified"` with safe reasons. Query it with only
-`repositoryId` to recover outstanding cleanup after interruption.
-Always run teardown, even after a blocked attempt or partial setup. Clean only
-the exact artifacts, resources and content the test owns; verify cleanup and
-disclose failures, uncertainty or residue. Run the offline `sdlc pr runtime-report`
-after the attempt and teardown. Use `cleanup.settles` with its preparation ID
-so the outcome does not clear or obscure earlier outstanding cleanup.
-An execution must start after that preparation to establish the attempt's pass.
-Verify `sourceRevision` matches the draft
-source, and include the returned `section` prominently in the PR description.
-Use the report for the current qualifying candidate Review, not one from before
-or superseded by it.
-State a verified test pass explicitly. If testing failed, could not start or
-is unverified, state the concrete safe reason and still create, reuse or
-update the draft when authorized. Disclose outstanding cleanup in other work-item
-members separately from the publishing member's result. If the outstanding
-cleanup changes before dispatch, regenerate the report and obtain authorization
-for the new description. Preserve unrelated description content. The helper
-does not publish remotely or grant authority. Exact repository, source, target
-and draft consent, separate push or update authority where applicable, and
-the usual candidate gates still apply.
+Cleanup that a test could not finish stays on record until its owner verifies
+the removal, even if you switch back to interactive mode. Every draft discloses
+it until then.
 
-Even after opting out, an authorized draft must disclose outstanding cleanup.
-For a draft that does not require a runtime report, `pr description-prepare`
-with `draft: true` and no `runtimeReportId` generates the cleanup disclosure
-without claiming a new test or Review result. Refresh the exact description
-authorization if that cleanup changes before dispatch.
-
-### Ready-to-merge sign-off
-
-Opting out does not clear outstanding test-owned cleanup. After verifying
-removal, the originating member can submit `cleanup.status: "Passed"` and
-`cleanup.resolves` to `pr runtime-report` without `attempt`. This records
-cleanup only, not a passing runtime test or a new draft outcome.
-
-Use `sdlc pr evaluate` with `purpose: "sign-off"` for automatic ready-to-merge
-reporting. Clean current Review, passing runtime evidence and verified cleanup
-do not replace existing local or provider checks. A draft, failed or unverified
-runtime test, or unresolved cleanup in any work-item member is not a readiness
-claim. Preserve runtime
-failure evidence and revisit affected code, design and Test Plan; a candidate
-change requires fresh unit-first local, Review and runtime evidence. Never
-automatically promote the draft, merge, enable auto-merge or deploy.
-PR sign-off is separate from environment readiness and authority.
-STAGING follows its chosen execution owner/location contract and needs explicit
-completion confirmation. PROD is a recommendation, never automatic execution.
+Environment stages stay separate from the PR. STAGING follows its chosen
+execution owner and location and needs your explicit confirmation. PROD is a
+recommendation, never automatic execution.
 
 This repository defaults to [finite local critical sanity checks](../contributing/README.md),
 while its hosted PR matrix is complete. Other consumers retain their own local

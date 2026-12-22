@@ -25,6 +25,8 @@ Keep your existing CI/CD workflow, with integration support for
   results instead of reconstructing the project from a conversation.
 - **Make “done” something you can inspect.** Connect requirements to tests and
   use actual execution results to assess readiness.
+- **Hand off a task and come back to a draft PR.** Let independent reviews
+  check the requirements, test plan, design, and code while you do something else.
 - **Keep delivery decisions yours.** Choose when to move forward, skip a stage,
   publish a PR, or authorize an environment handoff.
 
@@ -40,6 +42,7 @@ From the first request to the next handoff, give every change a clearer path for
 | **Keep your project's memory.** | Return to saved requirements, decisions, and results when you resume work. Spend less effort piecing together the backstory. [Pick up where you left off](docs/usage/README.md#resume-from-authoritative-records). |
 | **Put evidence behind “ready to ship.”** | See which requirements have tests, what actually ran, and what still needs attention - so your next step has a basis you can inspect. [Follow the evidence](docs/usage/evidence.md). |
 | **Keep review in step with your code.** | Track Copilot's review against the code you validated. When that code changes, the workflow calls for a fresh review. [See the review workflow](docs/reference/cli.md#candidate-review-through-copilot-cli-review). |
+| **Step away without losing the checks.** | Start a small, well-described task unattended. Five independent reviews stand between your prompt and a draft PR, and merging stays with you. [Run unattended](docs/usage/unattended.md). |
 | **Bring the tools you already use.** | Keep your test runners and CI/CD, with integration support for GitHub and Azure DevOps workflows. [Explore integrations](docs/integrations/README.md). |
 | **Connect work across repositories.** | Keep related repositories, requirements, and plans together in one coordinated workflow - even when a change spans projects. [See how it fits together](docs/architecture/README.md). |
 | **Move forward on your terms.** | Choose when to skip a stage, publish a PR, or authorize an environment handoff. You keep control of consequential decisions. [Explore the workflow](docs/usage/README.md). |
@@ -61,6 +64,32 @@ provide a record to return to for the next change.
 Start with a local task. Add provider integrations when your workflow needs them.
 You choose your repositories, test runners, and CI/CD; stages can be explicitly
 skipped or reordered. See the [workflow guide](docs/usage/README.md).
+
+## Run it unattended
+
+By default you approve each step. When a task is small and well described, you
+can start Copilot with one launch prompt and let it work through to a **draft
+pull request**. Independent reviewers check each document, then all three
+together, then the code. Findings are fixed and reviewed again until a complete
+review passes.
+
+![Unattended mode: the five reviews between a requirement and a draft PR](docs/images/ai-sdlc-framework-unattended.svg)
+
+From your repository, give the run its own worktree and say what it may do:
+
+```bash
+git worktree add -b feature/csv-export ../reports-csv-export origin/main
+SDLC_AUTO_DOC_REVIEW=1 copilot -C ../reports-csv-export \
+  --autopilot --max-autopilot-continues 100 --no-ask-user \
+  --allow-all-tools --add-dir "${COPILOT_HOME:-$HOME/.copilot}/sdlc" \
+  -p "Add CSV export to the monthly report page. Commit to feature/csv-export, push it to origin, and open a draft PR against main."
+```
+
+The run stops at the draft PR. It pushes only if your prompt allows it, and
+merging and deploying stay with you. `--allow-all-tools` lets the agent run any
+command your account can, so use an isolated environment and a protected target
+branch. The [unattended guide](docs/usage/unattended.md) covers preparation,
+Windows, cost limits, and what to do when a run stops early.
 
 ## Workflow and trust
 

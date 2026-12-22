@@ -44,6 +44,25 @@ Any fix: repeat unit-first local testing and /review; no automatic remote redepl
 ```
 <!-- shared-review:workflow:end -->
 
+In opt-in unattended mode, independent reviews take the place of the three user
+approvals before Coding and of the user-run `/review`. The run ends at a draft
+PR, and everything after that still belongs to you:
+
+```text
+Launch prompt (outcome, and permission to commit, push and open a draft PR)
+  -> Requirements     -- independent review --> Test Design / Test Plan
+  -- independent review --> Technical Design
+  -- independent review, then review of all three documents --> Coding
+  -> commit candidate -> local unit-first testing -> independent code review
+  -> try the running candidate, clean up, record the result
+  -> push and draft PR, if the launch prompt allows them -> STOP
+
+Any finding: fix -> focused review -> full review of the same files.
+A code fix repeats unit-first local testing first.
+```
+
+[Run unattended](../usage/unattended.md) has the full diagram.
+
 One explicit response may confirm completion and authorize the next step
 together. Within an authorized DEV attempt, individual build/deploy/test jobs
 do not require repeated prompts. STAGING testing follows the selected

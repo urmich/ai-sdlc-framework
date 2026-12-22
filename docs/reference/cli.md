@@ -366,7 +366,10 @@ effect; no CLI command or host method implicitly dispatches or retries it.
   current-cycle evidence, audited inactive authority and resolved blockers;
   retain uncertain/in-progress operations and active dependencies.
 
-### Autonomous document review (`SDLC_AUTO_DOC_REVIEW`)
+### Unattended mode (`SDLC_AUTO_DOC_REVIEW`)
+
+This section is the command reference. To launch, watch or recover a run,
+follow [Run unattended](../usage/unattended.md).
 
 Opt-in startup environment variables captured exclusively by the `sessionStart`
 hook into immutable per-session `startupGenerations[]` (manual/agent-invoked
@@ -376,12 +379,16 @@ mode):
 - `SDLC_AUTO_DOC_REVIEW`: `1`, `true`, `yes`, or `on` (case-insensitive) enables
   automatic specification and candidate review for that startup generation; unset, empty, `0`,
   `false`, `no`, `off`, or any unrecognized value fails closed to disabled.
-- `SDLC_DOC_REVIEW_MODEL`: optional reviewer subagent model ID. Invalid or
-  unsupported values fall back to the active session model with a warning.
+- `SDLC_DOC_REVIEW_MODEL`: optional reviewer subagent model ID.
 - `SDLC_DOC_REVIEW_REASONING_EFFORT`: optional reasoning effort level (`none`,
-  `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, case-insensitive). Invalid
-  or unsupported values fall back to the session default reasoning level with a
-  warning.
+  `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, case-insensitive).
+
+Omitting one value uses the session default for that value only. If either
+value is invalid, or the host rejects it when the review starts, the review uses
+the session default for **both** model and effort, with a warning. For example,
+a valid model with the effort `extreme` runs on the session model, not on the
+requested one. A rejected review is retried this way once. Any other reviewer
+failure records `Blocked`.
 
 Automatic writers must initialize or resume in a dedicated linked worktree on
 a uniquely checked-out feature branch. The framework rejects a primary
@@ -391,6 +398,17 @@ Each mapped repository must meet the same rule. Ordinary interactive bindings
 and read-only reviews remain available. The reservation in Git common metadata
 applies across local Copilot homes; it is not a cross-host lock or remote
 publication permission.
+
+Before it reserves a checkout, the framework also checks that:
+
+- Git is 2.31 or later. Paths that contain line breaks need 2.36 or later.
+- Every bound repository has its complete history. A shallow clone is refused
+  with the command that repairs it (`git fetch --unshallow`), because candidate
+  Review needs the merge base.
+- The worktree does not enclose another linked checkout. The search covers every
+  directory that Git does not ignore, whatever the size of the repository.
+  Inside ignored directories such as `node_modules` it covers only the first two
+  levels.
 
 Commands:
 
@@ -462,6 +480,20 @@ Commands:
   historical pass can support compatible audit replay, not a new transition.
   This never credits
   candidate Review or grants push, PR, deployment, or merge permission.
+- `worktree list`: shows every unattended reservation in the current repository
+  clone with its branch, worktree path, work item, Copilot home, `state`,
+  `releasable` and `nextStep`. For work in this home, `sessionId` names the
+  latest unattended session; pass it to `status --session` to get the next action
+  for that mode. States are `active`, `completed`,
+  `worktree-removed`, `worktree-recreated`, `owner-missing` (its Copilot home or
+  work item no longer exists) and `reservation-missing` (this home expects a
+  reservation that the repository no longer has).
+- `worktree release`: `{branch,abandon?}` frees the branch and worktree of any
+  reservation that is not `active`. The same work item can then resume and
+  reserve them again. `abandon: true` also unbinds the unfinished work item from
+  that branch in this Copilot home, so a different task can use it. It is
+  refused in unattended mode. Neither form deletes a branch, commit, file or
+  work-item record.
 - `candidate-review prepare`: `{workItemId,sessionId,reviewer:{agentType,rationale},parentSessionModel?}`.
   After the automatic cycle's full local checkpoint passes, returns the
   frozen candidate identity, source revisions, comparison bases,
@@ -490,6 +522,19 @@ Commands:
   candidate code. Focus does not qualify for phase advancement or candidate
   Review. Changed inputs invalidate that confirmation. If confirmation finds
   new issues, repeat the focused loop.
+- The candidate request also lists `specificationChanges`: every Requirements,
+  Test Plan or Technical Design document whose content differs from the version
+  approved for Coding, with both snapshots. The reviewer must report removed or
+  weakened requirements, unexplained changes and new contradictions. Recorded
+  test results do not count as a change.
+- Correcting a specification is a valid way to resolve a candidate finding. Start
+  a new validation cycle afterwards. Registering unchanged documents again does
+  not resolve anything.
+- Reviewers return at most 64 findings and 16 KiB in total. The framework removes
+  credential-like text from retained findings (`[redacted]`), shortens entries
+  over 4 KiB (`[truncated]`) and records how many it had to omit. When any detail
+  is missing, the next focused review covers the complete original scope, so a
+  shortened list cannot hide a finding.
 - `candidate-review finalize` uses the same fields and exact-prompt contract
   as document review. The independent reviewer returns `findings` as an array
   of actionable strings, one per counted blocking finding (empty on `Passed`).

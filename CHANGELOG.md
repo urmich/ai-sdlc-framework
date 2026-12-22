@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Added
+
+- **Unattended mode.** Start Copilot with `SDLC_AUTO_DOC_REVIEW=1` to take one
+  task from Requirements to a draft PR without step-by-step approvals.
+  Independent reviewers check the Requirements, the Test Plan, the Technical
+  Design, all three together, and the code. The run stops at the draft PR and
+  never merges or deploys. See [Run unattended](docs/usage/unattended.md).
+- `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
+  reviews. `sdlc decision prepare|apply --delegated` moves between the
+  specification phases on the strength of a passing review.
+- `sdlc pr runtime-report` records what happened when the candidate was tried for
+  real, and whether everything that test created was removed.
+  `sdlc pr evaluate` accepts `purpose: "sign-off"` for a merge-readiness check.
+- `sdlc worktree list|release` shows which unattended run holds a branch or
+  worktree, and frees one that was left behind.
+
+### Changed
+
+These apply in interactive mode too. Check them before you upgrade:
+
+- Starting a validation cycle now requires a Coding approval that is still
+  active. If it was revoked or has expired, renew it first.
+- Approving the move out of Test Design or Technical Design now requires the
+  approval that started that phase to still be active and verified. If it was
+  revoked or has expired, renew it first.
+- Updating the description of an existing PR through the framework now requires
+  an adapter that can replace the text only if nobody changed it meanwhile
+  (`supportsAtomicPrDescriptionDraft`). The bundled GitHub adapter cannot do
+  this, so the framework refuses the update and leaves the PR unchanged. Edit
+  the description yourself, or supply an adapter that has this capability.
+  Creating a PR is not affected.
+- An interactive session cannot write in a worktree or branch that an unattended
+  run has reserved.
+
+### Documentation
+
 The README now leads with workflow benefits, a first-use path, a concrete
 example, and ways to star, try, and contribute. Reader policies use project
 roles instead of personal profile introductions. Reader guides are version

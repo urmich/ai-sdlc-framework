@@ -63,8 +63,13 @@ Do not send private conversations, work-item logs or approval receipts.
 Use your own Git feature branch/worktree after the disposable check.
 The normal sequence is Requirements -> Test Plan -> Technical Design ->
 Coding -> unit-first local validation -> built-in `/review`.
-Approve consequential transitions explicitly. You may skip/reorder a stage;
-that does not invent passing tests or external permissions.
+By default you approve each consequential transition explicitly. You may
+skip/reorder a stage; that does not invent passing tests or external permissions.
+
+Once an interactive task has worked for you, you can let Copilot take a small,
+well-described task to a draft PR on its own. Independent reviews then replace
+your approval of each document, and you still review and merge the PR. See
+[Run unattended](../usage/unattended.md).
 
 The framework records thin portable locators in your coordinator repository;
 machine-local runtime and immutable records stay in the selected Copilot home.
