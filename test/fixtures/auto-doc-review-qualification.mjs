@@ -11,8 +11,13 @@ const inverses = {
       '    {"root": "T-42 uninstall preflight preserves missing modified and redirected owned entries", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}\n',
       [39, 20], [60, 4], [79, 1041]],
   ],
+  'test/distribution-boundary-lifetime.test.mjs': [
+    'a29229ccacf4e621b89574c2ba183180d4398c8327c6eb8ff77c421b9a87e53f',
+    '7d64d35889e567dbda9c7b188d124d6fdb53823f4434ae88e91541e9b851e1cf',
+    [[0, 454], [457, 403]],
+  ],
   'test/github-packaging.test.mjs': [
-    'cae0e57571233ac52482b4282b79dbd80e29e7065b074009060fadd10e0a7b11',
+    '3b1762c2d651769c9e71ce2c1453fdcab75f1be12f6f7a714757757278abcc1c',
     'e36b22e27fc38a3ea3644262642841eedb204cced6a0fc9f7ee209065b66728a',
     [[0, 69], "    'sdlc/src/github.mjs', 'sdlc/src/validation-catalog.mjs', 'sdlc/src/validation-evidence.mjs',\n",
       [71, 103], "      'validation-report', 'documentation-links', 'pr-description'].map(name => `src/${name}.mjs`),\n",
@@ -138,7 +143,7 @@ export function restoreAutoDocReviewQualificationSource(contents, file) {
       .replace("import { restoreAutoDocReviewQualificationSource } from './fixtures/auto-doc-review-qualification.mjs';\n", '')
       .replace('  contents = restoreAutoDocReviewQualificationSource(contents, file);\n', '')
       .replace('    surfacePaths: [...new Set(actual.surfaces.map(surface => surface.path))]\n' +
-        "      .filter(file => file !== 'src/doc-review.mjs' && file !== 'src/runtime-validation.mjs') });\n",
+        "      .filter(file => !['src/doc-review.mjs', 'src/planned-tests.mjs', 'src/runtime-validation.mjs'].includes(file)) });\n",
       '    surfacePaths: [...new Set(actual.surfaces.map(surface => surface.path))] });\n');
     assert.equal(sha256(restored), '6c7821ef039dbbd7f8a07fdc9f277c98f920572d5174e6610ef7ea718f510ddd',
       'Replay must restore the exact native test source before archived splices');
