@@ -329,6 +329,11 @@ function expectedMacAdmissionJob(group = 'arm-regressions', retainedFirst = fals
   return job;
 }
 
+// Archived workflows always reported the required check, even after a description edit.
+const producerSummaryNames = ['Native producer completeness',
+  "${{ github.event.action == 'edited' && github.event.changes.base == null && " +
+  "'Description edit (no tests run)' || 'Native producer completeness' }}"];
+
 function macAdmissionPolicyMatches(document, protocol, priority, homebrewFirst, retainedFirst) {
   const readyArmFrontier = document.env?.SDLC_MAC_ADMISSION_POLICY === readyArmFrontierResourcePolicy;
   const readyCritical = [readyCriticalResourcePolicy, intelPrimaryFirstResourcePolicy, readyArmFrontierResourcePolicy]
@@ -339,7 +344,8 @@ function macAdmissionPolicyMatches(document, protocol, priority, homebrewFirst, 
     document.env?.SDLC_MAC_ADMISSION_POLICY === allCriticalBodiesResourcePolicy;
   const summary = document.jobs?.['producer-summary'];
   const expectedSummary = {
-    permissions: {}, name: 'Native producer completeness', if: '${{ always() }}',
+    permissions: {}, name: producerSummaryNames.find(name => name === summary?.name) ?? producerSummaryNames[0],
+    if: '${{ always() }}',
     needs: summary?.needs ?? null, 'runs-on': labels['linux-x64'], 'timeout-minutes': 5,
     steps: [{
       name: 'Report complete producer scheduling', 'working-directory': '${{ github.workspace }}',

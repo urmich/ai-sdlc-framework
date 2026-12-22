@@ -2200,6 +2200,12 @@ same frozen artifact and run independently in parallel. A true native intent
 requires the source job and all lanes in the final conjunction. Metadata-only
 skipped native jobs never manufacture native credit; the trusted observer must
 still retrieve matching eligible original evidence for the current source.
+The producer summary reports the required check `Native producer completeness`
+only for events that run the native lanes. After a title or description edit it
+reports as `Description edit (no tests run)`, because GitHub reads the latest
+result under the required name and counts a skipped job as passed. The required
+check therefore keeps the result of the last full run. The observer accepts
+exactly this name expression or the fixed name of archived workflows.
 
 No path filter skips a required check. Documentation changes retain their checks;
 unsupported platform-only cases are assigned to their matching native lanes.

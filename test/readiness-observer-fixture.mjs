@@ -79,6 +79,7 @@ const currentSchedulingSource = await fs.readFile(new URL('../scripts/test-sched
 
 function authenticV14Workflow(contents) {
   const original = contents.replace(/\r\n/gu, '\n')
+    .replace(/(?:^    #[^\n]*\n)*^    name: \$\{\{[^\n]*'(Native producer completeness)' \}\}\n/mu, '    name: $1\n')
     .replace("      SDLC_TEST_WORKERS: \"${{ matrix.shard == 'body-3' && '7' || '15' }}\"\n",
       "      SDLC_TEST_WORKERS: '15'\n")
     .replace(/(^  native-ma(?:-refresh)?:\n[\s\S]*?^      SDLC_TEST_WORKERS: )'14'$/gmu, "$1'7'")

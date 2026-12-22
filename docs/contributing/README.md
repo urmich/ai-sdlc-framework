@@ -193,7 +193,11 @@ body-only metadata edits. A common `candidate` phase runs canonical/static
 checks and freezes bytes once; all four `validation` lanes then run independently
 in parallel. Complete source/native results remain mandatory for a true native
 intent. A body-only metadata run cannot grant native credit through skipped jobs;
-the observer still needs matching eligible original native evidence.
+the observer still needs matching eligible original native evidence. Editing a
+PR's title or description therefore does not touch the required check
+`Native producer completeness`. That run reports as `Description edit (no tests
+run)`, and the required check stays as the last full run left it. Changing the
+PR's target branch runs the full matrix again.
 
 ## Failure diagnosis and separate release cases
 

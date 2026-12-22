@@ -2011,7 +2011,10 @@ jobs:
 
   producer-summary:
     permissions: {}
-    name: Native producer completeness
+    # `Native producer completeness` is the required check. An edit of the title or
+    # description runs no tests, so it reports under another name and leaves the
+    # required check as the last full run left it.
+    name: ${{ github.event.action == 'edited' && github.event.changes.base == null && 'Description edit (no tests run)' || 'Native producer completeness' }}
     if: ${{ always() }}
     needs: [intent, minimum-node, source, native-units, native, native-units-wx, native-wx, native-units-ma, native-ma, native-units-mi, native-mi, native-homebrew, native-mi-refresh, native-homebrew-mi, native-ma-refresh, native-mi-retained, mac-admission, intel-admission, intel-homebrew-admission, intel-retained-admission, arm-refresh-admission]
     runs-on: ubuntu-24.04
