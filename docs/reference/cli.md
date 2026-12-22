@@ -705,8 +705,8 @@ what happened. It takes no result from its caller. The commands come from the
   relative to the repository root. Its SHA-256 is recorded and must be the same
   after the run.
 
-It returns `runs` with the exit code, the duration and the end of the output,
-which is checked for secrets, and `remaining` with the reason for each test that
+It returns `runs` with the exit code, the duration and the end of the output, with
+values that look like secrets removed, and `remaining` with the reason for each test that
 did not run. The CLI exits with 0 if every selected test passed, 1 if one failed,
 2 if some did not run, and 4 if the run was refused or interrupted. An
 interrupted run records nothing for the test that was running.

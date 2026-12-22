@@ -50,8 +50,8 @@ import { ownedReservationPreload } from './fixtures/owned-reservations.mjs';
 const HEADER = '# Plan\n| ID | Requirements | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Command | Status |\n' +
   '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n';
 const row = (id, command, { level = 'unit', checkpoint = 'pre-review', mode = 'automated', owner = 'agent',
-  location = 'local', conditions = 'FR-001 AC-001.1' } = {}) =>
-  `| ${id} | ${conditions} | local | ${level} | ${checkpoint} | ${mode} | ${owner} | ${location} | It works | checks/${id}.mjs | ${command} | NotRun |\n`;
+  location = 'local', conditions = 'FR-001 AC-001.1', implementation = `checks/${id}.mjs` } = {}) =>
+  `| ${id} | ${conditions} | local | ${level} | ${checkpoint} | ${mode} | ${owner} | ${location} | It works | ${implementation} | ${command} | NotRun |\n`;
 
 // Every check adds its arguments to a log outside the repository, so the log shows what really ran.
 async function project(t, rows, checks = {}) {
@@ -117,9 +117,14 @@ test('T-241 planned tests run with their reviewed commands, unit tests first, an
 });
 
 test('T-241 a failed test is recorded with its output and stops the tests that depend on it', async t => {
-  const f = await project(t, [row('T-sum', 'node checks/sum.mjs sum'), row('T-other', 'node checks/pass.mjs other'),
+  // Test runners print objects and quotes, and a command may contain them too.
+  const f = await project(t, [row('T-sum', `node checks/sum.mjs "sum {token: 'x'}"`,
+    { implementation: "checks/sum.mjs :: token: {'a': 1}" }), row('T-other', 'node checks/pass.mjs other'),
     row('T-flow', 'node checks/pass.mjs flow', { level: 'integration' })],
-  { sum: "console.log('\\u001b[31mexpected 4, got 5\\u001b[0m\\nAPI_TOKEN=abcdef0123456789');\nprocess.exitCode = 3;" });
+  { sum: `console.log('x'.repeat(100) + '\\n' + 'earlier line\\n'.repeat(1000));
+console.log("\\u001b[31mexpected 4, got 5\\u001b[0m\\n{\\n  code: 'ERR_ASSERTION',\\n  actual: { sum: '5' }\\n}");
+console.log("API_TOKEN=abcdef0123456789\\n{ api_token: 'abcdef0123456789' }\\nlast line");
+process.exitCode = 3;` });
   const { code, json } = await installed(f, 'test', 'run');
   assert.equal(code, 1);
   assert.equal(json.status, 'Failed');
@@ -127,9 +132,11 @@ test('T-241 a failed test is recorded with its output and stops the tests that d
   assert.deepEqual(json.remaining, [{ testId: 'T-flow', reason: 'All local unit tests must pass first' }]);
   const failed = json.runs.find(run => run.testIds.includes('T-sum'));
   assert.equal(failed.exitCode, 3);
-  assert.match(failed.output, /^Output:\nexpected 4, got 5\n/u);
+  assert.match(failed.output, /^\[Earlier output is not shown\]\nearlier line\n/u);
+  assert.match(failed.output, /\nexpected 4, got 5\n\{\n {2}code: 'ERR_ASSERTION',\n {2}actual: \{ sum: '5' \}\n\}\nAPI_TOKEN=\[redacted/u);
+  assert.match(failed.output, /\n\[line withheld: it may contain a secret\]\nlast line$/u);
   assert.doesNotMatch(JSON.stringify(json), /abcdef0123456789/u);
-  assert.deepEqual(await f.ran(), ['sum', 'other'], 'Every unit test runs, so one round shows every failure');
+  assert.deepEqual(await f.ran(), ["sum {token: 'x'}", 'other'], 'Every unit test runs, so one round shows every failure');
   assert.deepEqual(await f.statuses(), { 'T-sum': 'Failed', 'T-other': 'Passed', 'T-flow': 'NotRun' });
   assert.equal((await f.evidence('T-sum')).status, 'Failed');
 
@@ -138,7 +145,7 @@ test('T-241 a failed test is recorded with its output and stops the tests that d
   await assert.rejects(f.run(), { code: 'STALE', message: /The candidate changed/u });
   await f.start();
   assert.equal((await f.run()).status, 'Passed');
-  assert.deepEqual((await f.ran()).slice(2), ['sum', 'other', 'flow']);
+  assert.deepEqual((await f.ran()).slice(2), ["sum {token: 'x'}", 'other', 'flow']);
 });
 
 test('T-241 a run refuses results that the reviewed plan and frozen candidate do not support', async t => {

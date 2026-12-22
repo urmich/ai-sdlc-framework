@@ -12,7 +12,7 @@ import { SdlcError, digest, id, newId, now, object, requireThat, text } from './
 import { safePath } from './files.mjs';
 import { candidateSnapshot, recordReadiness } from './validation.mjs';
 import { cycleTests } from './validation-catalog.mjs';
-import { sanitizeExecutionPayload } from './validation-evidence.mjs';
+import { readableExecutionLog, validateRetainedPayload } from './validation-evidence.mjs';
 import { evaluateReadiness, normalizeExecutionReport, validationInventoryDigest } from './validation-readiness.mjs';
 
 const VERIFIER = 'sdlc-test-run';
@@ -91,14 +91,19 @@ async function runCommand(command, { cwd, timeoutMs }) {
 }
 
 function readableOutput(bytes, truncated) {
-  const contents = stripVTControlCharacters(new TextDecoder().decode(bytes)).replace(/\r\n?/gu, '\n')
+  let contents = stripVTControlCharacters(new TextDecoder().decode(bytes)).replace(/\r\n?/gu, '\n')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, '').trim();
-  if (!contents) return '';
-  try {
-    return sanitizeExecutionPayload(Buffer.from(`${truncated ? 'Last part of the output' : 'Output'}:\n${contents}`));
-  } catch (error) {
+  // The first line of a cut-off output is incomplete.
+  if (truncated) contents = `[Earlier output is not shown]\n${contents.slice(contents.indexOf('\n') + 1)}`;
+  return readableExecutionLog(contents);
+}
+
+// Retained evidence has stricter content rules than what the agent gets to read.
+function retainable(contents) {
+  try { validateRetainedPayload(contents); return true; }
+  catch (error) {
     if (!(error instanceof SdlcError)) throw error;
-    return 'Output withheld because it could not be checked for secrets. Run the command yourself to read it.';
+    return false;
   }
 }
 
@@ -118,6 +123,9 @@ function blocker(test, plan, artifact, automatic) {
   if (!plan.conditions.length) return 'Its row in the Test Plan names no acceptance criterion';
   if (test.level === 'runtime' && automatic && !artifact) {
     return 'Name the file that it runs with --artifact, for example the built package';
+  }
+  if (test.level === 'runtime' && !retainable(test.implementation)) {
+    return 'Its Implementation cannot be kept as evidence: name the test without braces or anything that looks like a secret';
   }
   return null;
 }
@@ -145,7 +153,11 @@ async function execute(store, { cycle, group, conditions, timeoutMs, scope }) {
   const file = artifact ? await safePath(cwd, artifact) : null;
   requireThat(!file || (await fs.stat(file).catch(() => null))?.isFile(), 'INPUT', `${artifact} is not a file in the repository`);
   const sha256 = file ? await fileDigest(file) : null;
-  const assertion = test => ({ id: 'command-exits-with-0', selector: { implementation: test.implementation, command } });
+  // The Test Plan keeps the original text of both, which might not meet the rules for retained evidence.
+  const commandSha256 = digest(command);
+  const assertion = test => ({ id: 'command-exits-with-0', selector: { commandSha256,
+    ...(retainable(test.implementation) ? { implementation: test.implementation } :
+      { implementationSha256: digest(test.implementation) }) } });
   const spec = { schemaVersion: 1, profile: 'local-test-run', cases: tests.map(test => ({
     id: test.id, conditions: conditions.get(test.id), expectedDigest: digest(test.expected), executionId,
     mode, owner, location, checkpoint: testCheckpoint(test), assertions: [assertion(test)] })) };
@@ -170,7 +182,9 @@ async function execute(store, { cycle, group, conditions, timeoutMs, scope }) {
     `Running ${names} changed ${artifact}, so its result was not recorded`);
   const passed = run.exitCode === 0 && !run.timedOut;
   const sequence = (await scope.lastSequence()) + 1;
-  const bytes = Buffer.from(JSON.stringify({ command, ...run, startedAt, finishedAt }));
+  const detail = run.output && retainable(run.output) ? { detail: run.output } : {};
+  const bytes = Buffer.from(JSON.stringify({ commandSha256, exitCode: run.exitCode, timedOut: run.timedOut,
+    startedAt, finishedAt, ...detail }));
   const report = normalizeExecutionReport(bytes, context, {
     id: VERIFIER,
     // A test that had to be stopped never reported an exit code of its own.
@@ -179,7 +193,7 @@ async function execute(store, { cycle, group, conditions, timeoutMs, scope }) {
       results: tests.map(test => ({ testId: test.id, assertionId: assertion(test).id, selector: assertion(test).selector,
         expectedDigest: digest(test.expected), checkpoint: testCheckpoint(test), status: passed ? 'Passed' : 'Failed',
         expectedMet: passed, observedAt: finishedAt, sourceSequence: sequence, durationMs,
-        exitCode: run.timedOut ? null : run.exitCode, ...(run.output ? { detail: run.output } : {}) })) }),
+        exitCode: run.timedOut ? null : run.exitCode, ...detail })) }),
     verify: ({ sourceTime, sourceSequence }) => ({ verifierId: VERIFIER, reportDigest: digest(bytes), context,
       sourceTime, sourceSequence }),
   });
