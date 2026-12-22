@@ -151,6 +151,15 @@ export async function assertOriented(store, workItemId, member, state, sessionId
   requireThat(session.acknowledgedToken === token, 'ORIENTATION', 'Run sdlc resume, retrieve the relevant authoritative content, then sdlc context ack with its current token');
   return token;
 }
+function failedTest(cycle, records, clock, checkpoints) {
+  return cycleTests(cycle).some(test => checkpoints.includes(testCheckpoint(test)) &&
+    currentTestEvidence(cycle, records, test, clock)?.status === 'Failed');
+}
+function failedRuntimeAttempt(cycle, records, clock) {
+  return failedTest(cycle, records, clock, ['post-review', 'DEV']) || records.some(record =>
+    record.type === 'runtime-draft-report' && record.cycleId === cycle.id &&
+    record.runtimeReport.attempt.status === 'Failed');
+}
 function laterCheckpointAction(cycle, records, clock) {
   const tests = cycleTests(cycle).filter(test => ['review', 'post-review'].includes(testCheckpoint(test)));
   const failed = tests.filter(test => currentTestEvidence(cycle, records, test, clock)?.status === 'Failed');
@@ -298,6 +307,8 @@ export function nextAction(state, clock = Date, {
     'Implement the authorized design, then start a unit-first local validation cycle.';
   if (isAutonomousDocReviewActive(session) && !cycle.automaticReview)
     return 'Start an automatic validation cycle for this session before candidate Review.';
+  if (cycle.automaticReview && failedTest(cycle, records, clock, ['pre-review']))
+    return 'A required local test failed. Fix the cause, commit the fix if the captured request authorizes commits, then start a new unit-first validation cycle.';
   if (!stagePassed(cycle, records, 'local', clock)) return 'Run the full pre-Review local unit suite first, then all other required pre-Review local tests.';
   if (cycle.automaticReview && (!reviewPassed(cycle, records, clock) ||
       (candidateReview && !candidateReview.review))) {
@@ -322,6 +333,8 @@ export function nextAction(state, clock = Date, {
   const devAuthorized = hasDev && activeEvents(records, { cycleId: cycle.id, clock })
     .some(event => event.kind === 'dev-authorization' && event.effect.cycleId === cycle.id);
   if (cycle.automaticReview) {
+    if (failedRuntimeAttempt(cycle, records, clock))
+      return 'Testing the running candidate failed. Verify cleanup and diagnose the failure. If the candidate is at fault, fix the affected code, design and Test Plan before the draft, commit if authorized, then repeat unit-first local tests, candidate Review and this test. If it cannot be fixed in this run or the candidate is not at fault, create or update the authorized draft with the failure and its reason, then stop.';
     const dev = !hasDev || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
       'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests. ' :
       'The Test Plan has a DEV test: if the captured request authorizes that DEV target, record dev-authorization for this candidate and run it, otherwise report it as Blocked. ';

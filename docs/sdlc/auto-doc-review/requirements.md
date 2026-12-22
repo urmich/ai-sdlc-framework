@@ -324,6 +324,11 @@ mode.
   guide and the diagram name DEV as a place to test the running candidate. Without
   that permission the DEV test is reported as blocked and the authorized draft
   still proceeds. An unattended run does not go beyond DEV.
+- AC-225.6: In an automatic validation cycle, the same captured prompt can
+  authorize the push and the DEV test again after a fix, for the current
+  candidate only. The candidate must pass Review first, and the remote, refs, DEV
+  target, configuration, scope and lifetime must be those already granted. Any
+  other reuse of a receipt, and every reuse in an interactive session, is refused.
 
 ## FR-226: Select the reviewer that fits the artifact
 
@@ -438,11 +443,14 @@ draft PR milestone even when the runtime cannot be validated.
   Test Plan. A candidate-changing fix invalidates prior readiness and requires
   the applicable unit-first local checkpoint, fresh code review, and fresh
   runtime validation. Never carry a prior pass forward as current evidence
-  for the changed candidate.
+  for the changed candidate. In an unattended run, a candidate defect found by a
+  local or runtime test is fixed before the draft, and next actions say so.
 - AC-228.4: After required local validation and clean independent code review,
   attempt the authorized runtime scenario and create, reuse, or update the
-  authorized draft for the exact source and target, without waiting for a
-  passing runtime result. Reusing a recorded publication requires current
+  authorized draft for the exact source and target. A blocked attempt, or a
+  failure that cannot be fixed in the run or is not caused by the candidate,
+  does not hold the draft; it is reported there. A failed local test does.
+  Reusing a recorded publication requires current
   evidence for the same active PR and original verified source repository.
   Agreement between later observations at the same URL does not establish
   the original identity. Retained terminal proof can establish the original

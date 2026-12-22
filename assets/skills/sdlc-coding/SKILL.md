@@ -111,10 +111,11 @@ validation. Keep `sdlc pr evaluate` with `purpose: "sign-off"` and the current
 `runtimeReport` separate from draft delivery and environment readiness. Do not
 claim merge readiness on draft delivery or incomplete testing or cleanup, or
 automatically promote the draft, merge, enable auto-merge or deploy. Retain
-failure evidence. Do not hold
-the authorized draft while diagnosing failures and revisiting affected code,
-design and the Test Plan. Any candidate-changing fix requires fresh unit-first
-local validation, candidate Review and runtime evidence.
+failure evidence. When a test finds a candidate defect, fix the affected code,
+design and Test Plan before the draft; every candidate-changing fix requires fresh
+unit-first local validation, candidate Review and runtime evidence. Do not hold
+the authorized draft for a blocked runtime test or a runtime failure that cannot be
+fixed in this run.
 
 For managed tracking, prepare the exact operation and correlation key, mark
 dispatching, invoke the provider tool, then record its actual result. A

@@ -35,6 +35,11 @@ reviewer repeats the *full* review on the same files. Only that full pass
 counts. A code fix also goes back through the local tests, unit tests first,
 before any review.
 
+**When a test fails,** the agent goes back to the code too. Whether the local
+tests failed or the running candidate did, the agent fixes the cause, commits,
+and repeats the local tests, the code review and the test that failed. Only then
+does it move on to the draft PR.
+
 There is no limit on the number of rounds, because an arbitrary limit would let
 unresolved findings through. Put a limit on cost when you launch instead, as
 shown below.
@@ -191,6 +196,7 @@ reason if it is `Blocked`.
 | --- | --- |
 | The draft PR is open | [Take over the draft](#take-over-the-draft). |
 | The prompt did not allow a commit, a push or a PR | Finish that step yourself, or resume with a prompt that allows it. |
+| The local tests fail and the agent cannot fix them | Read the failing tests in `status`, then fix the cause or resume with more guidance. |
 | A reviewer could not run, or its result could not be matched to the files | Read the reason in `status`, fix it and resume. If only your chosen reviewer model or reasoning effort was rejected, the run first retries once with the session default. |
 | A tool or permission was denied | Allow it and resume, or do that step yourself. |
 | Copilot reached its credit or continuation limit | Resume with a higher limit. |
@@ -203,10 +209,15 @@ unit tests. The Test Plan says what to check and where:
 - **Locally:** a local service, an installed CLI or another isolated runtime.
 - **In DEV:** only if your launch prompt allows deploying to that environment.
 
-The agent then removes what the test created. A failed or blocked test does
-**not** stop the run. The draft PR says whether the test passed, failed or could
-not run, and lists anything that could not be cleaned up. STAGING and PROD always
-wait for you.
+The agent then removes what the test created. If the test fails because of the
+change, the agent [fixes it and tests again](#what-is-reviewed-and-when) before
+the draft PR. The permissions in your launch prompt cover each reviewed fix, on
+the same branch and DEV environment.
+
+If the test cannot run, or its failure cannot be fixed in this run, the draft PR
+still opens and says so. It also lists anything that could not be cleaned up.
+Local tests are stricter: if they still fail, there is no draft PR. STAGING and
+PROD always wait for a person.
 
 ## Resume or take over
 

@@ -73,8 +73,10 @@ than inventing a skill-specific shortcut.
    automatic mode, attempt the actual candidate in the relevant authorized
    runtime and always run teardown of the test's exact owned state. Verify
    cleanup or report the gap. Use `sdlc pr runtime-report` to report both
-   outcomes prominently in the authorized draft. Failed, blocked or unverified
-   runtime testing does not hold the draft; report the exact safe reason.
+   outcomes prominently in the authorized draft. Fix a candidate defect that
+   testing finds before the draft, then repeat local tests, Review and that test.
+   Blocked or unverified testing, or a runtime failure that cannot be fixed in this run,
+   does not hold the draft; report the exact safe reason.
    Search and reuse one appropriate draft;
    do not create duplicates after a timeout. Record the operation and provider
    facts. The distinct early document-only draft remains unreviewed.

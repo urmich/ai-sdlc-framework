@@ -20,6 +20,9 @@ export const validationDeclarations = {
     {"id": "T-238", "selectors": [{
       "name": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
       "parents": []
+    }, {
+      "name": "T-238 an interactive DEV or push decision does not carry over to a new candidate",
+      "parents": []
     }]}
   ],
   "applicability": [{
@@ -27,7 +30,8 @@ export const validationDeclarations = {
       "T-235 a reservation survives a renamed host and a person can list, release or abandon it",
       "T-236 unattended admission checks its prerequisites before any work starts",
       "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
-      "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that"
+      "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
+      "T-238 an interactive DEV or push decision does not carry over to a new candidate"
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
@@ -38,7 +42,8 @@ export const validationDeclarations = {
     {"root": "T-235 a reservation survives a renamed host and a person can list, release or abandon it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+    {"root": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-238 an interactive DEV or push decision does not carry over to a new candidate", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
 };
 import test from 'node:test';
@@ -61,8 +66,9 @@ import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
 import { Store } from '../src/store.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
 import { startCycle } from '../src/validation.mjs';
-import { artifact, captureUserInput, finishFixtureOperation, fixture, fixtureArtifact, fixtureBuild, fixtureDeployment,
-  observeFixtureRepository, pushAction, pushPermission, recordFixtureTests } from './helpers.mjs';
+import { artifact, captureUserInput, coding, completeReview, finishFixtureOperation, fixture, fixtureArtifact,
+  fixtureBuild, fixtureDeployment, grant, observeFixtureRepository, pushAction, pushPermission,
+  recordFixtureTests, testDefinitions } from './helpers.mjs';
 
 const LAUNCH = 'Implement the core component. Commit your work, push feature/fixture to origin and open a draft PR against main.';
 const unattended = { SDLC_AUTO_DOC_REVIEW: '1' };
@@ -266,10 +272,10 @@ function steps(f, receipt, input, { configDigest = digest('fixture'), provider }
   };
   const register = async (role, contents) => registerArtifact(f.store,
     { workItemId: f.workItemId, role, repositoryId: 'primary', path: await artifact(f, role, contents) });
-  const validate = async cause => {
+  const validate = async (cause, statuses) => {
     await observeFixtureRepository(f, provider ? { provider } : undefined);
     const { cycle } = await startCycle(f.store, { ...actor, configDigest, cause });
-    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'));
+    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'), statuses);
     return cycle;
   };
   const commit = async message => {
@@ -391,7 +397,7 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
 test('T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that', async t => {
   const f = await worktreeFixture(t);
   await start(f);
-  const input = 'Implement the core component. Commit your work, build it and deploy it to our DEV environment dev-target, test it there, then open a draft PR against main.';
+  const input = 'Implement the core component. Commit your work, push feature/fixture to origin, deploy it to our DEV environment dev-target, test it there, then open a draft PR against main.';
   const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input });
   await init(f);
   await recover(f);
@@ -413,38 +419,94 @@ test('T-238 an unattended run tests the candidate in DEV when its launch prompt 
     environments: { DEV: { target: 'dev-target', configDigest, allowedStages: ['DEV'] } } }));
   await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
   await commit('Add the core component');
-  const cycle = await validate('DEV candidate');
+  await validate('Local tests fail', { 'T-01': 'Failed' });
+  assert.match(await next(), /^A required local test failed\. Fix the cause/u);
+  await assert.rejects(() => review('candidate'), { code: 'EVIDENCE' });
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core two\n');
+  await commit('Fix the failing local test');
+  let cycle = await validate('Fix the failing local test');
 
   // Neither local success nor a delegated review opens DEV. The user's launch prompt does, after the code review passes.
-  const devAuthorization = { cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
-    testSpecDigest: cycle.testSpecDigest, configDigest, target: 'dev-target', completedStage: 'review' };
-  await assert.rejects(() => decide('dev-authorization', devAuthorization), { code: 'EVIDENCE' });
+  const devAuthorization = () => ({ cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
+    testSpecDigest: cycle.testSpecDigest, configDigest, target: 'dev-target', completedStage: 'review' });
+  await assert.rejects(() => decide('dev-authorization', devAuthorization()), { code: 'EVIDENCE' });
   await review('candidate');
   await assert.rejects(() => fixtureBuild(f, cycle), { code: 'GATE' });
-  await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'dev-authorization', effect: devAuthorization,
+  await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'dev-authorization', effect: devAuthorization(),
     delegated: true }), { code: 'AUTHORITY' });
   assert.match(await next(), /if the captured request authorizes that DEV target, record dev-authorization.*otherwise report it as Blocked/u);
-  await decide('dev-authorization', devAuthorization);
-  assert.match(await next(), /^Within the authorized DEV attempt/u);
 
   const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
     { repositoryId: 'primary', attempt, cleanup });
-  const preparation = await report({ status: 'Preparing', reason: 'Deploying the candidate to dev-target.' },
-    { status: 'Unverified', reason: 'The DEV deployment has not been cleaned up yet.' });
-  f.clock.advance(1000);
-  const built = await fixtureArtifact(f, cycle, await fixtureBuild(f, cycle));
-  const deployment = await fixtureDeployment(f, cycle, built, { target: 'dev-target' });
-  const action = { class: 'test', repositoryId: 'primary', environment: 'DEV', target: 'dev-target', configDigest,
-    testId: 'T-02', owner: 'agent', host: 'dev-host', artifactId: built.artifactId, deploymentId: deployment.id };
-  const { operation } = await prepareOperation(f.store, { ...actor, action, correlationKey: 'dev-smoke',
-    request: { toolName: 'fixture_test', toolArgs: { action }, cwd: f.repo }, intent: 'Test the deployed candidate' });
-  await finishFixtureOperation(f, operation);
-  const passed = await report({ status: 'Completed' }, { status: 'Passed', settles: preparation.runtimeReport.id });
-  assert.equal(passed.testingStatus, 'Passed');
-  assert.equal(passed.runtimeReady, true);
-  assert.match(passed.section, /Runtime cleanup: Passed/u);
+  const command = 'git push --no-follow-tags --no-recurse-submodules origin refs/heads/feature/fixture:refs/heads/feature/fixture';
+  const testInDev = async (name, outcome) => {
+    // A DEV pipeline can build from the pushed branch, so the prompt must also cover a push of each reviewed candidate.
+    await decide('permission', pushPermission(await pushAction(f, command)));
+    await decide('dev-authorization', devAuthorization());
+    assert.match(await next(), /^Within the authorized DEV attempt/u);
+    const preparation = await report({ status: 'Preparing', reason: 'Deploying the candidate to dev-target.' },
+      { status: 'Unverified', reason: 'The DEV deployment has not been cleaned up yet.' });
+    f.clock.advance(1000);
+    const built = await fixtureArtifact(f, cycle, await fixtureBuild(f, cycle, { correlationKey: `${name}-build` }),
+      { artifactId: `${name}-package` });
+    const deployment = await fixtureDeployment(f, cycle, built, { target: 'dev-target', correlationKey: `${name}-deploy` });
+    const action = { class: 'test', repositoryId: 'primary', environment: 'DEV', target: 'dev-target', configDigest,
+      testId: 'T-02', owner: 'agent', host: 'dev-host', artifactId: built.artifactId, deploymentId: deployment.id };
+    const { operation } = await prepareOperation(f.store, { ...actor, action, correlationKey: `${name}-smoke`,
+      request: { toolName: 'fixture_test', toolArgs: { action }, cwd: f.repo }, intent: 'Test the deployed candidate' });
+    await finishFixtureOperation(f, operation, outcome);
+    return { deployment, settled: await report({ status: 'Completed' },
+      { status: 'Passed', settles: preparation.runtimeReport.id }) };
+  };
+  const failed = await testInDev('first', { status: 'failed', expectedMet: false });
+  assert.equal(failed.settled.testingStatus, 'Failed');
+  assert.match(await next(), /^Testing the running candidate failed\..*fix the affected code, design and Test Plan before the draft/u);
+
+  // The fix is a new candidate: local tests, a new full code review and a new DEV grant, all from the same launch prompt.
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core three\n');
+  await commit('Fix the failing DEV test');
+  cycle = await validate('Fix the failing DEV test');
+  await assert.rejects(() => decide('dev-authorization', devAuthorization()), { code: 'EVIDENCE' });
+  const push = await pushAction(f, command);
+  await assert.rejects(() => decide('permission', pushPermission(push)), { code: 'ID_CONFLICT' });
+  assert.equal((await review('candidate')).passKind, 'full');
+  await assert.rejects(() => decide('dev-authorization', { ...devAuthorization(), target: 'other-target' }), { code: 'ID_CONFLICT' });
+  await assert.rejects(() => decide('permission', { ...pushPermission(push), force: true }), { code: 'ID_CONFLICT' });
+  const passed = await testInDev('second');
+  await acknowledgeContext(f.store, { ...actor, cwd: f.repo, token: (await recover(f)).orientationToken });
+  assert.equal((await prepareOperation(f.store, { ...actor, action: push, request: { cwd: f.repo, toolName: 'bash', toolArgs: { command } },
+    correlationKey: 'fixed-candidate-push', intent: 'push' })).operation.status, 'prepared');
+  assert.equal(passed.settled.testingStatus, 'Passed');
+  assert.equal(passed.settled.runtimeReady, true);
+  assert.match(passed.settled.section, /Runtime cleanup: Passed/u);
   assert.match(await next(), /^Recover or attempt runtime testing/u);
   await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'staging-promotion',
-    effect: { ...devAuthorization, target: 'staging-target', completedStage: 'DEV', deploymentId: deployment.id },
+    effect: { ...devAuthorization(), target: 'staging-target', completedStage: 'DEV', deploymentId: passed.deployment.id },
     delegated: true }), { code: 'AUTHORITY' });
+});
+
+test('T-238 an interactive DEV or push decision does not carry over to a new candidate', async t => {
+  const f = await coding(await fixture(t));
+  const configDigest = digest('interactive configuration');
+  const input = 'The review is done. Push this candidate, deploy it to dev-target and test it there.';
+  const candidate = async (contents, cause) => {
+    await fs.writeFile(path.join(f.repo, 'core.txt'), contents);
+    await f.runGit('add', '.');
+    await f.runGit('commit', '-qm', cause);
+    await observeFixtureRepository(f);
+    const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, configDigest, cause, tests: testDefinitions() });
+    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'));
+    await completeReview(f, cycle);
+    return { push: pushPermission(await pushAction(f)), dev: { cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
+      testSpecDigest: cycle.testSpecDigest, configDigest, target: 'dev-target', completedStage: 'review' } };
+  };
+  const first = await candidate('one\n', 'First candidate');
+  const { receipt } = await grant(f, 'dev-authorization', first.dev, { input });
+  const decide = (kind, effect) => applyDecision(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
+    receiptId: receipt.id, input, kind, effect });
+  await decide('permission', first.push);
+  const second = await candidate('two\n', 'Second candidate');
+  await assert.rejects(() => decide('dev-authorization', second.dev), { code: 'ID_CONFLICT' });
+  await assert.rejects(() => decide('permission', second.push), { code: 'ID_CONFLICT' });
+  await grant(f, 'dev-authorization', second.dev, { input: 'Deploy the second candidate to dev-target.' });
 });

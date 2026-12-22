@@ -360,6 +360,25 @@ async function validateCycleDecision(kind, effect, tx, store) {
     'STAGING result includes a test outside the effective STAGING execution plan');
   }
 }
+// An unattended run has one user input: its launch prompt. After a fix, that prompt still covers the DEV target or the
+// branch push it named, but only for the current automatic candidate and with every other term unchanged. Returns what
+// makes the new decision distinct; every other reuse of a receipt stays an ID conflict.
+function repeatedUnattendedGrant(existing, receipt, kind, effect, tx, clock) {
+  if (existing?.kind !== kind || !effect || receipt.source !== 'userPromptSubmitted') return null;
+  const cycle = currentCycle(tx.all(), tx.checkpoint);
+  if (!cycle?.automaticReview) return null;
+  const sameTerms = varying => {
+    const terms = value => digest(Object.fromEntries(Object.entries(value).filter(([key]) => !varying.includes(key))));
+    return terms(existing.effect) === terms(effect);
+  };
+  if (kind === 'dev-authorization') return effect.cycleId === cycle.id && existing.effect.cycleId !== cycle.id &&
+    sameTerms(['cycleId', 'candidateDigest', 'testSpecDigest']) ? { cycleId: cycle.id } : null;
+  if (kind === 'permission' && effect.grant === 'push') return effect.sourceRevision &&
+    effect.sourceRevision !== existing.effect.sourceRevision && sameTerms(['sourceRevision']) &&
+    cycle.sources.some(source => source.revision === effect.sourceRevision) &&
+    reviewPassed(cycle, tx.all(), clock) ? { sourceRevision: effect.sourceRevision } : null;
+  return null;
+}
 export async function applyDecision(store, input) {
   const isDelegated = input?.delegated === true;
   let receipt = null;
@@ -390,13 +409,19 @@ export async function applyDecision(store, input) {
     const pending = input.decisionId ? tx.get(input.decisionId) : null;
     const preliminaryKind = input.kind ?? pending?.kind ?? priorEvent?.kind ?? archivedPrior?.kind;
     const preliminaryEffect = input.effect ?? pending?.effect ?? priorEvent?.effect ?? archivedPrior?.effect;
-    const eventId = input.decisionId ? `event-${input.decisionId}` :
-      `decision-${digest({ receiptId: receipt.id, workItemId: input.workItemId, kind: preliminaryKind,
-        scope: preliminaryEffect?.scope ?? {}, itemId: preliminaryEffect?.itemId ?? null }).slice(0, 40)}`;
-    const archivedExisting = await readJson(path.join(store.workPath(input.workItemId),
-      'evidence', `${eventId}.json`), { optional: true });
-    const existing = tx.all().find(record => record.type === 'event' && record.id === eventId) ??
-      archivedPrior ?? archivedExisting;
+    const receiptEventId = extra => `decision-${digest({ receiptId: receipt.id, workItemId: input.workItemId,
+      kind: preliminaryKind, scope: preliminaryEffect?.scope ?? {}, itemId: preliminaryEffect?.itemId ?? null,
+      ...extra }).slice(0, 40)}`;
+    const findEvent = async recordId => tx.all().find(record => record.type === 'event' && record.id === recordId) ??
+      await readJson(path.join(store.workPath(input.workItemId), 'evidence', `${recordId}.json`), { optional: true });
+    let eventId = input.decisionId ? `event-${input.decisionId}` : receiptEventId();
+    let existing = await findEvent(eventId);
+    const repeated = input.decisionId ? null :
+      repeatedUnattendedGrant(existing, receipt, preliminaryKind, preliminaryEffect, tx, store.clock);
+    if (repeated) {
+      eventId = receiptEventId(repeated);
+      existing = await findEvent(eventId);
+    }
     requireThat(!input.decisionId || pending?.type === 'pending-decision' || priorEvent?.type === 'event' || archivedPrior?.type === 'event',
       'PROVENANCE', 'Prepared decision is unavailable');
     const kind = preliminaryKind ?? existing?.kind;

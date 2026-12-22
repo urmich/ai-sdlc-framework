@@ -8,8 +8,10 @@
   task from Requirements to a draft PR without step-by-step approvals.
   Independent reviewers check the Requirements, the Test Plan, the Technical
   Design, all three together, and the code. The agent then tests the running
-  candidate, locally or in DEV if the launch prompt allows it. The run stops at
-  the draft PR. It never merges, and never deploys beyond DEV. See [Run unattended](docs/usage/unattended.md).
+  candidate, locally or in DEV if the launch prompt allows it. Review findings
+  and failed tests are fixed, then tested and reviewed again. The run stops at
+  the draft PR. It never merges, and never deploys beyond DEV. See
+  [Run unattended](docs/usage/unattended.md).
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
   reviews. `sdlc decision prepare|apply --delegated` moves between the
   specification phases on the strength of a passing review.

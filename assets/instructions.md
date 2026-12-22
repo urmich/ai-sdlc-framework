@@ -184,7 +184,9 @@ from its captured receipt (`sdlc receipt latest`): local commits, a push, a DEV
 deployment and test for an exact target, and a draft PR for an exact repository,
 source and target. Record push, DEV authorization and publication with
 `sdlc decision apply`, that `receiptId` and the complete prompt text; one receipt
-can carry several decisions if each has its own exact `scope`. Do not infer a
+can carry several decisions if each has its own exact `scope`. After a fix, record
+push and DEV authorization again for the new reviewed candidate from the same
+receipt, changing only the values that identify the candidate. Do not infer a
 permission that the prompt does not state. When one is missing, finish the work it
 allows, stop there, and report the missing permission. Without DEV permission,
 use an accessible local runtime or report the DEV test as blocked; that does not
@@ -350,10 +352,13 @@ Report a verified pass explicitly; for failed, blocked or unverified testing
 give the specific safe reason, and disclose cleanup issues. Create, reuse or
 update the draft despite these gaps if the exact repository, source, target and
 draft publication are authorized and the usual local and Review gates are met.
-The helper does not publish or grant push or update authority. Diagnose failures
-and revisit the affected code, Technical Design and Test Plan; any changed
-candidate requires fresh unit-first validation, candidate Review and runtime
-evidence.
+The helper does not publish or grant push or update authority.
+When a local or runtime test finds a candidate defect, fix it before the draft:
+diagnose it, revisit the affected code, Technical Design and Test Plan, then
+repeat unit-first validation, candidate Review and the runtime test on the changed
+candidate. If a runtime failure cannot be fixed in this run, or the candidate is
+not at fault, publish the authorized draft with the failure and its reason. A
+failed local test never reaches a draft: stop and report it.
 
 Draft delivery is not a merge-readiness claim. Assess sign-off separately with
 `sdlc pr evaluate`, `purpose: "sign-off"`, and the current `runtimeReport` from

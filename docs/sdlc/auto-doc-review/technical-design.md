@@ -574,7 +574,19 @@ Integration across all authority and audit callers:
   `maintain ${next.phase} and run autonomous document review` (even when
   `next.phase === checkpoint.phase` on an already-projected checkpoint);
   preserves existing interactive wording unchanged when false.
+- **`src/decisions.mjs` (`applyDecision`):** A receipt decision's ID derives
+  from the receipt, kind, scope and item, so reusing a receipt with different
+  content is an `ID_CONFLICT`. For an automatic current cycle only, a
+  `dev-authorization` that differs just in its cycle, candidate and test
+  specification adds the cycle ID to that derivation. A push `permission` that
+  differs just in `sourceRevision` adds the revision, if it belongs to the current
+  cycle and candidate Review passed. Existing IDs do not change.
 - **`src/recovery.mjs` (`nextAction`, `status`, `resume`):**
+  - In an automatic cycle, a failed required local test asks for a fix and a new
+    unit-first cycle. A failed `post-review` or `DEV` test, or a runtime report
+    whose attempt failed, asks for a fix before the draft and otherwise for a
+    draft that reports the failure. A Test Plan with a DEV test names DEV until
+    it passes.
   - `nextAction(state, clock, { autonomousMode = false, delegatedProvenance })`:
     when `autonomousMode === true` and `checkpoint.phase !== 'coding'`, guides
     the agent to prepare/run the dedicated review subagent (`per-doc` or
@@ -625,7 +637,7 @@ interactive defaults:
 | FR-222 (AC-222.1..4) | `src/doc-review.mjs`, `src/decisions.mjs`, `src/store.mjs`, `assets/skills/*` | `T-223`, `T-226`, `T-229` |
 | FR-223 (AC-223.1..4) | `src/doc-review.mjs`, `src/hooks.mjs` | `T-221` (`*.unit.test.mjs`), `T-229` |
 | FR-224 (AC-224.1..4) | `src/doc-review.mjs`, `src/schemas.mjs`, `src/decisions.mjs`, `src/authority.mjs`, `src/validation.mjs`, `src/checks.mjs`, `src/audit.mjs` | `T-222`, `T-223`, `T-224`, `T-225`, `T-228`, `T-229` |
-| FR-225 (AC-225.1..5) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229`, `T-237`, `T-238` |
+| FR-225 (AC-225.1..6) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/decisions.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229`, `T-237`, `T-238` |
 | FR-226 (AC-226.1..2) | Installed reviewing guidance, observed dispatch adapter | `T-226`, `T-230` |
 | FR-227 (AC-227.1..3) | `candidate-review`, validation cycle identity, approved specification snapshots, mode-aware Review authority | `T-228`, `T-230`, `T-233`, `T-237` |
 | FR-228 (AC-228.1..5) | Installed runtime selection/preflight guidance, `src/runtime-validation.mjs`, current test evidence, `pr runtime-report` and `pr evaluate` sign-off | `T-226`, `T-230`, `T-231`, `T-232` |

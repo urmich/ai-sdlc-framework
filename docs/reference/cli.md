@@ -609,7 +609,9 @@ One reply can combine stage completion and next environment authority.
 
 Cycle binding means `cycleId`, `candidateDigest`, `testSpecDigest`, `configDigest`.
 Use the values in the current cycle; source/config/spec changes invalidate old
-candidate-specific consent. Every effect may include `scope` with repositoryIds,
+candidate-specific consent. In unattended mode, the same launch prompt can grant a
+push or `dev-authorization` again for a fixed and reviewed candidate, if nothing
+else in the effect changes. Every effect may include `scope` with repositoryIds,
 paths, actions, itemId, operationId, environment, target, owner, or host. Scope values must
 match exactly. Default lifetime is the identified work item; explicit
 `lifetime:{kind:"cycle",cycleId}`, `{kind:"until",expiresAt}` or `{kind:"once"}`

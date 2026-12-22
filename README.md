@@ -70,8 +70,8 @@ skipped or reordered. See the [workflow guide](docs/usage/README.md).
 By default you approve each step. When a task is small and well described, a
 person or another agent, such as an SRE agent, can start Copilot with one launch
 prompt and let it work through to a **draft pull request**. Independent reviewers check each document, then all three
-together, then the code. Findings are fixed and reviewed again until a complete
-review passes.
+together, then the code. Findings and failed tests are fixed, then tested and reviewed
+again.
 
 ![Unattended mode: the five reviews between a requirement and a draft PR](docs/images/ai-sdlc-framework-unattended.svg)
 

@@ -65,11 +65,13 @@ reviewing tests.
   visible draft PR section. Keep testing and cleanup outcomes separate. A
   completed attempt may be unverified; only current admitted test evidence can
   establish a pass. Give an exact, safe reason for failures, blockers or
-  uncertainties. These outcomes do not prevent an otherwise authorized draft.
+  uncertainties. A blocked test, or a failure that cannot be fixed in this run,
+  does not prevent an otherwise authorized draft.
   Ready-to-merge sign-off is separate and needs current passing evidence and
   resolved cleanup.
 - Retain failed runtime evidence. Diagnose the failure and update affected
-  code, Technical Design or architecture, and Test Plan as needed. After a
+  code, Technical Design or architecture, and Test Plan as needed, before the
+  draft when the candidate is at fault. After a
   candidate-changing fix, run the unit-first local checkpoint, fresh code
   review and fresh runtime validation. Never carry a prior pass forward as
   current evidence for a changed candidate.
