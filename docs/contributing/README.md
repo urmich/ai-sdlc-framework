@@ -132,13 +132,15 @@ installed under `.test-data/copilot-cli`, never in your own Copilot home.
 No Copilot subscription, sign-in or AI model is involved. A script plays the
 model: it answers Copilot over a local connection and says which tool to use
 next. Copilot itself loads the installed instructions and skills, runs the hooks
-and starts the reviewer sub-agents.
+and starts the reviewer sub-agents. Git pushes to a local repository, and a
+stand-in for `gh` writes down the pull request that it was asked to open.
 
 | The sessions show | They do not show |
 | --- | --- |
 | The hooks, instructions, skills and commands work in this Copilot version, on Linux, Windows and both Macs | Whether a real model follows the instructions |
 | Each review runs as a Copilot sub-agent, and its verdict is recorded correctly | Whether a real reviewer finds a defect |
-| The [documented launch options](../usage/unattended.md#3-launch-copilot) are still valid | Pushing, deploying or opening a pull request |
+| The [documented launch options](../usage/unattended.md#3-launch-copilot) are still valid | Whether a deployment to DEV works |
+| The installed package is enough to go from a task to a draft pull request, including a failed test and its fix | Whether a Git host accepts the push and the pull request |
 
 The `Copilot CLI` workflow runs them for every pull request, with the same Copilot
 CLI version in every lane. To move to a newer version, change it in
