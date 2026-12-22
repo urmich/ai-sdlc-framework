@@ -739,10 +739,10 @@ export async function handleHook(store, event, payload, options = {}) {
       try {
         const observed = await recordObservedReviewVerdict(
           store, session.workItemId, sessionId, attemptId, verdict, correlation.dispatch, terminalModel);
-        if (observed?.findingsError) {
+        if (observed?.findingsPartial) {
           await store.clearAssurancePending(session.workItemId, assuranceToken);
           return {
-            additionalContext: `Review ${attemptId} reported ${observed.findingsCount} blocking findings. Focused review is blocked: ${observed.findingsError}`,
+            additionalContext: `Review ${attemptId} reported ${observed.findingsCount} blocking findings, but some details could not be retained (${observed.findingsOmitted} omitted; others may be redacted or shortened). Fix every finding from the reviewer's reply now. The next review covers the complete scope.`,
           };
         }
         return null;

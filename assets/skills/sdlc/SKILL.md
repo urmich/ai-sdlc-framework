@@ -41,6 +41,7 @@ than inventing a skill-specific shortcut.
    feature branch from the intended base for each writing task before any
    specification or source changes. Bind each repository member separately.
    Never use a branch switch or force to reuse another task's checkout.
+   If a reservation refuses the checkout, follow `sdlc worktree list`.
    Read-only reviewers may inspect the exact frozen checkout.
 3. Resume existing work with `sdlc resume`; read returned canonical artifacts and
    acknowledge the session-specific orientation token. Reconcile uncertain

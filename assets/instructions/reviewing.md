@@ -50,6 +50,11 @@ Review those changes and their blast radius: unchanged callers, dependencies,
 contracts and tests whose behavior can be affected. Stop at that boundary;
 there is no separate review of unrelated code.
 
+If a specification changed after Coding was approved, the prepared input lists it
+under `specificationChanges` with the approved and current snapshots. Compare each
+pair. A removed or weakened requirement, acceptance criterion, test or design
+decision without a stated reason is a blocking finding.
+
 ### Narrow review after findings
 
 - In automatic mode, start with independent review of the complete
@@ -58,6 +63,10 @@ there is no separate review of unrelated code.
   the unresolved or newly actionable findings, the fixes, regression tests,
   and directly affected behavior. Carry forward the latest finding set, not
   every finding from earlier attempts. Keep applicable specs as context.
+- Return at most 64 findings and 16 KiB of text. Name the file and line, and
+  describe a credential by its location, never by its value. If findings exceed
+  the limit or look like credentials, only a redacted or partial set is retained
+  and the next review covers the complete scope again.
 - Follow the prepared attempt's breadth and findings reference when invoking
   the reviewer. A blocked, stale or unobserved result does not complete focus
   or justify a broader review. Unit-first validation still precedes each

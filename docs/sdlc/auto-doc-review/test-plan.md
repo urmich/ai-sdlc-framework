@@ -8,7 +8,8 @@ Per `.github/testing-policy.md`, all new feature tests
 (`test/auto-doc-review.unit.test.mjs` for unit roots `T-220`–`T-221` so the
 hosted shard planner assigns them to `required-units` on all four platforms,
 and `test/auto-doc-review.test.mjs` for integration/contract roots
-`T-222`–`T-226`, `T-230`, `T-233`, and `T-234`, with additional `T-234`
+`T-222`–`T-226`, `T-230`, `T-233`, and `T-234`, plus
+`test/unattended-flow.test.mjs` for `T-235`–`T-237`, with additional `T-234`
 synchronization roots in `test/multi-repository-artifacts.test.mjs`)
 enter **complete applicable PR coverage by default** and do
 not expand the 27-assertion finite local critical sanity budget
@@ -35,6 +36,9 @@ diagnostics can run locally without making the full PR suite a local prerequisit
 | T-232 | local | runtime | post-review | semi-automated | agent | isolated packaged CLI | FR-228; AC-228.1; AC-228.2; AC-228.4; AC-228.5 | Install the verified package in an owned disposable home. Exercise startup, recovery, readiness refusal and draft runtime reporting using the installed CLI/hooks and an isolated Git work item. Retain archive, candidate, runtime and outcome identities; verify cleanup without using the live Copilot home. | procedure: T-232 packaged CLI runtime walkthrough below | NotRun |
 | T-233 | local | integration | post-review | automated | provider | GitHub-Actions | FR-222; AC-222.3; FR-224; AC-224.2; FR-227; AC-227.2; FR-229; AC-229.1; AC-229.2; AC-229.3 | Start with the complete document scope or the candidate's impacted scope. Focus subsequent passes on the current findings and fixes. A clean focus permits independent confirmation of the original scope on those exact inputs, not phase approval or candidate Review. Current Review and push require retained terminal evidence; a managed automatic push also requires active Coding authority. Restoring Coding authority or changing cycles cannot clear outstanding findings or restore stale Review. | test/auto-doc-review.test.mjs :: T-233 automatic review narrows until a clean focused pass; T-233 candidate Review lifecycle verifies retained evidence and current authority; T-233 automatic candidate push requires current delegated Coding provenance | NotRun |
 | T-234 | local | integration | post-review | automated | provider | GitHub-Actions | FR-230; AC-230.1; AC-230.2; AC-230.3 | With real disposable Git worktrees, admit independent automatic writing tasks on distinct linked branches, reject the primary checkout and a second owner of one physical checkout even after a branch change, and preserve ordinary interactive use and read-only access. Refusing a binding cannot switch a branch or alter another checkout. A changed or unavailable secondary binding prevents all automatic plan writes while preserving recoverable terminal evidence, including after opt-out and while the secondary member owns a current deployment artifact. | test/auto-doc-review.test.mjs :: T-234 automatic writers use a dedicated worktree and feature branch; test/multi-repository-artifacts.test.mjs :: T-234 roots listed in Step 1 below | NotRun |
+| T-235 | local | integration | post-review | automated | provider | GitHub-Actions | FR-230; AC-230.2; AC-230.4 | With real disposable worktrees and separate Copilot homes: a claim whose recorded host name changed is still renewed by the runtime that holds its instance ID, and refused to a runtime at the same path without it. Listing reports `active`, `worktree-recreated`, `worktree-removed` and `owner-missing` with the owning work item, home and next step. Releasing active work is refused with and without `abandon`, and leaves the reservation bytes unchanged. After an explicit release the same work item resumes in a recreated worktree. `abandon` is refused in automatic mode, succeeds for a person after the worktree is removed, and lets a different task use the branch. A foreign home can release only after the owning home is gone. | test/unattended-flow.test.mjs :: T-235 a reservation survives a renamed host and a person can list, release or abandon it | NotRun |
+| T-236 | local | integration | post-review | automated | provider | GitHub-Actions | FR-230; AC-230.5 | A shallow clone is refused before any manifest or reservation is written, with the command that repairs it, and is admitted after that command. A Git that rejects NUL-framed worktree output lists the same worktrees and is admitted. A deep checkout inside an ignored dependency tree does not block admission, and a linked checkout in an ignored `.worktrees` directory is still refused. | test/unattended-flow.test.mjs :: T-236 unattended admission checks its prerequisites before any work starts | NotRun |
+| T-237 | local | integration | post-review | automated | provider | GitHub-Actions | FR-221; AC-221.3; FR-222; AC-222.4; FR-225; AC-225.4; FR-227; AC-227.3; FR-228; AC-228.4; FR-229; AC-229.2 | Run the complete unattended path once from a single captured launch prompt: every review in its required order, a blocked review whose reason appears in status and grants nothing, a finding with focused and full confirmation, refusal to enter Coding before the holistic review, a committed candidate, local tests and candidate Review. An unchanged specification adds nothing to the candidate request; a weakened acceptance criterion is presented with its approved and current snapshots. Registering the same bytes again cannot reopen Review, while restoring the criterion permits focus and confirmation without a code change. A blocked runtime attempt is reported, then the prompt alone authorizes the exact push and draft PR. Delegation cannot grant publication or work-item completion, and a description refresh without an atomic adapter leaves the PR unchanged. | test/unattended-flow.test.mjs :: T-237 an unattended run reaches an authorized draft from its launch prompt alone | NotRun |
 
 ## Execution and evidence
 
@@ -262,17 +266,26 @@ remain PR-only cases.
 
 1. **Test classification, host capabilities, and `validationDeclarations` (`.github/testing-policy.md`, `docs/contributing/README.md`):**
    - `test/auto-doc-review.unit.test.mjs` (`T-220`–`T-221`) and
-     `test/auto-doc-review.test.mjs` (`T-222`–`T-226`, `T-230`, `T-233`, `T-234`) are classified as
+     `test/auto-doc-review.test.mjs` (`T-222`–`T-226`, `T-230`, `T-233`, `T-234`) and
+     `test/unattended-flow.test.mjs` (`T-235`–`T-237`) are classified as
      **PR-only default** (run locally via targeted commands during development
      and included automatically in full/PR runs; never expand the 27-assertion
      `test:critical` budget). Separating the two unit roots into
      `*.unit.test.mjs` ensures the hosted shard planner assigns `T-220` and
      `T-221` to `required-units` on all four platforms.
-   - Both test files declare strict-JSON `validationDeclarations`
+   - All three test files declare strict-JSON `validationDeclarations`
      (`schemaVersion: 1`, four-platform `applicability` across `linux-x64`,
      `windows-x64`, `macos-arm64`, `macos-x64`, `plannedCases` mapping
-     `T-220..T-226`, `T-230`, `T-233`, and `T-234` to exact root test names, and
+     `T-220..T-226`, `T-230`, and `T-233..T-237` to exact root test names, and
      process-isolated root groups).
+   - `T-235`–`T-237` are PR-only across all four native lanes, with Node and
+     Git. Each root owns its repositories, worktrees and Copilot homes. `T-236`
+     substitutes a local Git wrapper on its own `PATH` to reject the newer output
+     framing. Windows cannot launch that wrapper through `execFile`, so it
+     compares both framings from the installed Git there.
+     `T-237` supplies controlled reviewer results. It proves the framework's
+     order, evidence and authority rules, not the judgment of a live reviewer or
+     the behavior of a live Copilot session.
    - **Host capability prerequisites (evaluated independently):** Node >= 22
      and Git are required for the Node-only local gate. Native directory-symlink
      privileges are required for `T-23` in the mandatory 27-assertion
@@ -625,15 +638,17 @@ remain PR-only cases.
    - `T-233` rejects missing or contradictory observed breadth, including an
      intact request with narrower instructions appended. It retains a
      complete current finding list, keeps quoted control markers in its JSON
-     data from interfering with exact focused dispatch, and blocks on missing,
-     partial, oversized or unverifiable finding details. A clean focused
+     data from interfering with exact focused dispatch, and blocks on a missing
+     or altered observation. Credential-like, oversized or incomplete
+     details are redacted, shortened or counted as omitted; the focused
+     request then covers the complete initial scope. A clean focused
      verdict is never full Review credit. For both per-document and holistic
      specification reviews, a positive-count `Blocked` callback preserves the
      exact findings across finalization and recovery, including after a
      specification edit. The holistic case edits Technical Design after
      observing `Blocked` and prepares focus without a redundant per-document
-     pass. Missing, substituted or incomplete observations prevent
-     focused dispatch. An intervening zero-finding `Blocked` preserves the
+     pass. Missing or substituted observations prevent focused dispatch, and
+     findings reported without details are never treated as resolved. An intervening zero-finding `Blocked` preserves the
      original focus. Neither a blocked verdict nor a clean focused verdict
      grants delegated approval; a new full pass is required. Startup changes
      preserve observed candidate findings (including a `Blocked` verdict with
@@ -643,8 +658,8 @@ remain PR-only cases.
      finalized or not. A configuration-only cycle cannot clear the obligation,
      including after an explicit restoration of Coding authority in the same
      phase.
-     After a code change and unit-first validation, missing, substituted, or
-     unsafe finding evidence blocks focus rather than restarting the applicable
+     After a code change and unit-first validation, missing or substituted
+     finding evidence blocks focus rather than restarting the applicable
      review scope. An intervening no-findings `Blocked` retry preserves the
      earlier focus. With the sequence ledger missing and the original
      findings archived, retain the obligation through the exact finding

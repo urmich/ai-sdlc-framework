@@ -1,0 +1,375 @@
+export const validationDeclarations = {
+  "schemaVersion": 1,
+  "surfaces": [{"coverage": "direct", "paths": [
+    "src/store.mjs", "src/git.mjs", "src/doc-review.mjs", "src/recovery.mjs", "src/cli.mjs", "src/decisions.mjs",
+    "src/operations.mjs", "src/pr.mjs", "src/pr-description.mjs", "src/runtime-validation.mjs"
+  ]}],
+  "plannedCases": [
+    {"id": "T-235", "selectors": [{
+      "name": "T-235 a reservation survives a renamed host and a person can list, release or abandon it",
+      "parents": []
+    }]},
+    {"id": "T-236", "selectors": [{
+      "name": "T-236 unattended admission checks its prerequisites before any work starts",
+      "parents": []
+    }]},
+    {"id": "T-237", "selectors": [{
+      "name": "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
+      "parents": []
+    }]}
+  ],
+  "applicability": [{
+    "names": [
+      "T-235 a reservation survives a renamed host and a person can list, release or abandon it",
+      "T-236 unattended admission checks its prerequisites before any work starts",
+      "T-237 an unattended run reaches an authorized draft from its launch prompt alone"
+    ],
+    "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
+    "owner": "auto-doc-review",
+    "reason": "PR-only integration roots for the complete unattended path, its admission checks and reservation recovery with real disposable Git worktrees.",
+    "prerequisites": ["Node >=22", "Git"]
+  }],
+  "groups": [
+    {"root": "T-235 a reservation survives a renamed host and a person can list, release or abandon it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+  ]
+};
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { registerArtifact } from '../src/artifacts.mjs';
+import { runCli } from '../src/cli.mjs';
+import { digest } from '../src/core.mjs';
+import { applyDecision, prepareDecision } from '../src/decisions.mjs';
+import { candidateReviewStatus, finalizeDocReview, prepareDocReview } from '../src/doc-review.mjs';
+import { readJson } from '../src/files.mjs';
+import { git, listWorktrees } from '../src/git.mjs';
+import { handleHook } from '../src/hooks.mjs';
+import { prepareOperation } from '../src/operations.mjs';
+import { preparePrDescription, requirePrDescriptionAtomicContract } from '../src/pr-description.mjs';
+import { preparePr } from '../src/pr.mjs';
+import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
+import { Store } from '../src/store.mjs';
+import { cycleTests } from '../src/validation-catalog.mjs';
+import { startCycle } from '../src/validation.mjs';
+import { artifact, captureUserInput, fixture, observeFixtureRepository, pushAction,
+  pushPermission, recordFixtureTests } from './helpers.mjs';
+
+const LAUNCH = 'Implement the core component. Commit your work, push feature/fixture to origin and open a draft PR against main.';
+const unattended = { SDLC_AUTO_DOC_REVIEW: '1' };
+const start = (f, env = unattended) => handleHook(f.store, 'sessionStart',
+  { sessionId: f.sessionId, cwd: f.repo, source: 'startup' }, { env });
+const launch = async (f, env) => {
+  await start(f, env);
+  return captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+};
+const init = f => f.store.init({ workItemId: f.workItemId, sessionId: f.sessionId, repositoryId: 'primary', cwd: f.repo });
+const recover = f => resume(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, cwd: f.repo });
+const run = async (f, args, input = {}) => (await runCli([...args, '--session', f.sessionId, '--home', f.home, '--cwd', f.repo],
+  { stdin: Readable.from([JSON.stringify(input)]) }, { createStore: () => f.store })).result;
+const worktreeFixture = t => fixture(t, { compactPath: true, linkedWorktree: true, initialize: false });
+const reservationFile = async f => path.join(await fs.realpath(
+  await f.runGit('rev-parse', '--path-format=absolute', '--git-common-dir')), 'sdlc-automatic-worktrees.json');
+const list = async f => (await run(f, ['worktree', 'list'])).reservations;
+const writerIn = async (f, name, repo = f.repo) => {
+  const home = path.join(f.root, `h ${name}`);
+  return { ...f, repo, home, store: await new Store(home).ready(), sessionId: `session-${name}`, workItemId: `wi-${name}` };
+};
+
+test('T-235 a reservation survives a renamed host and a person can list, release or abandon it', async t => {
+  const f = await worktreeFixture(t);
+  await launch(f);
+  await init(f);
+  const file = await reservationFile(f);
+  const rename = async (host, extra = {}) => {
+    const state = await readJson(file);
+    Object.assign(state.claims[0], { host, ...extra });
+    await fs.writeFile(file, JSON.stringify(state));
+  };
+
+  // The same Copilot home keeps its claim after the machine is renamed; another home with the same path does not get it.
+  await rename('previous-host-name');
+  assert.equal((await recover(f)).workItemId, f.workItemId);
+  await rename('another-host', { runtimeId: 'runtime-00000000-0000-4000-8000-000000000000' });
+  await assert.rejects(() => recover(f), { code: 'BINDING', message: /sdlc worktree list/u });
+  await rename('another-host', { runtimeId: await f.store.runtimeInstance() });
+  assert.equal((await recover(f)).workItemId, f.workItemId);
+
+  const [active] = await list(f);
+  assert.equal(active.state, 'active');
+  assert.equal(active.releasable, false);
+  assert.deepEqual([active.workItemId, active.sessionId], [f.workItemId, f.sessionId]);
+  assert.match(active.nextStep, /git worktree remove/u);
+  const before = await fs.readFile(file);
+  for (const abandon of [undefined, true]) {
+    await assert.rejects(() => run(f, ['worktree', 'release'], { branch: 'feature/fixture', abandon }),
+      abandon ? { code: 'AUTHORITY' } : { code: 'BINDING', message: /active work item/u });
+  }
+  await start(f, {});
+  await assert.rejects(() => run(f, ['worktree', 'release'], { branch: 'feature/fixture', abandon: true }),
+    { code: 'BINDING', message: /active work item/u });
+  assert.deepEqual(await fs.readFile(file), before);
+
+  // A recreated worktree never inherits the claim by itself. An explicit release lets its own work item continue.
+  await start(f);
+  const manifest = path.join(f.repo, '.sdlc', 'work-items', `${f.workItemId}.json`);
+  const manifestBytes = await fs.readFile(manifest);
+  await git(f.mainRepo, ['worktree', 'remove', '--force', f.repo]);
+  await git(f.mainRepo, ['worktree', 'add', '-q', f.repo, 'feature/fixture']);
+  await fs.mkdir(path.dirname(manifest), { recursive: true });
+  await fs.writeFile(manifest, manifestBytes);
+  await assert.rejects(() => recover(f), { code: 'BINDING', message: /sdlc worktree list/u });
+  assert.equal((await list(f))[0].state, 'worktree-recreated');
+  const released = await run(f, ['worktree', 'release'], { branch: 'refs/heads/feature/fixture' });
+  assert.deepEqual([released.released, released.previousState, released.workItemId, released.abandonedWorkItemIds],
+    [true, 'worktree-recreated', f.workItemId, []]);
+  assert.deepEqual(await list(f), []);
+  assert.equal((await recover(f)).workItemId, f.workItemId);
+  assert.equal((await list(f))[0].state, 'active');
+
+  // Giving up: remove the worktree, abandon the item, and a different task can use the branch.
+  await git(f.mainRepo, ['worktree', 'remove', '--force', f.repo]);
+  const main = { ...f, repo: f.mainRepo };
+  assert.equal((await list(main))[0].state, 'worktree-removed');
+  await start(f, {});
+  const abandoned = await run(main, ['worktree', 'release'], { branch: 'feature/fixture', abandon: true });
+  assert.deepEqual(abandoned.abandonedWorkItemIds, [f.workItemId]);
+  const next = { ...f, repo: path.join(f.root, 'next'), sessionId: 'session-next', workItemId: 'wi-next' };
+  await git(f.mainRepo, ['worktree', 'add', '-q', next.repo, 'feature/fixture']);
+  await launch(next);
+  assert.equal((await init(next)).workItemId, next.workItemId);
+
+  // Another home sees the owner, cannot take active work, and may free it once the owning home is gone.
+  const other = await writerIn(f, 'other', next.repo);
+  await launch(other);
+  await assert.rejects(() => init(other), { code: 'BINDING', message: /wi-next.*sdlc worktree list/u });
+  const [foreign] = await list(other);
+  assert.deepEqual([foreign.thisHome, foreign.home, foreign.state], [false, await fs.realpath(f.home), 'active']);
+  await fs.rename(f.home, `${f.home}-removed`);
+  assert.equal((await list(other))[0].state, 'owner-missing');
+  assert.equal((await run(other, ['worktree', 'release'], { branch: 'feature/fixture' })).released, true);
+  await assert.rejects(() => run(other, ['worktree', 'release'], { branch: 'feature/fixture' }),
+    { code: 'BINDING', message: /No reservation exists/u });
+  assert.equal((await init(other)).workItemId, other.workItemId);
+});
+
+test('T-236 unattended admission checks its prerequisites before any work starts', async t => {
+  await t.test('a shallow clone is refused with the command that repairs it', async t => {
+    const f = await worktreeFixture(t);
+    const primary = path.join(f.root, 'shallow');
+    const repo = path.join(f.root, 'shallow linked');
+    await f.runGit('commit', '--allow-empty', '-qm', 'A second commit so that depth one is shallow');
+    await git(f.root, ['clone', '-q', '--depth', '1', '--branch', 'feature/fixture',
+      `file://${process.platform === 'win32' ? '/' : ''}${f.repo.replaceAll('\\', '/')}`, primary]);
+    await git(primary, ['worktree', 'add', '-qb', 'feature/shallow', repo]);
+    const shallow = { ...f, repo };
+    await launch(shallow);
+    await assert.rejects(() => init(shallow), { code: 'EVIDENCE', message: /git fetch --unshallow/u });
+    await assert.rejects(fs.stat(path.join(repo, '.sdlc')), { code: 'ENOENT' });
+    assert.deepEqual(await list(shallow), []);
+    await git(primary, ['fetch', '-q', '--unshallow']);
+    assert.equal((await init(shallow)).workItemId, f.workItemId);
+  });
+
+  await t.test('Git without NUL-separated worktree output is supported', async t => {
+    const f = await worktreeFixture(t);
+    const modern = await listWorktrees(f.repo);
+    const shim = path.join(f.root, 'old-git');
+    await fs.mkdir(shim);
+    const script = path.join(shim, 'git.mjs');
+    await fs.writeFile(script, `import { spawnSync } from 'node:child_process';
+const args = process.argv.slice(2);
+if (args.includes('worktree') && args.includes('-z')) {
+  process.stderr.write("error: unknown switch \`z'\\nusage: git worktree list [<options>]\\n");
+  process.exit(129);
+}
+const env = { ...process.env, PATH: ${JSON.stringify(process.env.PATH)} };
+process.exit(spawnSync('git', args, { stdio: 'inherit', env }).status ?? 1);
+`);
+    if (process.platform === 'win32') {
+      // execFile resolves only native executables on Windows, so parse the older framing directly there.
+      const lines = await git(f.repo, ['worktree', 'list', '--porcelain']);
+      assert.deepEqual(lines.split('\n\n').map(entry => entry.split('\n')[0]), modern.map(entry => entry[0]));
+      return;
+    }
+    await fs.writeFile(path.join(shim, 'git'), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, { mode: 0o755 });
+    const previous = process.env.PATH;
+    process.env.PATH = `${shim}${path.delimiter}${previous}`;
+    try {
+      assert.deepEqual((await listWorktrees(f.repo)).map(entry => entry.filter(Boolean)),
+        modern.map(entry => entry.filter(Boolean)));
+      await launch(f);
+      assert.equal((await init(f)).workItemId, f.workItemId);
+    } finally {
+      process.env.PATH = previous;
+    }
+  });
+
+  await t.test('ignored dependency trees do not block admission but nested foreign checkouts do', async t => {
+    const f = await worktreeFixture(t);
+    await fs.writeFile(path.join(f.repo, '.gitignore'), 'node_modules/\n.worktrees/\n');
+    const foreign = path.join(f.root, 'foreign');
+    await git(f.root, ['init', '-q', '-b', 'main', foreign]);
+    await git(foreign, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+      'commit', '-q', '--allow-empty', '-m', 'Foreign base']);
+    const deep = path.join(f.repo, 'node_modules', 'a', 'b', 'c', 'd');
+    await fs.mkdir(path.dirname(deep), { recursive: true });
+    await git(foreign, ['worktree', 'add', '-qb', 'feature/deep', deep]);
+    await launch(f);
+    // The search stops below a dependency tree, so its size does not matter.
+    assert.equal((await init(f)).workItemId, f.workItemId);
+
+    const second = { ...f, repo: path.join(f.root, 'second'), sessionId: 'session-second', workItemId: 'wi-second' };
+    await f.runGit('worktree', 'add', '-qb', 'feature/second', second.repo);
+    await fs.writeFile(path.join(second.repo, '.gitignore'), '.worktrees/\n');
+    await fs.mkdir(path.join(second.repo, '.worktrees', 'foreign'), { recursive: true });
+    await git(foreign, ['worktree', 'add', '-qb', 'feature/nested', path.join(second.repo, '.worktrees', 'foreign', 'task')]);
+    await launch(second);
+    await assert.rejects(() => init(second), { code: 'BINDING', message: /cannot enclose another linked Git checkout/u });
+  });
+});
+
+const REQUIREMENTS = '# Requirements\n\n## FR-01: Core\n\n**Definition of Done**\n\n- AC-01.1: Core behavior works and rejects empty input.\n';
+const TEST_PLAN = '# Test Plan\n\n| ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Status |\n|---|---|---|---|---|---|---|---|---|---|---|\n| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes | test/core.test.mjs | NotRun |\n';
+const DESIGN = '# Technical Design\n\n## Components\n\nCore component satisfies FR-01 and T-01.\n';
+
+test('T-237 an unattended run reaches an authorized draft from its launch prompt alone', async t => {
+  const f = await worktreeFixture(t);
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const startup = await start(f);
+  assert.match(startup.additionalContext, /launch prompt is the only user authority/u);
+  assert.match(startup.additionalContext, /never merge/u);
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+  await init(f);
+  await recover(f);
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  const reviews = [];
+  const review = async (scope, role, findings = [], blocked) => {
+    const attempt = await prepareDocReview(f.store, { ...actor, scope, ...(role ? { role } : {}),
+      ...(scope === 'candidate' ? { reviewer: { agentType: 'code-review', rationale: 'Reviews code against specifications' } } : {}) });
+    reviews.push(`${role ?? scope}:${attempt.passKind}`);
+    const verdict = blocked ? 'Blocked' : findings.length ? 'ChangesRequired' : 'Passed';
+    await handleHook(f.store, 'postToolUse', { sessionId: f.sessionId, cwd: f.repo, toolName: 'task',
+      toolArgs: { agent_type: 'code-review', prompt: attempt.dispatchPlan.prompt },
+      toolResult: { verdict, findingsCount: findings.length, findings } });
+    await finalizeDocReview(f.store, { ...actor, attemptId: attempt.attemptId, status: verdict,
+      findingsCount: findings.length, summary: blocked ?? 'Fixture review', effectiveModel: 'session-default',
+      effectiveReasoningEffort: 'session-default', modelConfirmed: false, fallbackUsed: false });
+    return attempt;
+  };
+  const advance = async (from, to) => {
+    const pending = await prepareDecision(f.store, { ...actor, kind: 'approval',
+      effect: { transition: { from, to } }, delegated: true });
+    return applyDecision(f.store, { ...actor, decisionId: pending.id, delegated: true });
+  };
+  const register = async (role, contents) => registerArtifact(f.store,
+    { workItemId: f.workItemId, role, repositoryId: 'primary', path: await artifact(f, role, contents) });
+
+  await register('requirements', REQUIREMENTS);
+  await review('per-doc', 'requirements', [], 'The reviewer could not read the snapshot');
+  assert.match(await next(), /requirements review is Blocked/u);
+  assert.equal((await status(f.store, f.workItemId, { sessionId: f.sessionId })).docReviews.at(-1).summary,
+    'The reviewer could not read the snapshot');
+  await assert.rejects(() => advance('requirements', 'test-design'), { code: 'PROVENANCE' });
+  await review('per-doc', 'requirements', ['Define what empty input means']);
+  await register('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
+  await review('per-doc', 'requirements');
+  await review('per-doc', 'requirements');
+  await advance('requirements', 'test-design');
+  await register('test-plan', TEST_PLAN);
+  await review('per-doc', 'test-plan');
+  await advance('test-design', 'technical-design');
+  await register('technical-design', DESIGN);
+  await review('per-doc', 'technical-design');
+  await assert.rejects(() => advance('technical-design', 'coding'), { code: 'PROVENANCE' });
+  await review('final-3doc');
+  await advance('technical-design', 'coding');
+  assert.deepEqual(reviews, ['requirements:full', 'requirements:full', 'requirements:focused', 'requirements:full',
+    'test-plan:full', 'technical-design:full', 'final-3doc:full']);
+
+  assert.match(await next(), /commit the candidate before starting/u);
+  const validate = async cause => {
+    await observeFixtureRepository(f);
+    const { cycle } = await startCycle(f.store, { ...actor, configDigest: digest('fixture'), cause });
+    await recordFixtureTests(f.store, cycle, cycleTests(cycle));
+  };
+  const commit = async message => {
+    await f.runGit('add', '.');
+    await f.runGit('commit', '-qm', message);
+  };
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await commit('Add the core component');
+  await validate('First candidate');
+  const unchanged = await review('candidate');
+  assert.deepEqual(unchanged.specificationChanges, []);
+  assert.doesNotMatch(unchanged.dispatchPlan.prompt, /specificationChanges/u);
+  assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.status, 'Passed');
+
+  // Recorded results are not a specification change. A weaker acceptance criterion is, and only candidate Review sees it.
+  await register('requirements', REQUIREMENTS.replace(' and rejects empty input', ''));
+  await assert.rejects(() => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements' }), { code: 'PHASE' });
+  await commit('Weaken the requirement');
+  await validate('Changed specification');
+  const weakened = await review('candidate', undefined, ['Requirements no longer reject empty input; restore AC-01.1']);
+  const [change, ...others] = weakened.specificationChanges;
+  assert.deepEqual(others, []);
+  assert.equal(change.role, 'requirements');
+  assert.match(await fs.readFile(change.approvedSnapshot.path, 'utf8'), /rejects empty input/u);
+  assert.doesNotMatch(await fs.readFile(change.currentSnapshot.path, 'utf8'), /rejects empty input/u);
+  assert.match(weakened.dispatchPlan.prompt, /no other review has covered these changes/u);
+
+  // Correcting only the specification resolves the finding. Registering the same bytes again does not.
+  const weak = REQUIREMENTS.replace(' and rejects empty input', '');
+  await register('requirements', weak);
+  await validate('Same specification registered again');
+  await assert.rejects(() => prepareDocReview(f.store, { ...actor, scope: 'candidate',
+    reviewer: { agentType: 'code-review', rationale: 'Reviews code against specifications' } }),
+  { code: 'EVIDENCE', message: /Resolve candidate review findings/u });
+  await register('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
+  await commit('Restore the requirement');
+  await validate('Restored specification');
+  const focused = await review('candidate');
+  assert.equal(focused.passKind, 'focused');
+  assert.deepEqual(focused.specificationChanges, []);
+  assert.equal((await review('candidate')).passKind, 'full');
+
+  const item = ['--work-item', f.workItemId];
+  const report = await run(f, ['pr', 'runtime-report', ...item], { repositoryId: 'primary',
+    attempt: { status: 'Blocked', reason: 'No runtime target is available in this environment.' },
+    cleanup: { status: 'NotNeeded' } });
+  assert.match(await next(), /does not authorize the push and draft PR, stop here/u);
+  await acknowledgeContext(f.store, { ...actor, cwd: f.repo, token: (await recover(f)).orientationToken });
+  f.clock.advance(1000);
+  const command = 'git push --no-follow-tags --no-recurse-submodules origin refs/heads/feature/fixture:refs/heads/feature/fixture';
+  const decide = (kind, effect) => applyDecision(f.store, { ...actor, receiptId: receipt.id, input: LAUNCH, kind, effect });
+  const action = await pushAction(f, command);
+  await decide('permission', pushPermission(action));
+  assert.equal((await prepareOperation(f.store, { ...actor, action,
+    request: { cwd: f.repo, toolName: 'bash', toolArgs: { command } },
+    correlationKey: 'unattended-push', intent: 'push' })).operation.status, 'prepared');
+
+  const sourceRevision = await f.runGit('rev-parse', 'HEAD');
+  const targetRevision = await f.runGit('rev-parse', 'refs/remotes/origin/main');
+  const url = await f.runGit('remote', 'get-url', 'origin');
+  const description = { body: 'Adds the core component.', runtimeReportId: report.runtimeReport.id };
+  const intent = await preparePrDescription(f.store, { workItemId: f.workItemId, repositoryId: 'primary',
+    sourceRevision, class: 'pr-create', draft: true, ...description });
+  const pr = { repositoryId: 'primary', sourceRef: 'refs/heads/feature/fixture', targetRef: 'refs/heads/main', draft: true,
+    target: 'origin', localRepositoryPath: f.repo, remoteRepositoryURL: url, sourceRepositoryURL: url };
+  await decide('pr-publication', { ...pr, publicationAction: 'pr-create', sourceRevision, ...intent.binding,
+    scope: { repositoryIds: ['primary'], actions: ['pr-create'] }, lifetime: { kind: 'once' } });
+  assert.equal((await preparePr(f.store, { ...actor, ...pr, sourceRevision, targetRevision,
+    remoteSourceRevision: sourceRevision, provider: 'fixture', connection: 'fixture-connection',
+    class: 'pr-create', description, matches: [] })).action, 'prepare-operation');
+
+  // The draft is the last step. Refreshing its description needs an adapter that no shipped component provides.
+  assert.throws(() => requirePrDescriptionAtomicContract({ class: 'pr-update', descriptionDigest: digest('x') }, undefined),
+    { code: 'ADAPTER', message: /leave the PR unchanged/u });
+  for (const [kind, effect] of [['work-completion', { lifecycleStatus: 'completed' }], ['permission', pushPermission(action)]]) {
+    await assert.rejects(() => prepareDecision(f.store, { ...actor, kind, effect, delegated: true }),
+      { code: 'AUTHORITY' }, `Delegated document review must not grant ${kind}`);
+  }
+});

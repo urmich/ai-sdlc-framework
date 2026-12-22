@@ -174,6 +174,18 @@ shared branch, or use the primary checkout. A read-only reviewer may use the
 frozen checkout. If isolation cannot be verified, report it before writing.
 Reservations cover managed automatic writers across local Copilot homes.
 They do not coordinate untracked writers, other hosts, or remote operations.
+A reservation outlives its session. If one refuses a checkout, run
+`sdlc worktree list` and follow its `nextStep`; `sdlc worktree release` frees only
+reservations that no active checkout uses. Never remove another task's worktree
+to free its branch, and leave `abandon` to the user.
+
+Unattended, the launch prompt is the only user input. Read what it authorizes
+from its captured receipt (`sdlc receipt latest`): local commits, a push, and a draft PR
+for an exact repository, source and target. Record push and publication with
+`sdlc decision apply`, that `receiptId` and the complete prompt text; one receipt
+can carry several decisions if each has its own exact `scope`. Do not infer a
+permission that the prompt does not state. When one is missing, finish the work it
+allows, stop there, and report the missing permission.
 
 Select an independent read-only capability from the current session's enabled
 tools, configured subagents or installed plugins. Verify artifact fit, an
@@ -253,6 +265,13 @@ statuses exactly NotRun, Passed or Failed;
 implementation readiness, activity, blockers and evidence are separate. Prior
 cycle results stay historical. Never weaken or skip a test to hide failure.
 
+In automatic mode, commit the finished candidate before `sdlc cycle start` if the
+user authorized commits. A commit changes the candidate revision, so committing
+after Review requires a new cycle and a new Review.
+If Coding shows that a registered specification must change, state the reason in
+that document, register it again and restart unit-first validation. The candidate
+reviewer then compares the approved and current versions. Name every such change
+in the draft PR.
 Keep the candidate frozen for final local validation and Review. After required
 local tests pass, review that exact candidate. In interactive mode, present
 GitHub Copilot CLI `/review` as the next required action and use
@@ -344,6 +363,11 @@ report cleanup only through `pr runtime-report` with `cleanup.resolves`,
 `status: "Passed"` and no `attempt`; this grants no runtime or Review credit.
 Runtime evidence and verified cleanup do not replace current candidate Review
 or local and provider checks.
+Changing the description of an existing PR as a managed update needs a host adapter
+that can update it atomically. The CLI and the bundled GitHub adapter cannot. Without
+such an adapter, leave the PR unchanged and give the user the refreshed section.
+An unattended run ends at the draft PR: report its link, the review and runtime
+outcomes, and what a person must do next.
 Never automatically promote a draft, enable auto-merge, merge, bypass policy,
 or deploy. DEV, STAGING and PROD retain their own readiness and authority.
 

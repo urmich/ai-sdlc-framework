@@ -2019,7 +2019,15 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
     ['assets/skills/sdlc-test-design/SKILL.md', [/SDLC_AUTO_DOC_REVIEW/u, /doc-review prepare --scope per-doc --role test-plan/u]],
     ['assets/skills/sdlc-technical-design/SKILL.md', [/SDLC_AUTO_DOC_REVIEW/u, /final-3doc/u]],
     ['docs/reference/cli.md', [/SDLC_AUTO_DOC_REVIEW/u, /SDLC_DOC_REVIEW_MODEL/u, /SDLC_DOC_REVIEW_REASONING_EFFORT/u, /doc-review prepare/u, /doc-review finalize/u, /--delegated/u]],
-    ['docs/usage/README.md', [/SDLC_AUTO_DOC_REVIEW/u, /final-3doc/u]],
+    ['docs/usage/README.md', [/SDLC_AUTO_DOC_REVIEW/u, /\]\(unattended\.md\)/u]],
+    ['docs/usage/unattended.md', [/SDLC_AUTO_DOC_REVIEW=1 copilot/u, /\$env:SDLC_AUTO_DOC_REVIEW = "1"/u, /final-3doc/u,
+      /images\/ai-sdlc-framework-unattended\.svg/u, /\*\*R1 Requirements\*\*[\s\S]*\*\*R5 Code\*\*/u,
+      /git fetch --unshallow/u, /worktree release/u, /never merges/u]],
+    ['README.md', [/docs\/images\/ai-sdlc-framework-unattended\.svg/u, /\]\(docs\/usage\/unattended\.md\)/u]],
+    ['docs/README.md', [/\]\(usage\/unattended\.md\)/u]],
+    ['docs/getting-started/README.md', [/\]\(\.\.\/usage\/unattended\.md\)/u]],
+    ['docs/architecture/README.md', [/Delegated document approval/u, /\]\(\.\.\/usage\/unattended\.md\)/u]],
+    ['docs/architecture/design-overview.md', [/\]\(\.\.\/usage\/unattended\.md\)/u]],
     ['docs/sdlc/README.md', [/auto-doc-review\/requirements\.md/u, /auto-doc-review\/test-plan\.md/u, /auto-doc-review\/technical-design\.md/u]],
     ['assets/instructions/reviewing.md', [
       /candidate-review/u, /read.*access/su,
@@ -2067,7 +2075,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       `The installed guidance contract must cover ${condition}`);
   }
   const allConditions = new Set(parsedReq.flatMap(item => item.conditions));
-  assert.equal(allConditions.size, 39);
+  assert.equal(allConditions.size, 43);
   const coveredWithoutReview = new Set(
     parsedTp
       .filter(row => row.id !== 'T-228' && row.id !== 'T-229')
@@ -2085,7 +2093,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
     item.file === 'test/auto-doc-review.test.mjs');
   const roots = autoCases.filter(item => item.parents.length === 0);
   assert.equal(roots.length, 20, 'Expected all auto-doc-review roots in validation inventory');
-  for (let number = 220; number <= 226; number++) {
+  for (const number of [220, 221, 222, 223, 224, 225, 226, 235, 236, 237]) {
     const id = `T-${number}`;
     const row = parsedTp.find(item => item.id === id);
     assert.ok(row, `Missing canonical definition for ${id}`);
@@ -3461,7 +3469,7 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
           const verdictFile = path.join(spec.store.workPath(spec.workItemId), 'doc-reviews', `verdict-${blocked.attemptId}.json`);
           try {
             await fs.rm(verdictFile);
-            const incomplete = { code: 'EVIDENCE', message: /1 blocking findings.*complete safe finding set/u };
+            const incomplete = { code: 'EVIDENCE', message: /1 blocking findings.*observation is missing or changed/u };
             await assert.rejects(prepareSpec, incomplete);
             const substituted = ['Substitute a different finding'];
             await fs.writeFile(verdictFile, JSON.stringify({
@@ -3488,10 +3496,13 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
         code: 'PROVENANCE', message: /immutable correlated reviewer observation/u,
       });
       const response = await callback(incomplete, 2);
-      assert.match(response.additionalContext, /Focused review is blocked/u);
+      assert.match(response.additionalContext, /2 omitted.*complete scope/u);
       assert.equal((await finalizeBlockedSpec(incomplete, 2)).status, 'Blocked');
       await orient(spec);
-      await assert.rejects(prepareSpec, { code: 'EVIDENCE', message: /2 blocking findings.*complete safe finding set/u });
+      const recovered = await prepareSpec();
+      assert.equal(recovered.passKind, 'focused');
+      assert.deepEqual([recovered.focus.findings, recovered.focus.findingsOmitted], [[], 2]);
+      assert.match(recovered.dispatchPlan.prompt, /complete initial scope/u);
       await assert.rejects(advance, { code: 'PROVENANCE' });
     };
   };
@@ -3519,7 +3530,7 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   oldPartial.passKind = 'full';
   oldPartial.findings = allFindings.slice(0, 12);
   await fs.writeFile(findingPath, JSON.stringify(oldPartial));
-  await assert.rejects(requirements, { code: 'EVIDENCE', message: /14 blocking findings.*complete safe finding set/u });
+  await assert.rejects(requirements, { code: 'EVIDENCE', message: /14 blocking findings.*observation is missing or changed/u });
   await fs.writeFile(findingPath, fullEvidence);
   const firstFocus = await requirements();
   assertFocused(firstFocus, initial, allFindings);
@@ -3750,7 +3761,7 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
     if (!finalize) {
       const file = path.join(f.store.workPath(f.workItemId), 'doc-reviews', `verdict-${blockedWithFindings.attemptId}.json`);
       const original = await fs.readFile(file);
-      const missingEvidence = { code: 'EVIDENCE', message: /complete safe finding set/u };
+      const missingEvidence = { code: 'EVIDENCE', message: /observation is missing or changed/u };
       try {
         await fs.rm(file);
         await assert.rejects(prepareCandidate, missingEvidence);
@@ -3785,42 +3796,71 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   await observeBlockedCandidate(unsafeCandidate, [unsafe]);
   const blockedEvidence = await observed(unsafeCandidate);
   assert.equal(blockedEvidence.status, 'Blocked');
-  assert.equal(blockedEvidence.findings, undefined);
-  assert.equal(blockedEvidence.findingsErrorCode, 'UNSAFE');
-  await candidateChanges('Further candidate correction without verifiable finding details\n');
-  const unverified = await start();
-  await recordFixtureTests(f.store, unverified, unverified.tests);
-  await assert.rejects(prepareCandidate, { code: 'UNSAFE', message: /complete safe finding set/u });
+  assert.deepEqual(blockedEvidence.findings, ['password [redacted]']);
+  assert.equal(blockedEvidence.findingsPartial, true);
+  await candidateChanges('Further candidate correction for a redacted finding\n');
+  const redacted = await start();
+  await recordFixtureTests(f.store, redacted, redacted.tests);
+  const redactedFocus = await prepareCandidate();
+  assert.equal(redactedFocus.passKind, 'focused');
+  assert.equal(redactedFocus.focus.findingsPartial, true);
+  assert.doesNotMatch(redactedFocus.dispatchPlan.prompt, /never-retain-this-fixture-value/u);
+  await complete(redactedFocus);
+  assertConfirmation(await prepareCandidate(), redactedFocus);
 
-  for (const [findingsCount, findings, code] of [
-    [2, undefined, 'EVIDENCE'],
-    [65, Array.from({ length: 65 }, (_, index) => `Fix distinct case ${index}`), 'CAPACITY'],
-    [1, ['x'.repeat(17 * 1024)], 'CAPACITY'],
-    [1, [unsafe], 'UNSAFE'],
+  const located = 'src/login.mjs:12 logs token: never-retain-this-fixture-value\nMask it before writing the log line';
+  for (const { findingsCount, findings, retained, omitted } of [
+    { findingsCount: 2, findings: undefined, retained: () => [], omitted: 2 },
+    { findingsCount: 65, findings: Array.from({ length: 65 }, (_, index) => `Fix distinct case ${index}`),
+      retained: findings => findings.slice(0, 64), omitted: 1 },
+    { findingsCount: 1, findings: ['x'.repeat(17 * 1024)],
+      retained: ([finding]) => [`${finding.slice(0, 4084)} [truncated]`], omitted: 0 },
+    { findingsCount: 2, findings: ['Fix the unrelated case', located],
+      retained: ([first]) => [first, 'src/login.mjs:12 logs token [redacted]'], omitted: 0 },
   ]) {
-    const bad = await fixture(t, { compactPath: true, linkedWorktree: true });
-    await claimAutomaticFixture(bad);
-    const badPath = await artifact(bad, 'requirements', REQ_DOC);
-    await registerArtifact(bad.store, { workItemId: bad.workItemId, role: 'requirements',
-      repositoryId: 'primary', path: badPath });
-    const retry = () => prepareDocReview(bad.store, {
-      sessionId: bad.sessionId, workItemId: bad.workItemId, scope: 'per-doc', role: 'requirements',
+    const partial = await fixture(t, { compactPath: true, linkedWorktree: true });
+    await claimAutomaticFixture(partial);
+    const partialPath = await artifact(partial, 'requirements', REQ_DOC);
+    await registerArtifact(partial.store, { workItemId: partial.workItemId, role: 'requirements',
+      repositoryId: 'primary', path: partialPath });
+    const prepareRequirements = () => prepareDocReview(partial.store, {
+      sessionId: partial.sessionId, workItemId: partial.workItemId, scope: 'per-doc', role: 'requirements',
     });
-    const pending = await retry();
-    const reply = await handleHook(bad.store, 'postToolUse', {
-      cwd: bad.repo, sessionId: bad.sessionId, toolName: 'task',
-      toolArgs: { agent_type: 'code-review', prompt: pending.dispatchPlan.prompt,
-        model: pending.dispatchPlan.dispatchModel, reasoning_effort: pending.dispatchPlan.dispatchReasoningEffort },
-      toolResult: { verdict: 'ChangesRequired', findingsCount, findings },
+    const observe = (attempt, toolResult) => handleHook(partial.store, 'postToolUse', {
+      cwd: partial.repo, sessionId: partial.sessionId, toolName: 'task',
+      toolArgs: { agent_type: 'code-review', prompt: attempt.dispatchPlan.prompt,
+        model: attempt.dispatchPlan.dispatchModel, reasoning_effort: attempt.dispatchPlan.dispatchReasoningEffort },
+      toolResult,
     });
-    assert.match(reply.additionalContext, /Focused review is blocked/u);
-    const evidence = await readObservedReviewVerdict(bad.store, bad.workItemId, pending.attemptId);
+    const initial = await prepareRequirements();
+    assert.match(initial.dispatchPlan.prompt, /at most 64 findings and 16 KiB/u);
+    const reply = await observe(initial, { verdict: 'ChangesRequired', findingsCount, findings });
+    assert.match(reply.additionalContext, /next review covers the complete scope/u);
+    const evidence = await readObservedReviewVerdict(partial.store, partial.workItemId, initial.attemptId);
+    const expected = retained(findings);
     assert.equal(evidence.findingsCount, findingsCount);
-    assert.equal(evidence.findings, undefined);
+    assert.deepEqual(evidence.findings, expected);
+    assert.equal(evidence.findingsPartial, true);
+    assert.equal(evidence.findingsOmitted, omitted);
     assert.doesNotMatch(JSON.stringify(evidence), /never-retain-this-fixture-value/u);
-    await enableAutoDocReview(bad, { source: 'resume' });
-    await orient(bad);
-    await assert.rejects(retry, { code, message: new RegExp(`${findingsCount} blocking findings`, 'u') });
+    await enableAutoDocReview(partial, { source: 'resume' });
+    await orient(partial);
+    const focused = await prepareRequirements();
+    assert.equal(focused.passKind, 'focused');
+    assert.deepEqual(focused.focus.findings, expected);
+    assert.equal(focused.focus.findingsOmitted, omitted);
+    assert.match(focused.reviewInstructions ?? focused.dispatchPlan.reviewInstructions, /complete initial scope/u);
+    assert.match(focused.dispatchPlan.prompt, /Check completeness, scope, constraints/u);
+    // A focused pass over a partial set still needs the independent full confirmation.
+    await observe(focused, { verdict: 'Passed', findingsCount: 0, findings: [] });
+    await finalizeDocReview(partial.store, { sessionId: partial.sessionId, workItemId: partial.workItemId,
+      attemptId: focused.attemptId, status: 'Passed', findingsCount: 0, summary: 'Partial finding set resolved',
+      effectiveModel: focused.dispatchPlan.effectiveModel,
+      effectiveReasoningEffort: focused.dispatchPlan.effectiveReasoningEffort,
+      modelConfirmed: true, fallbackUsed: false });
+    const confirmation = await prepareRequirements();
+    assert.equal(confirmation.passKind, 'full');
+    assert.equal(confirmation.focusedPassReviewId, focused.attemptId);
   }
 });
 

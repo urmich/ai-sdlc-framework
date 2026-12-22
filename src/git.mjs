@@ -11,11 +11,11 @@ export function gitEnvironment(environment = process.env) {
   return { ...environment, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', LANG: 'C' };
 }
 export async function git(cwd, args, { optional = false, maxBuffer = LIMITS.artifact, trim = true,
-  localObjects = false } = {}) {
+  localObjects = false, timeout = 5000 } = {}) {
   try {
     const result = await execute('git', ['--no-pager', '--no-optional-locks',
       ...(localObjects ? ['--no-replace-objects'] : []), ...args], {
-      cwd, encoding: 'utf8', maxBuffer, timeout: 5000,
+      cwd, encoding: 'utf8', maxBuffer, timeout,
       env: gitEnvironment(localObjects ?
         { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } : process.env),
     });
@@ -133,6 +133,27 @@ export async function cachedDefaultBranch(root, remote) {
     .map(([ref, target]) => `refs/heads/${target.slice(ref.length - 4)}`);
   return new Set(cached).size === 1 ? cached[0] : null;
 }
+const worktreeAttribute = /^(?:worktree |HEAD |branch |detached$|bare$|locked(?: |$)|prunable(?: |$))/u;
+export async function listWorktrees(cwd) {
+  let entries;
+  try {
+    entries = (await git(cwd, ['worktree', 'list', '--porcelain', '-z']))
+      .split('\0\0').map(entry => entry.split('\0'));
+  } catch (error) {
+    // Git before 2.36 has no NUL framing. Its line framing is only ambiguous when a value contains a line break.
+    if (error.code !== 'GIT' || !/unknown switch [`']z'/u.test(error.details?.cause ?? '')) throw error;
+    entries = (await git(cwd, ['worktree', 'list', '--porcelain']))
+      .split('\n\n').map(entry => entry.split('\n'));
+    requireThat(entries.every(entry => entry[0].startsWith('worktree ') &&
+      entry.every((line, index) => worktreeAttribute.test(line) && (index === 0 || !line.startsWith('worktree ')))),
+    'GIT', 'This Git version cannot list worktree paths that contain line breaks unambiguously; use Git 2.36 or later');
+  }
+  return entries.filter(entry => entry[0]?.startsWith('worktree '));
+}
+export async function requireCompleteHistory(cwd, purpose, options = {}) {
+  requireThat(await git(cwd, ['rev-parse', '--is-shallow-repository'], options) === 'false', 'EVIDENCE',
+    `${purpose} needs the complete local Git history, but this is a shallow clone; run \`git fetch --unshallow\` and retry`);
+}
 export async function validateAutomaticWorktree(member, { defaultBranch, remote } = {}) {
   requireThat(!['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']
     .some(name => process.env[name]), 'BINDING',
@@ -144,14 +165,13 @@ export async function validateAutomaticWorktree(member, { defaultBranch, remote 
   requireThat(sameNativePath(path.dirname(current.gitDir), path.join(current.commonDir, 'worktrees')) &&
     (await lstat(path.join(current.root, '.git'))).isFile(), 'PATH',
   'Automatic writing requires a direct linked worktree Git directory and non-link .git file');
-  const entries = (await git(current.root, ['worktree', 'list', '--porcelain', '-z']))
-    .split('\0\0').map(entry => entry.split('\0'));
+  const entries = await listWorktrees(current.root);
   const matching = entries.filter(entry => entry.includes(`branch ${current.branch}`));
-  requireThat(matching.length === 1 && matching[0][0]?.startsWith('worktree ') &&
+  requireThat(matching.length === 1 &&
     sameNativePath(await canonicalPath(matching[0][0].slice('worktree '.length)), current.root),
   'BINDING', 'Automatic writing requires a feature branch checked out only in the bound worktree');
   const otherRoots = await Promise.all(entries
-    .filter(entry => entry !== matching[0] && entry[0].startsWith('worktree '))
+    .filter(entry => entry !== matching[0])
     .map(entry => canonicalPath(entry[0].slice('worktree '.length))));
   requireThat(!otherRoots.some(root => withinNativePath(root, current.root) ||
     withinNativePath(current.root, root)), 'BINDING',
@@ -174,14 +194,13 @@ export async function reviewMergeBase(member, revision, targetRef, verifiedTarge
   const fullCommit = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
   const local = { localObjects: true };
   const why = message => `Candidate review base for ${member.repositoryId}: ${message}`;
-  requireThat(fullCommit.test(revision) &&
-    await git(member.root, ['rev-parse', '--is-shallow-repository'], local) === 'false',
-  'EVIDENCE', why('the exact candidate commit and complete local history are required'));
+  requireThat(fullCommit.test(revision), 'EVIDENCE', why('the exact candidate commit is required'));
+  await requireCompleteHistory(member.root, `Candidate review of ${member.repositoryId}`, local);
   const targetRevision = await git(member.root,
     ['rev-parse', '--verify', '-q', '--end-of-options', `${targetRef}^{commit}`],
     { ...local, optional: true });
   requireThat(targetRevision && fullCommit.test(targetRevision), 'EVIDENCE',
-    why('the intended target has no local commit'));
+    why(`the intended target has no local commit; fetch ${targetRef} from the selected remote and retry`));
   requireThat(verifiedTargetRevision === undefined || targetRevision === verifiedTargetRevision,
     'EVIDENCE', why('the local tracking commit does not match the verified target revision'));
   const baseRevision = await git(member.root, ['merge-base', '--all', targetRevision, revision],

@@ -609,6 +609,8 @@ interactive defaults:
   select a representative runtime scenario from authoritative work context,
   confirm capability and permission before setup or test dispatch, and record
   the blocker instead of dispatching when preflight fails.
+- `docs/usage/unattended.md` and `docs/images/ai-sdlc-framework-unattended.svg`
+  (with its editable `.excalidraw` source) — launch, reviews, stops, recovery.
 - `docs/reference/cli.md`, `docs/usage/README.md`, `docs/sdlc/README.md` —
   environment variables, `sdlc doc-review prepare|finalize|status`,
   `delegatedDocReview` provenance, narrow `FR-003` exception, and trust
@@ -623,12 +625,12 @@ interactive defaults:
 | FR-222 (AC-222.1..4) | `src/doc-review.mjs`, `src/decisions.mjs`, `src/store.mjs`, `assets/skills/*` | `T-223`, `T-226`, `T-229` |
 | FR-223 (AC-223.1..4) | `src/doc-review.mjs`, `src/hooks.mjs` | `T-221` (`*.unit.test.mjs`), `T-229` |
 | FR-224 (AC-224.1..4) | `src/doc-review.mjs`, `src/schemas.mjs`, `src/decisions.mjs`, `src/authority.mjs`, `src/validation.mjs`, `src/checks.mjs`, `src/audit.mjs` | `T-222`, `T-223`, `T-224`, `T-225`, `T-228`, `T-229` |
-| FR-225 (AC-225.1..3) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229` |
+| FR-225 (AC-225.1..4) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229`, `T-237` |
 | FR-226 (AC-226.1..2) | Installed reviewing guidance, observed dispatch adapter | `T-226`, `T-230` |
-| FR-227 (AC-227.1..2) | `candidate-review`, validation cycle identity, mode-aware Review authority | `T-228`, `T-230`, `T-233` |
+| FR-227 (AC-227.1..3) | `candidate-review`, validation cycle identity, approved specification snapshots, mode-aware Review authority | `T-228`, `T-230`, `T-233`, `T-237` |
 | FR-228 (AC-228.1..5) | Installed runtime selection/preflight guidance, `src/runtime-validation.mjs`, current test evidence, `pr runtime-report` and `pr evaluate` sign-off | `T-226`, `T-230`, `T-231`, `T-232` |
 | FR-229 (AC-229.1..3) | Scoped review attempts, dispatch breadth, current snapshot/candidate identity and qualifying-pass checks | `T-233` |
-| FR-230 (AC-230.1..3) | Git worktree topology, work-item admission and current managed binding, installed workflow guidance | `T-234` |
+| FR-230 (AC-230.1..5) | Git worktree topology, work-item admission and current managed binding, `worktree list` and `worktree release`, installed workflow guidance | `T-234`, `T-235`, `T-236` |
 | FR-231 (AC-231.1) | Mode-independent orchestration in `assets/instructions.md` | `T-226` |
 
 ### Mode-independent parallel work
@@ -658,7 +660,11 @@ Reserve both the canonical checkout (including linked Git-directory identity)
 and the Git common-directory/branch pair before writing the manifest. The
 shared reservation is stored under the Git common directory, outside tracked
 content, so different local Copilot homes serialize on the same lock. Owners
-bind host, canonical runtime and work-item ID, not ID alone. Admission locks
+bind host, canonical runtime and work-item ID, not ID alone. Each runtime also
+has a persistent random instance ID in its own state directory. The same
+canonical path with a matching host **or** a matching instance ID is the same
+runtime, so a renamed machine keeps its claims, and another machine that merely
+uses the same path does not inherit them. Admission locks
 the local runtime registry, the work item, then Git common directories in
 sorted order; do not lock a foreign runtime to check handoff. Check enclosing
 claims before admission and preflight newly reserved checkout trees for nested
@@ -670,8 +676,25 @@ retry with the original runtime and work item. Opt-out does not release an
 active task's reservation. Handoff requires readable, stable completion
 evidence and no unresolved operations; missing or unavailable state is not
 completion. Use a matching root or Git directory to detect conflicting
-claims, not to transfer ownership. Persist a worktree-instance marker in
-the linked Git administrative directory under the common-directory lock.
+claims, not to transfer ownership.
+
+`worktree list` classifies each claim as `active`, `completed`,
+`worktree-removed`, `worktree-recreated` or `owner-missing`, and an indexed
+binding without a claim as `reservation-missing`. `worktree release` rechecks that
+classification under the registry and common-directory locks and refuses
+`active`. It removes the claim only, so the same work item can resume and claim
+the checkout again. `abandon` also removes this runtime's bindings for that
+branch, is refused while automatic mode is enabled in the environment or the
+session, and deletes no repository content.
+
+Before writing a claim for a new checkout, require complete local history. Read
+the worktree list with NUL framing and fall back to line framing when Git does
+not know that option; the fallback refuses paths that contain line breaks.
+Walk every directory Git does not ignore while looking for nested linked
+checkouts. Inside ignored trees, stop after two levels: common tools place
+worktrees there, and dependency trees can hold any number of entries.
+
+Persist a worktree-instance marker in the linked Git administrative directory under the common-directory lock.
 Check it against the reservation at recovery and managed mutation. A move
 retains the marker; Git removes it with the administrative directory. A
 replacement cannot renew its predecessor's claim even when Git reuses its
@@ -778,7 +801,14 @@ definition, and the request pins the exact captured bytes. Non-focused
 prompts include quality criteria for the artifact: the holistic prompt traces
 each requirement and acceptance criterion to a verifying test and satisfying
 design, and checks omissions, alignment, and contradictions. The candidate
-prompt directs review of changed code and its blast radius. A focused prompt
+prompt directs review of changed code and its blast radius. For Requirements
+and Technical Design by content digest, and for the Test Plan by its normalized
+specification digest, compare each registered document with the snapshot in the
+latest approval that covered it. List every difference as
+`specificationChanges` with both snapshots. The cycle stores a
+`specContentDigest` over document contents and the normalized Test Plan, without
+the manifest revision. A finding stays bound to its candidate digest and this
+content digest, so correcting either one permits a focused retry. A focused prompt
 omits the broader instructions. Retain only the prompt digest with the attempt.
 Parse the control header separately from the JSON data. A quoted header
 marker in a retained finding is data and does not invalidate the exact
@@ -792,8 +822,12 @@ links to its clean focused pass. Retain
 the complete bounded, sanitized current findings (up to 64 findings and
 16 KiB of JSON), referenced by content digest when stored separately.
 Verify the retained count against the independently observed verdict.
-Missing or over-limit detail prevents a focused dispatch; do not silently
-truncate the list. The sequence ledger retains those references across
+Replace credential-like text with a redaction marker, shorten entries over 4 KiB
+with a truncation marker, and record `findingsPartial` and `findingsOmitted` whenever any
+detail is lost. A partial set never narrows the review: its focused prompt
+carries the full criteria and covers the complete initial scope. Never truncate
+silently. Observations that an earlier build stored with only an error are
+treated as fully omitted. The sequence ledger retains those references across
 archival and candidate validation cycles without copying all prior finding
 text. A prepared attempt that refers to independently observed findings
 also retains the finding sequence and observation digest, plus the original

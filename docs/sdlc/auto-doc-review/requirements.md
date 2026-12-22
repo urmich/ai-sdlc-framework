@@ -298,13 +298,24 @@ mode.
   (including after compaction/`sdlc resume`), while preserving interactive
   guidance unchanged when disabled.
 - AC-225.2: CLI reference (`docs/reference/cli.md`), usage documentation
-  (`docs/usage/README.md`), and canonical records index (`docs/sdlc/README.md`)
+  (`docs/usage/README.md` and the task guide `docs/usage/unattended.md`), and
+  canonical records index (`docs/sdlc/README.md`)
   document the startup environment variables, CLI commands, narrow `FR-003`
   delegated exception, and trust boundaries accurately with passing
-  documentation link checks.
+  documentation link checks. A flow diagram with a text equivalent shows every
+  review, when it runs, what a pass allows, and where a person decides. Reader
+  entry points (`README.md`, `docs/README.md`, `docs/getting-started/README.md`)
+  and the architecture pages describe the mode and link to the guide.
 - AC-225.3: Existing installation, `doctor`, packaging (`package:artifact` /
   `verify:package`), and default interactive workflow tests continue to pass
   without regressions.
+- AC-225.4: The captured launch prompt is the only user authority in an
+  unattended run. Startup and installed guidance, next actions and the guide say
+  so, direct the agent to commit an authorized candidate before its validation
+  cycle, and end the run at the authorized draft. When the prompt does not
+  authorize a commit, push or draft PR, the run stops before that action and
+  reports what is missing. One prompt that authorizes them is sufficient to reach
+  the draft without another user response.
 
 ## FR-226: Select the reviewer that fits the artifact
 
@@ -373,6 +384,13 @@ author or a prior specification review.
   prepared reviewer and model/effort does not authorize fallback. Never
   manufacture a human receipt or credit a spec review as code review.
   Completion grants no provider approval or external authority.
+- AC-227.3: Specification reviews end when Coding is approved, so candidate
+  Review also covers any registered specification whose definition differs from
+  the approved snapshot. Give the reviewer the approved and current snapshots,
+  and direct it to report removed or weakened requirements, unexplained changes
+  and new contradictions as blocking. Recorded test results are not a change of
+  definition. A corrected specification can resolve a candidate finding without
+  a code change; registering identical content again cannot.
 
 ## FR-228: Attempt runtime validation before an automatic draft PR
 
@@ -512,8 +530,12 @@ specification scope for documents and the impacted scope for code.
   with replaced or appended instructions cannot earn review credit.
   New delegated transitions and holistic review entry require an observed
   full pass; compatible historical events remain readable for audit replay.
-  Preserve the complete sanitized current findings or a retrievable reference;
-  missing detail blocks a focused dispatch rather than dropping findings.
+  Preserve the sanitized current findings or a retrievable reference. Redact
+  credential-like text and bound oversized entries instead of discarding the
+  set, and record how many findings lost detail. When any detail is missing, the
+  focused attempt covers the complete initial scope with the full criteria, so
+  that no finding is dropped and the run can still continue. A missing or altered
+  retained observation blocks a focused dispatch.
   A failed, missing, unobserved, stale or interrupted result cannot clear focus
   or authorize confirmation on changed inputs. Preserve the applicable
   focused loop through recovery, validation-cycle changes and restoration of
@@ -563,6 +585,19 @@ separate processes or a prior branch check are enough.
   after the matching secondary binding is restored.
   Preserve normal interactive behavior and read-only access. This rule grants
   no authority to bypass Git, host controls, or coordinate remote writes.
+- AC-230.4: A person can recover every reservation. Renaming the machine does
+  not transfer or lose a reservation held by the same local runtime. List each
+  reservation with its owner, state and next step, and name that command in a
+  refusal. Release a reservation only when its owner no longer uses it: the work
+  item is completed, or the worktree, work item or runtime no longer exists.
+  Never release active work. Abandoning unfinished work needs a person outside
+  automatic mode and deletes no branch, commit or record.
+- AC-230.5: Admission verifies its prerequisites before any specification work.
+  Refuse a shallow clone with the repairing command, because candidate Review
+  needs the merge base. Support every Git release that has the required path
+  output, without depending on newer output framing. Search the whole
+  checkout for nested linked worktrees regardless of its size; below
+  Git-ignored directories, bound the search by depth instead of refusing.
 
 ## FR-231: Maximize safe parallel work in every mode
 

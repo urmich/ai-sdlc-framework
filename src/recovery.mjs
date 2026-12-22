@@ -293,7 +293,9 @@ export function nextAction(state, clock = Date, {
     return `Continue ${checkpoint.phase}; obtain captured user approval before advancing.`;
   }
   const cycle = currentCycle(records, checkpoint);
-  if (!cycle) return 'Implement the authorized design, then start a unit-first local validation cycle.';
+  if (!cycle) return isAutonomousDocReviewActive(session) ?
+    'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit needs a new candidate Review.' :
+    'Implement the authorized design, then start a unit-first local validation cycle.';
   if (isAutonomousDocReviewActive(session) && !cycle.automaticReview)
     return 'Start an automatic validation cycle for this session before candidate Review.';
   if (!stagePassed(cycle, records, 'local', clock)) return 'Run the full pre-Review local unit suite first, then all other required pre-Review local tests.';
@@ -317,7 +319,7 @@ export function nextAction(state, clock = Date, {
     return 'Run GitHub Copilot CLI /review for the current locally validated candidate, then capture the user-confirmed result.';
   }
   if (cycle.automaticReview) {
-    return 'Recover or attempt runtime testing and verified cleanup, then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Monitor the draft checks; sign-off and promotion are separate.';
+    return 'Recover or attempt runtime testing and verified cleanup, then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.';
   }
   const hasDev = cycleTests(cycle).some(test => testCheckpoint(test) === 'DEV');
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');
@@ -443,6 +445,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
       state: record.state,
       status: record.status ?? null,
       findingsCount: record.findingsCount ?? null,
+      ...(record.status === 'Blocked' && record.summary ? { summary: record.summary } : {}),
       ...(record.passKind ? { passKind: record.passKind } : {}),
       snapshotSetDigest: record.snapshotSetDigest,
       effectiveModel: record.effectiveModel ?? null,

@@ -132,7 +132,7 @@ function isPrDescriptionUpdate(action) {
 export function requirePrDescriptionAtomicContract(action, adapterContract) {
   const required = isPrDescriptionUpdate(action);
   requireThat(!required || supportsAtomicPrDescriptionDraft(adapterContract), 'ADAPTER',
-    'Description updates require an atomic provider condition on the exact PR draft state and a trusted dispatch claim');
+    'Updating a managed PR description requires a trusted host adapter with an atomic provider condition on the exact PR draft state. The CLI and the bundled GitHub adapter do not provide one: leave the PR unchanged and give the refreshed description to the user');
   return required;
 }
 

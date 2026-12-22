@@ -4,7 +4,7 @@ import { git, validateBinding } from './git.mjs';
 import { currentTestSpecification, loadConfig, resolveTestSpecification,
   synchronizeTestPlan } from './artifacts.mjs';
 import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence, hasEnvironmentGrant, latestStagingResultEvent, phaseAuthority, stagePassed, testCheckpoint } from './authority.mjs';
-import { automaticReviewMode, candidateReviewSpecDigest, computeDelegatedProvenanceMap,
+import { automaticReviewMode, candidateReviewSpecDigests, computeDelegatedProvenanceMap,
   readDocReviewSession } from './doc-review.mjs';
 import { cycleTests, OUTCOME_PAGE_SIZE, requireCatalogSpecification, stageValidationObject,
   validateTestDefinitions } from './validation-catalog.mjs';
@@ -181,7 +181,8 @@ export async function startCycle(store, input, transactionOptions = {}) {
     const session = input.sessionId ? await readDocReviewSession(store, input.sessionId) : null;
     const delegatedProvenance = await computeDelegatedProvenanceMap(store, tx.all(), tx.all());
     const automaticReview = automaticReviewMode(tx.all(), tx.checkpoint, previous, session);
-    const reviewSpecDigest = automaticReview ? await candidateReviewSpecDigest(store, input.workItemId) : null;
+    const { reviewSpecDigest = null, specContentDigest } = automaticReview ?
+      await candidateReviewSpecDigests(store, input.workItemId, testSpecDigest) ?? {} : {};
     const assuranceMarker = tx.all().find(record => record.type === 'assurance-marker');
     const assuranceMarkerPending = Boolean(assuranceMarker);
     const assuranceForceNewCycle = assuranceMarker?.forceNewCycle === true ||
@@ -233,6 +234,7 @@ export async function startCycle(store, input, transactionOptions = {}) {
       lastDeploymentSequence: 0 };
     cycle.automaticReview = automaticReview;
     if (automaticReview) cycle.reviewSpecDigest = reviewSpecDigest;
+    if (specContentDigest) cycle.specContentDigest = specContentDigest;
     if (specification.tests.length > 100) initializeReferencedCycle(tx, cycle, specification);
     tx.put(cycle);
     tx.checkpoint.artifactGeneration++;

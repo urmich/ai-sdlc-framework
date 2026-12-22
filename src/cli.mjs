@@ -26,7 +26,8 @@ import { latestRuntimeDraftReport, recordRuntimeDraftReport,
   runtimeDraftPreparationCurrent } from './runtime-validation.mjs';
 import { parseArguments, validateReviewOptions } from './cli-arguments.mjs';
 import { automaticReviewMode, candidateReviewStatus, docReviewStatus, finalizeDocReview,
-  inspectAutomaticCandidateReview, prepareDocReview, readDocReviewSession } from './doc-review.mjs';
+  inspectAutomaticCandidateReview, isAutonomousDocReviewActive, parseAutoDocReviewEnv, prepareDocReview,
+  readDocReviewSession } from './doc-review.mjs';
 export { parseArguments };
 async function stdinJson(stream) {
   if (stream.isTTY) return {};
@@ -46,6 +47,7 @@ Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--hum
 Commands:
   doctor | install [--purge-existing] | update | uninstall [--purge] | maintenance select
   init | create | adopt | member bind | artifact register
+  worktree list|release (unattended reservations of this repository)
   status [--offset N --limit N] | resume | context ack
   receipt latest|capture | decision prepare|apply [--delegated]
   doc-review prepare|finalize|status [--scope per-doc|final-3doc] [--role ROLE]
@@ -144,7 +146,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   await store.ready();
   const cwd = path.resolve(flags.cwd ?? process.cwd());
   const sessionId = flags.session ?? process.env.SDLC_SESSION_ID;
-  const needsInput = ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
+  const needsInput = (command === 'worktree' && subcommand === 'release') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
   const body = !needsInput ? {} : inlineInput ? parseJson(inlineInput) :
     flags['input-file'] ? parseJson((await readBytes(path.resolve(cwd, flags['input-file']))).toString('utf8')) :
       await stdinJson(io.stdin);
@@ -152,7 +154,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   if (command === 'gate') return { result: await gate(store, body), exitCode: 0 };
   if (command === 'hook') return { result: await handleHook(store, subcommand, body), exitCode: 0 };
   let workItemId = flags['work-item'] ?? body.workItemId;
-  const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance'].includes(command);
+  const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance', 'worktree'].includes(command);
   if (!independent && !workItemId) {
     requireThat(sessionId || body.sessionId, 'INPUT', 'Use --session (or SDLC_SESSION_ID) and bind the work item, or provide --work-item');
     workItemId = (await store.resolve(cwd, sessionId ?? body.sessionId)).workItemId;
@@ -171,6 +173,17 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
         ...(command === 'adopt' || flags.adopt ? { adopt: true } : {}) }); break;
     case 'member': requireThat(subcommand === 'bind', 'INPUT', 'Use member bind');
       result = await store.bindMember({ ...session, cwd: body.cwd ?? cwd, repositoryId: body.repositoryId ?? flags.repository }); break;
+    case 'worktree':
+      if (subcommand === 'list') result = await store.listReservations(cwd);
+      else if (subcommand === 'release') {
+        const actor = body.sessionId ?? sessionId;
+        requireThat(!body.abandon || !(parseAutoDocReviewEnv().enabled ||
+          (actor && isAutonomousDocReviewActive(await readDocReviewSession(store, actor)))), 'AUTHORITY',
+        'Only a person can abandon a work item; run this command outside unattended mode');
+        const { sessionId: ignored, ...release } = body;
+        result = await store.releaseReservation({ ...release, cwd: body.cwd ?? cwd });
+      } else throw new SdlcError('INPUT', 'Use worktree list|release');
+      break;
     case 'artifact': requireThat(subcommand === 'register', 'INPUT', 'Use artifact register'); result = await registerArtifact(store, work, { sessionId }); break;
     case 'status': result = await status(store, workItemId,
       pageOptions || sessionId ? { ...(pageOptions ?? {}), ...(sessionId ? { sessionId } : {}) } : undefined); break;

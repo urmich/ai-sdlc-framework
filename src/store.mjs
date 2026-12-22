@@ -3,7 +3,7 @@ import os from 'node:os';
 import * as fs from 'node:fs/promises';
 import { LIMITS, PHASES, SdlcError, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
 import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, resolveCopilotHome, safePath, updateJson, withLock, writeJson } from './files.mjs';
-import { bindingKey, checkoutIdentity, git, identity, repositoryPaths, sameBinding, validateAutomaticWorktree, validateBinding, validateWorktreeBinding } from './git.mjs';
+import { bindingKey, checkoutIdentity, git, identity, repositoryPaths, requireCompleteHistory, sameBinding, validateAutomaticWorktree, validateBinding, validateWorktreeBinding } from './git.mjs';
 import { validateManifest, validateRecord } from './schemas.mjs';
 import { sameNativePath, withinNativePath } from './platform.mjs';
 import { bindCandidateReviewEvidence, currentCycle, currentTestEvidence, latestCandidateReviewAttempt,
@@ -33,10 +33,17 @@ const unresolvedOperation = record => record.type === 'operation' &&
 const automaticHost = os.hostname();
 const repositoryReservationFile = commonDir => path.join(commonDir, 'sdlc-automatic-worktrees.json');
 const worktreeInstanceFile = gitDir => path.join(gitDir, 'sdlc-automatic-worktree-instance');
-const worktreeInstancePattern = /^worktree-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
-const unverifiedWorktreeInstance = 'Cannot verify the reserved linked worktree instance; restore the original linked worktree or use a separate work item';
-const sameReservationOwner = (claim, runtime, workItemId) => claim.host === automaticHost &&
-  sameNativePath(claim.runtime, runtime) && claim.workItemId === workItemId;
+const runtimeInstanceFile = runtime => path.join(runtime, 'sdlc-runtime-instance');
+const instancePattern = kind => new RegExp(`^${kind}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$`, 'u');
+const worktreeInstancePattern = instancePattern('worktree');
+const runtimeInstancePattern = instancePattern('runtime');
+const reservationHelp = 'run `sdlc worktree list` to see its state and how to release it';
+const unverifiedWorktreeInstance = `Cannot verify the reserved linked worktree instance; restore the original linked worktree, or ${reservationHelp}`;
+// A host can be renamed and another host can use the same home path, so the stored instance identifies the runtime.
+const sameReservationRuntime = (claim, runtime, runtimeId) => sameNativePath(claim.runtime, runtime) &&
+  (claim.host === automaticHost || (claim.runtimeId !== undefined && claim.runtimeId === runtimeId));
+const sameReservationOwner = (claim, { runtime, runtimeId, workItemId }) =>
+  claim.workItemId === workItemId && sameReservationRuntime(claim, runtime, runtimeId);
 const sameReservedGitDirectory = (claim, member) => member.gitDir && sameNativePath(claim.gitDir, member.gitDir);
 const sameReservedCheckout = (claim, member) => sameNativePath(claim.root, member.root) ||
   sameReservedGitDirectory(claim, member);
@@ -52,16 +59,18 @@ async function directReservationPath(file, type, optional = false) {
     'PATH', 'Automatic worktree reservation paths must not traverse links');
 }
 
-async function readWorktreeInstance(gitDir) {
-  const bytes = await readBytes(worktreeInstanceFile(gitDir), 64).catch(error => {
+async function readInstance(file, pattern, message) {
+  const bytes = await readBytes(file, 64).catch(error => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
   if (!bytes) return null;
   const instanceId = bytes.toString('utf8').trimEnd();
-  requireThat(worktreeInstancePattern.test(instanceId), 'BINDING', unverifiedWorktreeInstance);
+  requireThat(pattern.test(instanceId), 'BINDING', message);
   return instanceId;
 }
+const readWorktreeInstance = gitDir =>
+  readInstance(worktreeInstanceFile(gitDir), worktreeInstancePattern, unverifiedWorktreeInstance);
 
 async function readRepositoryReservations(commonDir) {
   requireThat(path.isAbsolute(commonDir) && sameNativePath(await canonicalPath(commonDir), commonDir),
@@ -76,13 +85,15 @@ async function readRepositoryReservations(commonDir) {
     'SCHEMA', 'Invalid automatic worktree reservation data');
   const fields = ['root', 'gitDir', 'branch', 'host', 'runtime', 'workItemId'];
   for (const claim of state.claims) {
-    object(claim, [...fields, 'instanceId'], fields);
+    object(claim, [...fields, 'instanceId', 'runtimeId'], fields);
     requireThat([claim.root, claim.gitDir, claim.runtime].every(value =>
       typeof value === 'string' && path.isAbsolute(value) && path.resolve(value) === value) &&
       sameNativePath(path.dirname(claim.gitDir), path.join(commonDir, 'worktrees')) &&
       path.basename(claim.runtime) === 'runtime' && path.basename(path.dirname(claim.runtime)) === 'sdlc' &&
       (claim.instanceId === undefined ||
         (typeof claim.instanceId === 'string' && worktreeInstancePattern.test(claim.instanceId))) &&
+      (claim.runtimeId === undefined ||
+        (typeof claim.runtimeId === 'string' && runtimeInstancePattern.test(claim.runtimeId))) &&
       typeof claim.branch === 'string' && claim.branch.startsWith('refs/heads/'),
     'SCHEMA', 'Invalid automatic worktree reservation identity');
     text(claim.host, 'reservation host');
@@ -168,20 +179,34 @@ async function assertNoEnclosingReservation(member) {
     'Automatic writing cannot overlap a reservation in an enclosing Git checkout');
 }
 
+// Dependency and build trees can hold millions of entries. Git already lists this repository's own
+// worktrees, so an ignored tree only needs a search where people keep another repository's checkouts,
+// such as `.worktrees/<name>` or `.worktrees/<repository>/<name>`.
+const IGNORED_TREE_DEPTH = 2;
+async function ignoredDirectories(root) {
+  const listed = await git(root, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
+    { maxBuffer: 64 * 1024 * 1024, timeout: 60_000, trim: false });
+  return new Set(listed.split('\0').filter(entry => entry.endsWith('/'))
+    .map(entry => path.join(root, entry.slice(0, -1))));
+}
 async function assertNoNestedLinkedWorktree(member) {
-  const pending = [member.root];
-  let checked = 0;
+  const ignored = await ignoredDirectories(member.root);
+  const pending = [{ directory: member.root, depth: Infinity }];
   while (pending.length) {
-    const directory = pending.pop();
-    for await (const entry of await fs.opendir(directory)) {
-      requireThat(++checked <= 100_000, 'CAPACITY', 'Cannot verify nested worktree isolation within the scan limit');
+    const { directory, depth } = pending.pop();
+    const entries = await fs.opendir(directory, { bufferSize: 256 }).catch(error => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    for await (const entry of entries) {
       if (entry.name.toLowerCase() === '.git') {
         if (directory === member.root || !entry.isFile()) continue;
         const nested = await repositoryPaths(directory, true);
         requireThat(sameNativePath(nested.gitDir, nested.commonDir), 'BINDING',
           'Automatic writing cannot enclose another linked Git checkout');
-      } else if (entry.isDirectory() && !entry.isSymbolicLink()) {
-        pending.push(path.join(directory, entry.name));
+      } else if (entry.isDirectory() && !entry.isSymbolicLink() && depth > 0) {
+        const child = path.join(directory, entry.name);
+        pending.push({ directory: child, depth: ignored.has(child) ? Math.min(IGNORED_TREE_DEPTH, depth - 1) : depth - 1 });
       }
     }
   }
@@ -553,6 +578,19 @@ export class Store {
     requireThat(sameNativePath(await canonicalPath(this.runtime), this.runtime), 'PATH', 'Runtime storage must not traverse symlinks');
     await privateDirectory(this.runtime);
     return this;
+  }
+  async runtimeInstance({ create = false } = {}) {
+    const read = () => readInstance(runtimeInstanceFile(this.runtime), runtimeInstancePattern,
+      `The SDLC runtime instance file is malformed; remove ${runtimeInstanceFile(this.runtime)} and retry`);
+    let instanceId = await read();
+    if (!instanceId && create) {
+      await atomicWrite(runtimeInstanceFile(this.runtime), `${newId('runtime')}\n`);
+      instanceId = await read();
+    }
+    return instanceId;
+  }
+  async reservationOwner(workItemId) {
+    return { runtime: this.runtime, runtimeId: await this.runtimeInstance(), workItemId };
   }
   workPath(workItemId) { return path.join(this.runtime, 'work-items', id(workItemId)); }
   recordPath(workItemId, recordId) { return path.join(this.workPath(workItemId), 'records', `${id(recordId)}.json`); }
@@ -1101,19 +1139,21 @@ export class Store {
     }
   }
   async hasAutomaticOwnership(registry, members, workItemId) {
+    const self = await this.reservationOwner(workItemId);
     for (const member of members) {
       if (automaticOwner(registry, member)?.workItemId === workItemId) return true;
       // A crash can leave the shared reservation durable before the home index is saved.
       if (member.linkedWorktree && (await readRepositoryReservations(member.commonDir)).some(claim =>
-        sameReservationOwner(claim, this.runtime, workItemId) &&
+        sameReservationOwner(claim, self) &&
         (sameReservedCheckout(claim, member) || claim.branch === member.branch))) return true;
     }
     return false;
   }
   async hostedWorktreeInstanceRefusal(metadata, member) {
     if (!member.linkedWorktree) return;
+    const self = await this.reservationOwner(metadata.workItemId);
     const claims = (await readRepositoryReservations(member.commonDir)).filter(claim =>
-      sameReservationOwner(claim, this.runtime, metadata.workItemId) &&
+      sameReservationOwner(claim, self) &&
         (sameReservedCheckout(claim, member) || claim.branch === member.branch));
     if (!claims.length) {
       const registry = await readJson(path.join(this.runtime, 'registry.json'), { optional: true }) ?? emptyRegistry();
@@ -1133,9 +1173,9 @@ export class Store {
     return new SdlcError('BINDING', unverifiedWorktreeInstance);
   }
   async completedRepositoryOwner(claim) {
-    // Host-local proof only. An unknown, missing or unreadable owner is not a hand-off.
-    if (claim.host !== automaticHost) return false;
+    // Local proof only. An unknown, missing or unreadable owner is not a hand-off.
     const owner = new Store(path.dirname(path.dirname(claim.runtime)));
+    if (!sameReservationRuntime(claim, owner.runtime, await owner.runtimeInstance().catch(() => null))) return false;
     const directory = owner.workPath(claim.workItemId);
     const recordsPath = path.join(directory, 'records');
     const lock = path.join(directory, '.lock');
@@ -1159,10 +1199,10 @@ export class Store {
   }
   async requireReservationHandoff(claim, member, workItemId) {
     // Across runtimes, the same ID on the same checkout would reuse the manifest path.
-    requireThat(!sameReservationOwner(claim, this.runtime, workItemId) &&
+    requireThat(!sameReservationOwner(claim, await this.reservationOwner(workItemId)) &&
       !(sameNativePath(claim.root, member.root) && claim.workItemId === workItemId) &&
       await this.completedRepositoryOwner(claim), 'BINDING',
-    'This checkout or feature branch has active or unverifiable automatic work; use a separate worktree and branch');
+    `This checkout or feature branch has active or unverifiable automatic work (${claim.workItemId}); use a separate worktree and branch, or ${reservationHelp}`);
   }
   async assertInteractiveWorktrees(metadata) {
     // Interactive admission checks existing automatic claims without taking ownership.
@@ -1189,6 +1229,8 @@ export class Store {
       worktrees.push(await checkAutomaticTopology(metadata, member, records));
     }
     for (const member of worktrees) await assertNoEnclosingReservation(member);
+    await this.runtimeInstance({ create: true });
+    const self = await this.reservationOwner(metadata.workItemId);
     await withRepositoryReservationLocks(worktrees, async () => {
       const writes = [];
       const newCheckouts = [];
@@ -1199,7 +1241,7 @@ export class Store {
         for (const member of members) {
           const indexedOwner = automaticOwner(registry, member)?.workItemId === metadata.workItemId;
           const alreadyVerified = indexedOwner &&
-            before.some(claim => sameReservationOwner(claim, this.runtime, metadata.workItemId) &&
+            before.some(claim => sameReservationOwner(claim, self) &&
               sameNativePath(claim.root, member.root) && sameNativePath(claim.gitDir, member.gitDir) &&
               claim.branch === member.branch);
           if (!alreadyVerified) newCheckouts.push(member);
@@ -1207,9 +1249,9 @@ export class Store {
           const owned = [];
           for (const claim of claims) {
             if (!reservationOverlaps(claim, member)) continue;
-            if (sameReservationOwner(claim, this.runtime, metadata.workItemId)) {
+            if (sameReservationOwner(claim, self)) {
               requireThat(sameReservedGitDirectory(claim, member), 'BINDING',
-                'Automatic worktree Git directory changed; restore the original linked worktree or use a separate work item');
+                `Automatic worktree Git directory changed; restore the original linked worktree, or ${reservationHelp}`);
               requireThat(claim.branch === member.branch, 'BINDING',
                 'Automatic worktree branch changed; restore its original binding or use a separate worktree');
               owned.push(claim);
@@ -1234,7 +1276,7 @@ export class Store {
           if (!liveInstance) newInstances.push([member.gitDir, instanceId]);
           claims = [...claims.filter(claim => !replaced.has(claim)), {
             root: member.root, gitDir: member.gitDir, branch: member.branch, instanceId,
-            host: automaticHost, runtime: this.runtime, workItemId: metadata.workItemId,
+            host: automaticHost, runtime: this.runtime, runtimeId: self.runtimeId, workItemId: metadata.workItemId,
           }];
         }
         if (digest(before) !== digest(claims)) {
@@ -1243,6 +1285,8 @@ export class Store {
           writes.push([repositoryReservationFile(commonDir), state, before]);
         }
       }
+      // The final code review compares against the merge base. Refuse now, not after the work is done.
+      for (const member of newCheckouts) await requireCompleteHistory(member.root, 'Unattended mode');
       // Preflight every member before writing. A partially persisted multi-repo claim remains
       // reserved for the same owner to retry, not available to a different task.
       for (const [gitDir, instanceId] of newInstances) {
@@ -1293,6 +1337,7 @@ export class Store {
       return { members, files, checkouts: await writeCheckouts(members, files) };
     };
     const before = await capture();
+    const self = await this.reservationOwner(metadata.workItemId);
     return withRepositoryReservationLocks(before.checkouts, async () => {
       const current = await capture();
       requireThat(digest(current) === digest(before), 'BINDING',
@@ -1307,7 +1352,7 @@ export class Store {
         for (const claim of claims) {
           if (claim.branch !== branch && !sameReservedCheckout(claim, checkout) &&
               !destinations.some(file => withinNativePath(claim.root, file))) continue;
-          if (sameReservationOwner(claim, this.runtime, metadata.workItemId) &&
+          if (sameReservationOwner(claim, self) &&
               current.members.some(member => sameNativePath(member.root, checkout.root) &&
                 sameNativePath(member.commonDir, checkout.commonDir))) continue;
           await this.requireReservationHandoff(claim, checkout, metadata.workItemId);
@@ -1335,10 +1380,11 @@ export class Store {
       worktrees.push(await checkAutomaticTopology(metadata, member, records));
     }
     for (const member of worktrees) await assertNoEnclosingReservation(member);
+    const self = await this.reservationOwner(metadata.workItemId);
     const verify = async () => {
       for (const member of worktrees) {
         const claims = await readRepositoryReservations(member.commonDir);
-        const claim = claims.find(claim => sameReservationOwner(claim, this.runtime, metadata.workItemId) &&
+        const claim = claims.find(claim => sameReservationOwner(claim, self) &&
           sameNativePath(claim.root, member.root) && sameNativePath(claim.gitDir, member.gitDir) &&
           claim.branch === member.branch);
         requireThat(claim, 'BINDING',
@@ -1370,6 +1416,102 @@ export class Store {
         return registry;
       });
     }, registryLockOptions);
+  }
+  // A reservation outlives its session on purpose. Show each one and why it can or cannot be freed.
+  async describeReservation(claim) {
+    const mine = sameReservationRuntime(claim, this.runtime, await this.runtimeInstance());
+    const summary = (state, releasable, nextStep) => ({
+      branch: claim.branch, worktree: claim.root, workItemId: claim.workItemId,
+      home: path.dirname(path.dirname(claim.runtime)), host: claim.host, thisHome: mine, state, releasable, nextStep,
+    });
+    const release = 'Run `sdlc worktree release` for this branch';
+    const gitDir = await fs.lstat(claim.gitDir).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!gitDir) return summary('worktree-removed', true, `${release}.`);
+    if (claim.instanceId && claim.instanceId !== await readWorktreeInstance(claim.gitDir).catch(() => null)) {
+      return summary('worktree-recreated', true, `${release}, then resume the work item in the new worktree.`);
+    }
+    if (await this.completedRepositoryOwner(claim)) return summary('completed', true, `${release}.`);
+    // Another host may use the same path for its own home, so only this host can call the owner missing.
+    if (claim.host === automaticHost && !await exists(new Store(path.dirname(path.dirname(claim.runtime)))
+      .workPath(claim.workItemId))) return summary('owner-missing', true, `${release}.`);
+    return summary('active', false, await exists(claim.root) ?
+      'Resume and finish the work item from its own Copilot home. To give it up, remove its linked worktree with `git worktree remove`, then release this branch.' :
+      'The worktree directory is missing. Run `git worktree repair` if it moved, or `git worktree prune` if it is gone, then list again.');
+  }
+  // `status` needs the session that ran unattended to report that mode's next action.
+  async latestUnattendedSessions(workItemIds) {
+    const latest = new Map();
+    if (!workItemIds.size) return latest;
+    for await (const { name, record } of readJsonEntries(path.join(this.runtime, 'sessions'))) {
+      if (name !== `${record.sessionId}.json` || !workItemIds.has(record.workItemId)) continue;
+      const recordedAt = record.autoDocReview?.generations?.filter(generation => generation.enabled).at(-1)?.recordedAt;
+      if (recordedAt && recordedAt > (latest.get(record.workItemId)?.recordedAt ?? '')) {
+        latest.set(record.workItemId, { sessionId: record.sessionId, recordedAt });
+      }
+    }
+    return latest;
+  }
+  async listReservations(cwd) {
+    const { commonDir } = await repositoryPaths(cwd);
+    const reservations = [];
+    const claims = await readRepositoryReservations(commonDir);
+    for (const claim of claims) reservations.push(await this.describeReservation(claim));
+    const registry = await readJson(path.join(this.runtime, 'registry.json'), { optional: true }) ?? emptyRegistry();
+    for (const owner of Object.values(registry.automaticOwners ?? {})) {
+      const binding = await readJson(path.join(this.workPath(owner.workItemId), 'binding.json'), { optional: true });
+      const member = binding?.members.find(member => featureBranchKey(member) === owner.branchKey &&
+        sameNativePath(member.commonDir, commonDir));
+      if (!member || claims.some(claim => claim.branch === member.branch)) continue;
+      reservations.push({ branch: member.branch, worktree: owner.root, workItemId: owner.workItemId,
+        home: this.home, host: automaticHost, thisHome: true, state: 'reservation-missing', releasable: true,
+        nextStep: 'Run `sdlc worktree release` for this branch, then resume the work item in its worktree.' });
+    }
+    const mine = reservations.filter(item => item.thisHome);
+    const sessions = await this.latestUnattendedSessions(new Set(mine.map(item => item.workItemId)));
+    for (const item of mine) item.sessionId = sessions.get(item.workItemId)?.sessionId ?? null;
+    return { repository: commonDir, reservations };
+  }
+  async releaseReservation(input) {
+    object(input, ['cwd', 'branch', 'abandon'], ['cwd', 'branch']);
+    requireThat(input.abandon === undefined || typeof input.abandon === 'boolean', 'INPUT', 'abandon must be a boolean');
+    text(input.branch, 'branch');
+    const branch = input.branch.startsWith('refs/heads/') ? input.branch : `refs/heads/${input.branch}`;
+    const { commonDir } = await repositoryPaths(input.cwd);
+    const registryFile = path.join(this.runtime, 'registry.json');
+    return withLock(`${registryFile}.lock`, () => withRepositoryReservationLocks([{ commonDir }], async () => {
+      const registry = await readJson(registryFile, { optional: true }) ?? emptyRegistry();
+      const branchKey = featureBranchKey({ commonDir, branch });
+      const abandoned = [];
+      if (input.abandon) {
+        for (const [key, workItemId] of Object.entries(registry.bindings)) {
+          const binding = await readJson(path.join(this.workPath(workItemId), 'binding.json'), { optional: true });
+          if (binding?.members.some(member => bindingKey(member) === key && featureBranchKey(member) === branchKey)) {
+            abandoned.push([key, workItemId]);
+          }
+        }
+      }
+      const reservation = (await this.listReservations(input.cwd)).reservations.find(item => item.branch === branch);
+      requireThat(reservation || abandoned.length, 'BINDING',
+        `No reservation exists for ${branch}; run \`sdlc worktree list\``);
+      requireThat(!reservation || reservation.releasable, 'BINDING',
+        `${branch} is reserved by active work item ${reservation?.workItemId}. ${reservation?.nextStep}`);
+      const claims = await readRepositoryReservations(commonDir);
+      const remaining = claims.filter(claim => claim.branch !== branch);
+      if (remaining.length !== claims.length) {
+        await writeJson(repositoryReservationFile(commonDir), { schemaVersion: 1, claims: remaining });
+      }
+      for (const [key, owner] of Object.entries(registry.automaticOwners ?? {})) {
+        if (owner.branchKey === branchKey) delete registry.automaticOwners[key];
+      }
+      for (const [key] of abandoned) delete registry.bindings[key];
+      await saveRegistry(registryFile, registry);
+      return { branch, released: Boolean(reservation),
+        ...(reservation ? { workItemId: reservation.workItemId, previousState: reservation.state } : {}),
+        abandonedWorkItemIds: [...new Set(abandoned.map(([, workItemId]) => workItemId))] };
+    }), registryLockOptions);
   }
   async invalidateSession(sessionId, reason = 'session-start', isCurrent = () => true) {
     return updateJson(this.sessionPath(sessionId), { schemaVersion: 1, revision: 0, sessionId }, async session => await isCurrent() ? ({
