@@ -318,10 +318,15 @@ export function nextAction(state, clock = Date, {
     if (review?.effect.status === 'Blocked') return 'Resolve the reported /review capability or evidence blocker.';
     return 'Run GitHub Copilot CLI /review for the current locally validated candidate, then capture the user-confirmed result.';
   }
-  if (cycle.automaticReview) {
-    return 'Recover or attempt runtime testing and verified cleanup, then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.';
-  }
   const hasDev = cycleTests(cycle).some(test => testCheckpoint(test) === 'DEV');
+  const devAuthorized = hasDev && activeEvents(records, { cycleId: cycle.id, clock })
+    .some(event => event.kind === 'dev-authorization' && event.effect.cycleId === cycle.id);
+  if (cycle.automaticReview) {
+    const dev = !hasDev || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
+      'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests. ' :
+      'The Test Plan has a DEV test: if the captured request authorizes that DEV target, record dev-authorization for this candidate and run it, otherwise report it as Blocked. ';
+    return `${dev}Recover or attempt runtime testing and verified cleanup, then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
+  }
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');
   const stagingDeployment = records.find(record => record.id === cycle.deployments.STAGING);
   const stagingPromotions = activeEvents(records, { cycleId: cycle.id, clock }).filter(event =>
@@ -383,8 +388,7 @@ export function nextAction(state, clock = Date, {
   if (!hasDev && !hasStaging) return laterCheckpointAction(cycle, records, clock) ??
     'Request user confirmation that the reviewed local-only work is complete.';
   if (hasDev) {
-    const dev = activeEvents(records, { cycleId: cycle.id, clock }).some(e => e.kind === 'dev-authorization' && e.effect.cycleId === cycle.id);
-    if (!dev) return 'Await DEV authorization. Local success does not queue any remote work.';
+    if (!devAuthorized) return 'Await DEV authorization. Local success does not queue any remote work.';
     if (!stagePassed(cycle, records, 'DEV')) return 'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests.';
     if (!hasStageCompletion(records, cycle, 'DEV', clock)) return 'Request current DEV completion confirmation before recommending STAGING.';
   }

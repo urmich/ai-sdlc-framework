@@ -625,7 +625,7 @@ interactive defaults:
 | FR-222 (AC-222.1..4) | `src/doc-review.mjs`, `src/decisions.mjs`, `src/store.mjs`, `assets/skills/*` | `T-223`, `T-226`, `T-229` |
 | FR-223 (AC-223.1..4) | `src/doc-review.mjs`, `src/hooks.mjs` | `T-221` (`*.unit.test.mjs`), `T-229` |
 | FR-224 (AC-224.1..4) | `src/doc-review.mjs`, `src/schemas.mjs`, `src/decisions.mjs`, `src/authority.mjs`, `src/validation.mjs`, `src/checks.mjs`, `src/audit.mjs` | `T-222`, `T-223`, `T-224`, `T-225`, `T-228`, `T-229` |
-| FR-225 (AC-225.1..4) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229`, `T-237` |
+| FR-225 (AC-225.1..5) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229`, `T-237`, `T-238` |
 | FR-226 (AC-226.1..2) | Installed reviewing guidance, observed dispatch adapter | `T-226`, `T-230` |
 | FR-227 (AC-227.1..3) | `candidate-review`, validation cycle identity, approved specification snapshots, mode-aware Review authority | `T-228`, `T-230`, `T-233`, `T-237` |
 | FR-228 (AC-228.1..5) | Installed runtime selection/preflight guidance, `src/runtime-validation.mjs`, current test evidence, `pr runtime-report` and `pr evaluate` sign-off | `T-226`, `T-230`, `T-231`, `T-232` |

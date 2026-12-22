@@ -67,9 +67,9 @@ skipped or reordered. See the [workflow guide](docs/usage/README.md).
 
 ## Run it unattended
 
-By default you approve each step. When a task is small and well described, you
-can start Copilot with one launch prompt and let it work through to a **draft
-pull request**. Independent reviewers check each document, then all three
+By default you approve each step. When a task is small and well described, a
+person or another agent, such as an SRE agent, can start Copilot with one launch
+prompt and let it work through to a **draft pull request**. Independent reviewers check each document, then all three
 together, then the code. Findings are fixed and reviewed again until a complete
 review passes.
 
@@ -85,8 +85,9 @@ SDLC_AUTO_DOC_REVIEW=1 copilot -C ../reports-csv-export \
   -p "Add CSV export to the monthly report page. Commit to feature/csv-export, push it to origin, and open a draft PR against main."
 ```
 
-The run stops at the draft PR. It pushes only if your prompt allows it, and
-merging and deploying stay with you. `--allow-all-tools` lets the agent run any
+Before the draft PR, the agent tests the running candidate: locally, or in DEV if
+your prompt allows that deployment. The run stops at the draft PR. It pushes only
+if your prompt allows it, and merging and deploying beyond DEV stay with you. `--allow-all-tools` lets the agent run any
 command your account can, so use an isolated environment and a protected target
 branch. The [unattended guide](docs/usage/unattended.md) covers preparation,
 Windows, cost limits, and what to do when a run stops early.

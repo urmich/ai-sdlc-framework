@@ -49,12 +49,13 @@ approvals before Coding and of the user-run `/review`. The run ends at a draft
 PR, and everything after that still belongs to you:
 
 ```text
-Launch prompt (outcome, and permission to commit, push and open a draft PR)
+Launch prompt (outcome, and permission to commit, push, deploy to DEV and open a draft PR)
   -> Requirements     -- independent review --> Test Design / Test Plan
   -- independent review --> Technical Design
   -- independent review, then review of all three documents --> Coding
   -> commit candidate -> local unit-first testing -> independent code review
-  -> try the running candidate, clean up, record the result
+  -> test the running candidate locally, or in DEV if the launch prompt allows it
+  -> remove what the test created, record the result
   -> push and draft PR, if the launch prompt allows them -> STOP
 
 Any finding: fix -> focused review -> full review of the same files.

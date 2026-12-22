@@ -315,7 +315,15 @@ mode.
   cycle, and end the run at the authorized draft. When the prompt does not
   authorize a commit, push or draft PR, the run stops before that action and
   reports what is missing. One prompt that authorizes them is sufficient to reach
-  the draft without another user response.
+  the draft without another user response. A person or another agent can launch
+  the run. The framework cannot tell them apart, so the guide states that a
+  launching agent passes on only what its operator permitted.
+- AC-225.5: The launch prompt can also authorize deploying and testing the
+  reviewed candidate at an exact DEV target. Local success, a passing review or a
+  delegated decision does not. Next actions, startup and installed guidance, the
+  guide and the diagram name DEV as a place to test the running candidate. Without
+  that permission the DEV test is reported as blocked and the authorized draft
+  still proceeds. An unattended run does not go beyond DEV.
 
 ## FR-226: Select the reviewer that fits the artifact
 

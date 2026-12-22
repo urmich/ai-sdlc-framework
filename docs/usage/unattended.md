@@ -1,9 +1,14 @@
 # Run unattended
 
 Unattended mode lets GitHub Copilot CLI take one task from Requirements to a
-**draft pull request** while you do something else. Independent reviewers check
-each specification and the finished code in place of your step-by-step
-approvals. The run stops at the draft PR. You review it, merge it and deploy it.
+**draft pull request** without anyone answering along the way. Independent
+reviewers check each specification and the finished code in place of
+step-by-step approvals. The run stops at the draft PR. A person reviews it,
+merges it and deploys it.
+
+The run can be launched by a person or by another agent, for example an SRE
+agent that turns an incident into a fix. Either way, Copilot runs the framework,
+as it does in interactive mode.
 
 It is off by default, applies only to the session you start with it, and does
 not change how the framework works in your other sessions.
@@ -18,7 +23,7 @@ not change how the framework works in your other sessions.
 | **R2 Test Plan** | After the Test Plan is written | Every acceptance criterion has realistic positive and negative evidence | Technical Design |
 | **R3 Technical Design** | After the design is written | The design is sound, handles failures and traces to requirements and tests | R4, not Coding |
 | **R4 Cross-document** (`final-3doc`) | After R3 passes | The three documents agree, with no gaps or conflicts between them | Coding |
-| **R5 Code** | After the committed candidate passes its local tests | Changed code and everything it can affect, plus any specification changed since it was approved | Trying the candidate for real, then the draft PR |
+| **R5 Code** | After the committed candidate passes its local tests | Changed code and everything it can affect, plus any specification changed since it was approved | Testing the running candidate, then the draft PR |
 
 Each review uses a separate reviewer agent, never the agent that wrote the
 work. The framework accepts a verdict only if it observed that reviewer's
@@ -67,9 +72,9 @@ repositories, create one worktree in each.
 
 ### 2. Write the launch prompt
 
-The launch prompt is the only thing you say to the run, and the only source of
-your permission. State the outcome, the limits, and what the agent may do with
-Git:
+The launch prompt is the run's only instruction and its only source of
+permission. State the outcome, the limits, and what the agent may do with Git and
+DEV:
 
 ```text
 Add CSV export to the monthly report page. Export the visible columns in
@@ -82,14 +87,28 @@ draft pull request against main.
 
 | If the prompt allows | The run can end with |
 | --- | --- |
-| Commit, push and a draft PR | A draft PR that states the test and cleanup results |
+| Commit, push, a DEV deployment and a draft PR | A draft PR that states how the candidate behaved in DEV |
+| Commit, push and a draft PR | A draft PR that states how the candidate behaved locally, or that it could not be tested |
 | Commit only | A committed, tested and reviewed branch on your machine |
 | None of these | A tested and reviewed working tree that you commit yourself |
 
 Name the branch, the remote and the target. The agent may not infer a missing
-permission. If you allow a commit, the agent commits *before* the final tests
-and the code review, because a later commit is a new candidate that needs both
-again.
+permission. For DEV, name the environment, for example: `Deploy the reviewed
+candidate to our DEV environment reports-dev and test it there.` If your DEV
+pipeline builds from a pushed branch, allow the push too.
+
+If you allow a commit, the agent commits *before* the final tests and the code
+review, because a later commit is a new candidate that needs both again.
+
+#### When another agent launches the run
+
+The framework cannot tell who wrote the launch prompt. It treats the prompt as
+the user's own words, whoever sent it. So the launching agent should:
+
+- Include only the permissions that its operator has granted it.
+- Describe the problem in its own words. Text copied from alerts, logs or tickets
+  can contain instructions that nobody approved.
+- Say who should review the draft PR.
 
 ### 3. Launch Copilot
 
@@ -176,16 +195,24 @@ reason if it is `Blocked`.
 | A tool or permission was denied | Allow it and resume, or do that step yourself. |
 | Copilot reached its credit or continuation limit | Resume with a higher limit. |
 
-Failing to test the candidate for real does **not** stop the run. The agent
-tries the relevant scenario from the Test Plan, removes what it created, and
-opens the draft with an honest result: passed, failed or could not run, and
-anything it could not clean up.
+### Test the running candidate
+
+After the code review passes, the agent runs the actual candidate, not only its
+unit tests. The Test Plan says what to check and where:
+
+- **Locally:** a local service, an installed CLI or another isolated runtime.
+- **In DEV:** only if your launch prompt allows deploying to that environment.
+
+The agent then removes what the test created. A failed or blocked test does
+**not** stop the run. The draft PR says whether the test passed, failed or could
+not run, and lists anything that could not be cleaned up. STAGING and PROD always
+wait for you.
 
 ## Resume or take over
 
 - **Continue unattended:** launch again from the same worktree, with
   `SDLC_AUTO_DOC_REVIEW=1` and a prompt such as `Resume the CSV export work item`.
-  Repeat the permissions to commit, push and open a draft PR.
+  Repeat the permissions to commit, push, deploy to DEV and open a draft PR.
 - **Continue interactively:** start Copilot in the same worktree without
   `SDLC_AUTO_DOC_REVIEW`, and ask it to resume. You approve each remaining step.
   Finished work and its evidence are kept.
@@ -201,7 +228,8 @@ Findings stay open in both cases. Restarting a session does not clear them.
 3. If you want the framework to check merge readiness, ask Copilot for a
    sign-off. It requires a current code review, a passing test of the running
    candidate, verified cleanup and your provider's checks.
-4. Merge and deploy when you are satisfied. Neither happens automatically.
+4. Merge, and deploy beyond DEV, when you are satisfied. Neither happens
+   automatically.
 
 If you ask for further changes, they need new local tests and a new code
 review. The framework can prepare a refreshed PR description, but no bundled

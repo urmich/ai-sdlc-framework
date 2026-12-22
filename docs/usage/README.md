@@ -14,10 +14,12 @@ still apply, and concurrent writers use separate owned checkouts.
 
 | | Interactive (default) | Unattended |
 | --- | --- | --- |
+| Who starts it | You, in a Copilot session | You, or another agent such as an SRE agent, with one launch prompt |
 | Who approves each phase | You | An independent review of each document |
 | Who reviews the code | Copilot `/review`, and you confirm the result | An independent reviewer agent |
 | Where it stops | Wherever you decide | At a draft PR, if your launch prompt allows one |
-| Who merges and deploys | You | You |
+| Who tests the running candidate | The agent, after you authorize DEV or a local run | The agent: locally, or in DEV if your launch prompt allows it |
+| Who merges and deploys beyond DEV | You | You |
 
 Interactive mode is right when you want to shape the work as it develops.
 Unattended mode suits a small, well-described task that you want to come back

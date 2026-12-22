@@ -19,7 +19,9 @@ canonical development records, not proof of deployed controls.
   review is evidence about the candidate and approves nothing else. A commit,
   push, PR, merge, deployment, policy exception or work-item completion still
   needs the user's own words, and in an unattended run the launch prompt is the
-  only place for them.
+  only place for them. The framework records that prompt but cannot tell whether
+  a person or another agent wrote it. An agent that launches a run must pass on
+  only what its operator has permitted.
 - **Copilot and host tools:** own provider acquisition and execution, credentials
   and real permissions. Framework hooks are advisory and fail open for unmanaged
   forms; they do not replace OS, IAM, sandbox or provider enforcement.

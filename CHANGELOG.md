@@ -7,13 +7,14 @@
 - **Unattended mode.** Start Copilot with `SDLC_AUTO_DOC_REVIEW=1` to take one
   task from Requirements to a draft PR without step-by-step approvals.
   Independent reviewers check the Requirements, the Test Plan, the Technical
-  Design, all three together, and the code. The run stops at the draft PR and
-  never merges or deploys. See [Run unattended](docs/usage/unattended.md).
+  Design, all three together, and the code. The agent then tests the running
+  candidate, locally or in DEV if the launch prompt allows it. The run stops at
+  the draft PR. It never merges, and never deploys beyond DEV. See [Run unattended](docs/usage/unattended.md).
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
   reviews. `sdlc decision prepare|apply --delegated` moves between the
   specification phases on the strength of a passing review.
-- `sdlc pr runtime-report` records what happened when the candidate was tried for
-  real, and whether everything that test created was removed.
+- `sdlc pr runtime-report` records how the running candidate was tested, locally
+  or in DEV, and whether everything that test created was removed.
   `sdlc pr evaluate` accepts `purpose: "sign-off"` for a merge-readiness check.
 - `sdlc worktree list|release` shows which unattended run holds a branch or
   worktree, and frees one that was left behind.

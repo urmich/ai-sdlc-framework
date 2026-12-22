@@ -9,7 +9,7 @@ Per `.github/testing-policy.md`, all new feature tests
 hosted shard planner assigns them to `required-units` on all four platforms,
 and `test/auto-doc-review.test.mjs` for integration/contract roots
 `T-222`–`T-226`, `T-230`, `T-233`, and `T-234`, plus
-`test/unattended-flow.test.mjs` for `T-235`–`T-237`, with additional `T-234`
+`test/unattended-flow.test.mjs` for `T-235`–`T-238`, with additional `T-234`
 synchronization roots in `test/multi-repository-artifacts.test.mjs`)
 enter **complete applicable PR coverage by default** and do
 not expand the 27-assertion finite local critical sanity budget
@@ -39,6 +39,7 @@ diagnostics can run locally without making the full PR suite a local prerequisit
 | T-235 | local | integration | post-review | automated | provider | GitHub-Actions | FR-230; AC-230.2; AC-230.4 | With real disposable worktrees and separate Copilot homes: a claim whose recorded host name changed is still renewed by the runtime that holds its instance ID, and refused to a runtime at the same path without it. Listing reports `active`, `worktree-recreated`, `worktree-removed` and `owner-missing` with the owning work item, home and next step. Releasing active work is refused with and without `abandon`, and leaves the reservation bytes unchanged. After an explicit release the same work item resumes in a recreated worktree. `abandon` is refused in automatic mode, succeeds for a person after the worktree is removed, and lets a different task use the branch. A foreign home can release only after the owning home is gone. | test/unattended-flow.test.mjs :: T-235 a reservation survives a renamed host and a person can list, release or abandon it | NotRun |
 | T-236 | local | integration | post-review | automated | provider | GitHub-Actions | FR-230; AC-230.5 | A shallow clone is refused before any manifest or reservation is written, with the command that repairs it, and is admitted after that command. A Git that rejects NUL-framed worktree output lists the same worktrees and is admitted. A deep checkout inside an ignored dependency tree does not block admission, and a linked checkout in an ignored `.worktrees` directory is still refused. | test/unattended-flow.test.mjs :: T-236 unattended admission checks its prerequisites before any work starts | NotRun |
 | T-237 | local | integration | post-review | automated | provider | GitHub-Actions | FR-221; AC-221.3; FR-222; AC-222.4; FR-225; AC-225.4; FR-227; AC-227.3; FR-228; AC-228.4; FR-229; AC-229.2 | Run the complete unattended path once from a single captured launch prompt: every review in its required order, a blocked review whose reason appears in status and grants nothing, a finding with focused and full confirmation, refusal to enter Coding before the holistic review, a committed candidate, local tests and candidate Review. An unchanged specification adds nothing to the candidate request; a weakened acceptance criterion is presented with its approved and current snapshots. Registering the same bytes again cannot reopen Review, while restoring the criterion permits focus and confirmation without a code change. A blocked runtime attempt is reported, then the prompt alone authorizes the exact push and draft PR. Delegation cannot grant publication or work-item completion, and a description refresh without an atomic adapter leaves the PR unchanged. | test/unattended-flow.test.mjs :: T-237 an unattended run reaches an authorized draft from its launch prompt alone | NotRun |
+| T-238 | local | integration | post-review | automated | provider | GitHub-Actions | FR-225; AC-225.5; FR-228; AC-228.1; AC-228.4 | From one captured launch prompt that names a DEV target, reach a passing runtime report for the deployed candidate. Before candidate Review passes, DEV authorization is refused. After it passes, a DEV build without that authorization and a delegated DEV authorization are refused, and the next action asks for the launch permission or a blocked report. The prompt's own receipt then authorizes the build, deployment and test for that candidate. The settled report is `Passed`, and STAGING promotion cannot be delegated. | test/unattended-flow.test.mjs :: T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that | NotRun |
 
 ## Execution and evidence
 
@@ -267,7 +268,7 @@ remain PR-only cases.
 1. **Test classification, host capabilities, and `validationDeclarations` (`.github/testing-policy.md`, `docs/contributing/README.md`):**
    - `test/auto-doc-review.unit.test.mjs` (`T-220`–`T-221`) and
      `test/auto-doc-review.test.mjs` (`T-222`–`T-226`, `T-230`, `T-233`, `T-234`) and
-     `test/unattended-flow.test.mjs` (`T-235`–`T-237`) are classified as
+     `test/unattended-flow.test.mjs` (`T-235`–`T-238`) are classified as
      **PR-only default** (run locally via targeted commands during development
      and included automatically in full/PR runs; never expand the 27-assertion
      `test:critical` budget). Separating the two unit roots into
@@ -276,14 +277,15 @@ remain PR-only cases.
    - All three test files declare strict-JSON `validationDeclarations`
      (`schemaVersion: 1`, four-platform `applicability` across `linux-x64`,
      `windows-x64`, `macos-arm64`, `macos-x64`, `plannedCases` mapping
-     `T-220..T-226`, `T-230`, and `T-233..T-237` to exact root test names, and
+     `T-220..T-226`, `T-230`, and `T-233..T-238` to exact root test names, and
      process-isolated root groups).
-   - `T-235`–`T-237` are PR-only across all four native lanes, with Node and
+   - `T-235`–`T-238` are PR-only across all four native lanes, with Node and
      Git. Each root owns its repositories, worktrees and Copilot homes. `T-236`
      substitutes a local Git wrapper on its own `PATH` to reject the newer output
      framing. Windows cannot launch that wrapper through `execFile`, so it
      compares both framings from the installed Git there.
-     `T-237` supplies controlled reviewer results. It proves the framework's
+     `T-237` and `T-238` supply controlled reviewer results, and `T-238` a
+     controlled DEV provider. They prove the framework's
      order, evidence and authority rules, not the judgment of a live reviewer or
      the behavior of a live Copilot session.
    - **Host capability prerequisites (evaluated independently):** Node >= 22

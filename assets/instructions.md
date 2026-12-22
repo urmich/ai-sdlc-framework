@@ -180,12 +180,17 @@ reservations that no active checkout uses. Never remove another task's worktree
 to free its branch, and leave `abandon` to the user.
 
 Unattended, the launch prompt is the only user input. Read what it authorizes
-from its captured receipt (`sdlc receipt latest`): local commits, a push, and a draft PR
-for an exact repository, source and target. Record push and publication with
+from its captured receipt (`sdlc receipt latest`): local commits, a push, a DEV
+deployment and test for an exact target, and a draft PR for an exact repository,
+source and target. Record push, DEV authorization and publication with
 `sdlc decision apply`, that `receiptId` and the complete prompt text; one receipt
 can carry several decisions if each has its own exact `scope`. Do not infer a
 permission that the prompt does not state. When one is missing, finish the work it
-allows, stop there, and report the missing permission.
+allows, stop there, and report the missing permission. Without DEV permission,
+use an accessible local runtime or report the DEV test as blocked; that does not
+hold back an authorized draft. If DEV builds from a pushed branch, push after
+Review and before that test. STAGING needs the user's confirmation of the DEV
+result, so an unattended run does not go beyond DEV.
 
 Select an independent read-only capability from the current session's enabled
 tools, configured subagents or installed plugins. Verify artifact fit, an

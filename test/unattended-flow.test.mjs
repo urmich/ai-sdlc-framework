@@ -16,13 +16,18 @@ export const validationDeclarations = {
     {"id": "T-237", "selectors": [{
       "name": "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
       "parents": []
+    }]},
+    {"id": "T-238", "selectors": [{
+      "name": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
+      "parents": []
     }]}
   ],
   "applicability": [{
     "names": [
       "T-235 a reservation survives a renamed host and a person can list, release or abandon it",
       "T-236 unattended admission checks its prerequisites before any work starts",
-      "T-237 an unattended run reaches an authorized draft from its launch prompt alone"
+      "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
+      "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that"
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
@@ -32,7 +37,8 @@ export const validationDeclarations = {
   "groups": [
     {"root": "T-235 a reservation survives a renamed host and a person can list, release or abandon it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+    {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
 };
 import test from 'node:test';
@@ -55,8 +61,8 @@ import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
 import { Store } from '../src/store.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
 import { startCycle } from '../src/validation.mjs';
-import { artifact, captureUserInput, fixture, observeFixtureRepository, pushAction,
-  pushPermission, recordFixtureTests } from './helpers.mjs';
+import { artifact, captureUserInput, finishFixtureOperation, fixture, fixtureArtifact, fixtureBuild, fixtureDeployment,
+  observeFixtureRepository, pushAction, pushPermission, recordFixtureTests } from './helpers.mjs';
 
 const LAUNCH = 'Implement the core component. Commit your work, push feature/fixture to origin and open a draft PR against main.';
 const unattended = { SDLC_AUTO_DOC_REVIEW: '1' };
@@ -236,16 +242,9 @@ const REQUIREMENTS = '# Requirements\n\n## FR-01: Core\n\n**Definition of Done**
 const TEST_PLAN = '# Test Plan\n\n| ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Status |\n|---|---|---|---|---|---|---|---|---|---|---|\n| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes | test/core.test.mjs | NotRun |\n';
 const DESIGN = '# Technical Design\n\n## Components\n\nCore component satisfies FR-01 and T-01.\n';
 
-test('T-237 an unattended run reaches an authorized draft from its launch prompt alone', async t => {
-  const f = await worktreeFixture(t);
+// The steps an unattended agent takes. Its only user input is the launch receipt.
+function steps(f, receipt, input, { configDigest = digest('fixture'), provider } = {}) {
   const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
-  const startup = await start(f);
-  assert.match(startup.additionalContext, /launch prompt is the only user authority/u);
-  assert.match(startup.additionalContext, /never merge/u);
-  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
-  await init(f);
-  await recover(f);
-  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
   const reviews = [];
   const review = async (scope, role, findings = [], blocked) => {
     const attempt = await prepareDocReview(f.store, { ...actor, scope, ...(role ? { role } : {}),
@@ -267,6 +266,31 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   };
   const register = async (role, contents) => registerArtifact(f.store,
     { workItemId: f.workItemId, role, repositoryId: 'primary', path: await artifact(f, role, contents) });
+  const validate = async cause => {
+    await observeFixtureRepository(f, provider ? { provider } : undefined);
+    const { cycle } = await startCycle(f.store, { ...actor, configDigest, cause });
+    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'));
+    return cycle;
+  };
+  const commit = async message => {
+    await f.runGit('add', '.');
+    await f.runGit('commit', '-qm', message);
+  };
+  const decide = (kind, effect) => applyDecision(f.store, { ...actor, receiptId: receipt.id, input, kind, effect });
+  return { actor, reviews, review, advance, register, validate, commit, decide };
+}
+
+test('T-237 an unattended run reaches an authorized draft from its launch prompt alone', async t => {
+  const f = await worktreeFixture(t);
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const startup = await start(f);
+  assert.match(startup.additionalContext, /launch prompt is the only user authority/u);
+  assert.match(startup.additionalContext, /never merge/u);
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+  await init(f);
+  await recover(f);
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  const { reviews, review, advance, register, validate, commit, decide } = steps(f, receipt, LAUNCH);
 
   await register('requirements', REQUIREMENTS);
   await review('per-doc', 'requirements', [], 'The reviewer could not read the snapshot');
@@ -291,15 +315,6 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
     'test-plan:full', 'technical-design:full', 'final-3doc:full']);
 
   assert.match(await next(), /commit the candidate before starting/u);
-  const validate = async cause => {
-    await observeFixtureRepository(f);
-    const { cycle } = await startCycle(f.store, { ...actor, configDigest: digest('fixture'), cause });
-    await recordFixtureTests(f.store, cycle, cycleTests(cycle));
-  };
-  const commit = async message => {
-    await f.runGit('add', '.');
-    await f.runGit('commit', '-qm', message);
-  };
   await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
   await commit('Add the core component');
   await validate('First candidate');
@@ -344,7 +359,6 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   await acknowledgeContext(f.store, { ...actor, cwd: f.repo, token: (await recover(f)).orientationToken });
   f.clock.advance(1000);
   const command = 'git push --no-follow-tags --no-recurse-submodules origin refs/heads/feature/fixture:refs/heads/feature/fixture';
-  const decide = (kind, effect) => applyDecision(f.store, { ...actor, receiptId: receipt.id, input: LAUNCH, kind, effect });
   const action = await pushAction(f, command);
   await decide('permission', pushPermission(action));
   assert.equal((await prepareOperation(f.store, { ...actor, action,
@@ -372,4 +386,65 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
     await assert.rejects(() => prepareDecision(f.store, { ...actor, kind, effect, delegated: true }),
       { code: 'AUTHORITY' }, `Delegated document review must not grant ${kind}`);
   }
+});
+
+test('T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that', async t => {
+  const f = await worktreeFixture(t);
+  await start(f);
+  const input = 'Implement the core component. Commit your work, build it and deploy it to our DEV environment dev-target, test it there, then open a draft PR against main.';
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input });
+  await init(f);
+  await recover(f);
+  const configDigest = digest('dev configuration');
+  const { actor, review, advance, register, validate, commit, decide } = steps(f, receipt, input,
+    { configDigest, provider: 'azure-devops' });
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  await register('requirements', REQUIREMENTS);
+  await review('per-doc', 'requirements');
+  await advance('requirements', 'test-design');
+  await register('test-plan', `${TEST_PLAN}| T-02 | DEV | runtime | DEV | automated | agent | dev-host | FR-01; AC-01.1 | Deployed core passes | smoke check | NotRun |\n`);
+  await review('per-doc', 'test-plan');
+  await advance('test-design', 'technical-design');
+  await register('technical-design', DESIGN);
+  await review('per-doc', 'technical-design');
+  await review('final-3doc');
+  await advance('technical-design', 'coding');
+  await fs.writeFile(path.join(f.repo, '.sdlc', 'config.json'), JSON.stringify({ defaultBranch: 'refs/heads/main',
+    environments: { DEV: { target: 'dev-target', configDigest, allowedStages: ['DEV'] } } }));
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await commit('Add the core component');
+  const cycle = await validate('DEV candidate');
+
+  // Neither local success nor a delegated review opens DEV. The user's launch prompt does, after the code review passes.
+  const devAuthorization = { cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
+    testSpecDigest: cycle.testSpecDigest, configDigest, target: 'dev-target', completedStage: 'review' };
+  await assert.rejects(() => decide('dev-authorization', devAuthorization), { code: 'EVIDENCE' });
+  await review('candidate');
+  await assert.rejects(() => fixtureBuild(f, cycle), { code: 'GATE' });
+  await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'dev-authorization', effect: devAuthorization,
+    delegated: true }), { code: 'AUTHORITY' });
+  assert.match(await next(), /if the captured request authorizes that DEV target, record dev-authorization.*otherwise report it as Blocked/u);
+  await decide('dev-authorization', devAuthorization);
+  assert.match(await next(), /^Within the authorized DEV attempt/u);
+
+  const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
+    { repositoryId: 'primary', attempt, cleanup });
+  const preparation = await report({ status: 'Preparing', reason: 'Deploying the candidate to dev-target.' },
+    { status: 'Unverified', reason: 'The DEV deployment has not been cleaned up yet.' });
+  f.clock.advance(1000);
+  const built = await fixtureArtifact(f, cycle, await fixtureBuild(f, cycle));
+  const deployment = await fixtureDeployment(f, cycle, built, { target: 'dev-target' });
+  const action = { class: 'test', repositoryId: 'primary', environment: 'DEV', target: 'dev-target', configDigest,
+    testId: 'T-02', owner: 'agent', host: 'dev-host', artifactId: built.artifactId, deploymentId: deployment.id };
+  const { operation } = await prepareOperation(f.store, { ...actor, action, correlationKey: 'dev-smoke',
+    request: { toolName: 'fixture_test', toolArgs: { action }, cwd: f.repo }, intent: 'Test the deployed candidate' });
+  await finishFixtureOperation(f, operation);
+  const passed = await report({ status: 'Completed' }, { status: 'Passed', settles: preparation.runtimeReport.id });
+  assert.equal(passed.testingStatus, 'Passed');
+  assert.equal(passed.runtimeReady, true);
+  assert.match(passed.section, /Runtime cleanup: Passed/u);
+  assert.match(await next(), /^Recover or attempt runtime testing/u);
+  await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'staging-promotion',
+    effect: { ...devAuthorization, target: 'staging-target', completedStage: 'DEV', deploymentId: deployment.id },
+    delegated: true }), { code: 'AUTHORITY' });
 });
