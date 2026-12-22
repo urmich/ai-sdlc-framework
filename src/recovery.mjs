@@ -20,7 +20,7 @@ import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, c
   evaluateFinal3DocEligibility, hasReviewFindingObligation, inspectAutomaticCandidateReview, invalidateStaleDocReviewScope, isAutonomousDocReviewActive,
   isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedFullDocReviewPass, isSnapshotStaleError,
   isStaleNonFindingCandidateObservation,
-  latestAuthoritativeDocReview, preserveLegacyReviewFindings, readDocReviewSequences, readDocReviewSession, readObservedReviewVerdict,
+  latestAuthoritativeDocReview, pendingSpecificationReview, preserveLegacyReviewFindings, readDocReviewSequences, readDocReviewSession, readObservedReviewVerdict,
   relevantOpenDocReview, runtimeFallbackDispatchModel, summarizeAutoDocReview } from './doc-review.mjs';
 
 async function computeDocReviewProvenanceFlags(store, records) {
@@ -151,6 +151,52 @@ export async function assertOriented(store, workItemId, member, state, sessionId
   requireThat(session.acknowledgedToken === token, 'ORIENTATION', 'Run sdlc resume, retrieve the relevant authoritative content, then sdlc context ack with its current token');
   return token;
 }
+async function inspectSpecificationReview(store, state, session, cycle) {
+  if (session ? !isAutonomousDocReviewActive(session) : !cycle?.automaticReview) return null;
+  const { records, checkpoint } = state;
+  const { workItemId } = checkpoint;
+  try {
+    const sequences = await readDocReviewSequences(store, workItemId);
+    const pending = await pendingSpecificationReview(store, workItemId, records, checkpoint, sequences);
+    if (!pending) return null;
+    const { scope, roleKey } = pending.next;
+    const generation = activeStartupGeneration(session);
+    const open = records.find(attempt => attempt.type === 'doc-review' && attempt.state === 'prepared' &&
+      attempt.scope === scope && attempt.roleKey === roleKey && attempt.sessionId === session?.sessionId &&
+      !isDocReviewAttemptSuperseded(attempt, records, sequences, { currentPhase: 'coding',
+        currentPhaseGen: currentPhaseGeneration(records, checkpoint), activeGen: generation }));
+    // An attempt whose documents changed again is prepared anew.
+    if (open && (await captureDocReviewSnapshotSet(store, workItemId, open.roles,
+      { persist: false, duringCoding: true })).snapshotSetDigest === open.snapshotSetDigest) {
+      return { message: openDocReviewAction(open, roleKey) };
+    }
+    const latest = latestAuthoritativeDocReview(records, scope, roleKey, currentPhaseGeneration(records, checkpoint), sequences);
+    return { message: docReviewLoopAction(latest, roleKey,
+      `sdlc doc-review prepare --scope ${scope}${scope === 'per-doc' ? ` --role ${roleKey}` : ''}`) ?? pending.message };
+  } catch (error) {
+    if (!isSnapshotStaleError(error) && !['PATH', 'BINDING', 'CAPACITY'].includes(error?.code)) throw error;
+    return { message: `${error.message}. Every specification must be readable and registered before candidate Review.` };
+  }
+}
+function openDocReviewAction(review, name) {
+  if (review.fallbackDispatched) {
+    const fallbackModel = runtimeFallbackDispatchModel(review);
+    return `Retry the prepared autonomous review once (${review.runtimeFallbackCategory}); use ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, omit reasoning_effort, and keep the same attempt ID. If already completed, finalize the fallback verdict.`;
+  }
+  return `Complete the prepared autonomous ${name} review subagent and record its verdict with sdlc doc-review finalize.`;
+}
+function docReviewLoopAction(latest, name, command) {
+  if (hasReviewFindingObligation(latest)) {
+    return `Address the current ${name} findings, refresh orientation after registration, then prepare a focused pass with ${command}.`;
+  }
+  if (latest?.status === 'Blocked') {
+    return `Autonomous ${name} review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying ${command}.`;
+  }
+  if (latest?.passKind === 'focused') {
+    return `Run ${command} to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.`;
+  }
+  return null;
+}
 function failedTest(cycle, records, clock, checkpoints) {
   return cycleTests(cycle).some(test => checkpoints.includes(testCheckpoint(test)) &&
     currentTestEvidence(cycle, records, test, clock)?.status === 'Failed');
@@ -188,6 +234,7 @@ export function nextAction(state, clock = Date, {
   docReviewProvenance = null,
   docReviewSequences = null,
   candidateReview = null,
+  specificationReview = null,
 } = {}) {
   const { checkpoint, records } = state;
   const uncertain = records.filter(r => r.type === 'operation' && ['dispatching', 'uncertain'].includes(r.status));
@@ -232,12 +279,7 @@ export function nextAction(state, clock = Date, {
         if (!attemptEligible(openReview, openReview.roleKey)) {
           return 'Finalize or supersede the open document review before delegated approval; prepare a fresh attempt if its session or snapshots no longer match.';
         }
-        if (openReview.fallbackDispatched) {
-          const fallbackModel = runtimeFallbackDispatchModel(openReview);
-          return `Retry the prepared autonomous review once (${openReview.runtimeFallbackCategory}); use ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, omit reasoning_effort, and keep the same attempt ID. If already completed, finalize the fallback verdict.`;
-        }
-        const reviewName = openReview.scope === 'final-3doc' ? 'final-3doc' : checkpoint.phase;
-        return `Complete the prepared autonomous ${reviewName} review subagent and record its verdict with sdlc doc-review finalize.`;
+        return openDocReviewAction(openReview, openReview.scope === 'final-3doc' ? 'final-3doc' : checkpoint.phase);
       }
       const latestPerDoc = latestAuthoritativeDocReview(
         records, 'per-doc', roleKey, phaseGen, docReviewSequences);
@@ -288,19 +330,14 @@ export function nextAction(state, clock = Date, {
       if (perDocSnapshotMatches && !perDocPassedEligible) {
         return `Passing autonomous ${checkpoint.phase} per-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope per-doc --role ${roleKey}.`;
       }
-      if (hasReviewFindingObligation(latestPerDoc)) {
-        return `Address the current ${checkpoint.phase} findings, refresh orientation after registration, then prepare a focused pass with sdlc doc-review prepare --scope per-doc --role ${roleKey}.`;
-      }
-      if (latestPerDoc?.status === 'Blocked') {
-        return `Autonomous ${checkpoint.phase} review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying sdlc doc-review prepare --scope per-doc --role ${roleKey}.`;
-      }
-      if (latestPerDoc?.passKind === 'focused') {
-        return `Run sdlc doc-review prepare --scope per-doc --role ${roleKey} to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.`;
-      }
+      const loopAction = docReviewLoopAction(latestPerDoc, checkpoint.phase,
+        `sdlc doc-review prepare --scope per-doc --role ${roleKey}`);
+      if (loopAction) return loopAction;
       return `Continue ${checkpoint.phase}; run autonomous per-doc review with sdlc doc-review prepare --scope per-doc --role ${roleKey} before advancing.`;
     }
     return `Continue ${checkpoint.phase}; obtain captured user approval before advancing.`;
   }
+  if (specificationReview) return specificationReview.message;
   const cycle = currentCycle(records, checkpoint);
   if (!cycle) return isAutonomousDocReviewActive(session) ?
     'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit needs a new candidate Review.' :
@@ -447,6 +484,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
   const delegatedProvenance = await computeDelegatedProvenanceMap(store, state.records, state.records);
   const cycle = currentCycle(state.records, state.checkpoint);
   const candidateReview = cycle?.automaticReview ? await inspectAutomaticCandidateReview(store, state, cycle) : null;
+  const specificationReview = await inspectSpecificationReview(store, state, session, cycle);
   const repositories = await repositoryEvidence(store, state);
   const command = `${detailCommand('status', workItemId, store.home)}${sessionId ? ` --session ${sessionId}` : ''}`;
   const currentSnapshots = isAutonomousDocReviewActive(session) ?
@@ -510,7 +548,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
       currentSnapshots,
       docReviewProvenance: await computeDocReviewProvenanceFlags(store, state.records),
       docReviewSequences: await readDocReviewSequences(store, workItemId),
-      candidateReview,
+      candidateReview, specificationReview,
     }) };
   if (!pagination && Buffer.byteLength(JSON.stringify(full)) + 1 <= LIMITS.workingSet &&
       !unsafeSummaryContent(full)) {
@@ -883,6 +921,7 @@ export async function resume(store, input) {
     await computeCurrentDocReviewSnapshots(store, workItemId, state.checkpoint.phase) : null;
   const activeCycle = currentCycle(state.records, state.checkpoint);
   const candidateReview = activeCycle?.automaticReview ? await inspectAutomaticCandidateReview(store, state, activeCycle) : null;
+  const specificationReview = await inspectSpecificationReview(store, state, currentSession, activeCycle);
   const resumeDetailCommand = `${detailCommand('status', workItemId, store.home)}${autoDocSummary && input.sessionId ? ` --session ${input.sessionId}` : ''}`;
   const summary = { workItemId, phase: state.checkpoint.phase,
     nextAction: nextAction(state, store.clock, {
@@ -891,7 +930,7 @@ export async function resume(store, input) {
       currentSnapshots,
       docReviewProvenance: await computeDocReviewProvenanceFlags(store, state.records),
       docReviewSequences: await readDocReviewSequences(store, workItemId),
-      candidateReview,
+      candidateReview, specificationReview,
     }),
     ...(autoDocSummary ? { autoDocReview: {
       enabled: true,

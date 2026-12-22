@@ -50,10 +50,14 @@ Review those changes and their blast radius: unchanged callers, dependencies,
 contracts and tests whose behavior can be affected. Stop at that boundary;
 there is no separate review of unrelated code.
 
-If a specification changed after Coding was approved, the prepared input lists it
-under `specificationChanges` with the approved and current snapshots. Compare each
-pair. A removed or weakened requirement, acceptance criterion, test or design
-decision without a stated reason is a blocking finding.
+If a specification changed after Coding was approved, it needs its own review and
+then a review of all three documents before candidate Review. Impact cannot be
+traced reliably through text, tables or diagrams, so both cover the complete
+documents. The prepared input lists each change under `specificationChanges` with
+the approved and current snapshots, also for candidate Review. Compare each pair.
+A removed or weakened requirement, acceptance criterion, test or design decision
+without a stated reason is a blocking finding. So is an image that carries such
+content but is not one of the listed artifacts.
 
 ### Narrow review after findings
 

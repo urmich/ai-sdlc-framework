@@ -275,10 +275,21 @@ cycle results stay historical. Never weaken or skip a test to hide failure.
 In automatic mode, commit the finished candidate before `sdlc cycle start` if the
 user authorized commits. A commit changes the candidate revision, so committing
 after Review requires a new cycle and a new Review.
-If Coding shows that a registered specification must change, state the reason in
-that document, register it again and restart unit-first validation. The candidate
-reviewer then compares the approved and current versions. Name every such change
-in the draft PR.
+If Coding, a failed test or a review finding shows that a registered
+specification must change, state the reason in that document and register it
+again. A change of meaning in a specification has no reliable blast radius, so
+the narrow scope of code review does not apply. Review each changed document with
+`sdlc doc-review prepare --scope per-doc`, then all three with
+`--scope final-3doc`, each to a full `Passed`. `sdlc status` names the next one.
+Candidate Review is refused until that holistic pass covers the current content.
+Then restart unit-first validation. The candidate reviewer still compares the
+approved and current versions. Name every such change in the draft PR. Test
+results recorded in the Test Plan are not a specification change.
+In automatic mode, do not create image files for specifications. Write diagrams
+in the document text, for example as Mermaid or tables. If a specification
+already relies on an image that carries requirements, tests or design decisions,
+register that image under the same role with its own `artifactId`, so that a
+change to it is reviewed too.
 Keep the candidate frozen for final local validation and Review. After required
 local tests pass, review that exact candidate. In interactive mode, present
 GitHub Copilot CLI `/review` as the next required action and use

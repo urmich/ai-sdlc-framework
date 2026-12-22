@@ -430,9 +430,13 @@ Commands:
   omits the model override instead of repeating it. Dispatch
   with only the non-null `dispatchModel` and `dispatchReasoningEffort` as
   `model` and `reasoning_effort`. Omit an override when its value is null.
-  `final-3doc` is valid only in `technical-design`. First entry requires a
+  In `technical-design`, first entry to `final-3doc` requires a
   current observed full `per-doc` pass. After holistic findings, follow the
   focused loop while that entry pass remains unsuperseded.
+  In `coding`, both scopes accept only a specification that changed since it was
+  last reviewed: `per-doc` for each changed role, then `final-3doc`. Any other
+  request returns `PHASE`. The Test Plan snapshot then omits recorded results, so
+  running tests does not invalidate its review. `status` names the next review.
 - `doc-review finalize`: `{workItemId,sessionId,attemptId,status:'Passed'|'ChangesRequired'|'Blocked',findingsCount,summary,effectiveModel,effectiveReasoningEffort,modelConfirmed,fallbackUsed,fallbackCategory?,fallbackReason?}`.
   Dispatch the prepare result's `dispatchPlan.prompt` exactly as returned.
   It already requests `verdict`, `findingsCount`, and actionable findings.
@@ -526,9 +530,12 @@ Commands:
   Test Plan or Technical Design document whose content differs from the version
   approved for Coding, with both snapshots. The reviewer must report removed or
   weakened requirements, unexplained changes and new contradictions. Recorded
-  test results do not count as a change.
-- Correcting a specification is a valid way to resolve a candidate finding. Start
-  a new validation cycle afterwards. Registering unchanged documents again does
+  test results do not count as a change. Until each changed document and then all
+  three together have an observed full `doc-review` pass on their current
+  content, `candidate-review prepare` returns `EVIDENCE` and names the missing
+  review.
+- Correcting a specification is a valid way to resolve a candidate finding. It
+  needs those document reviews and a new validation cycle afterwards. Registering unchanged documents again does
   not resolve anything.
 - Reviewers return at most 64 findings and 16 KiB in total. The framework removes
   credential-like text from retained findings (`[redacted]`), shortens entries

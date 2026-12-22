@@ -639,9 +639,9 @@ interactive defaults:
 | FR-224 (AC-224.1..4) | `src/doc-review.mjs`, `src/schemas.mjs`, `src/decisions.mjs`, `src/authority.mjs`, `src/validation.mjs`, `src/checks.mjs`, `src/audit.mjs` | `T-222`, `T-223`, `T-224`, `T-225`, `T-228`, `T-229` |
 | FR-225 (AC-225.1..6) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/decisions.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229`, `T-237`, `T-238` |
 | FR-226 (AC-226.1..2) | Installed reviewing guidance, observed dispatch adapter | `T-226`, `T-230` |
-| FR-227 (AC-227.1..3) | `candidate-review`, validation cycle identity, approved specification snapshots, mode-aware Review authority | `T-228`, `T-230`, `T-233`, `T-237` |
+| FR-227 (AC-227.1..3) | `candidate-review`, validation cycle identity, approved specification snapshots, mode-aware Review authority | `T-228`, `T-230`, `T-233`, `T-237`, `T-239` |
 | FR-228 (AC-228.1..5) | Installed runtime selection/preflight guidance, `src/runtime-validation.mjs`, current test evidence, `pr runtime-report` and `pr evaluate` sign-off | `T-226`, `T-230`, `T-231`, `T-232` |
-| FR-229 (AC-229.1..3) | Scoped review attempts, dispatch breadth, current snapshot/candidate identity and qualifying-pass checks | `T-233` |
+| FR-229 (AC-229.1..5) | Scoped review attempts, dispatch breadth, current snapshot/candidate identity and qualifying-pass checks, `pendingSpecificationReview()`, specification review criteria | `T-233`, `T-237`, `T-239` |
 | FR-230 (AC-230.1..5) | Git worktree topology, work-item admission and current managed binding, `worktree list` and `worktree release`, installed workflow guidance | `T-234`, `T-235`, `T-236` |
 | FR-231 (AC-231.1) | Mode-independent orchestration in `assets/instructions.md` | `T-226` |
 
@@ -817,7 +817,9 @@ prompt directs review of changed code and its blast radius. For Requirements
 and Technical Design by content digest, and for the Test Plan by its normalized
 specification digest, compare each registered document with the snapshot in the
 latest approval that covered it. List every difference as
-`specificationChanges` with both snapshots. The cycle stores a
+`specificationChanges` with both snapshots, after the reviews described in
+[Specification changes during Coding](#specification-changes-during-coding).
+The cycle stores a
 `specContentDigest` over document contents and the normalized Test Plan, without
 the manifest revision. A finding stays bound to its candidate digest and this
 content digest, so correcting either one permits a focused retry. A focused prompt
@@ -865,6 +867,42 @@ legacy finalized records remain readable for historical provenance replay only.
 An independent confirmation with new findings starts another focused loop;
 failures and recovery do not silently reset outstanding focus.
 This changes neither external authority nor manual Review.
+
+### Specification changes during Coding
+
+`pendingSpecificationReview()` in `src/doc-review.mjs` decides whether a
+specification still needs review. `prepareDocReview` calls it for every scope in
+Coding, and `status` and `resume` turn its result into the next action.
+
+1. **Baseline.** Use the snapshots of the latest observed full `final-3doc` pass
+   in the current Coding generation. Without one, use the snapshots in the latest
+   approval that covered each role. Skip a role that has neither, for example
+   after an explicit lifecycle override.
+2. **Comparison.** Compare every registered artifact of each role by content on
+   disk. Compare a Test Plan by its normalized specification digest, and an
+   artifact without tests, such as an image, by its bytes. A role that differs, or
+   gained or lost an artifact, has changed.
+3. **Own review.** Each changed role needs an observed full `per-doc` pass in this
+   Coding generation whose snapshots match the current definition.
+4. **Review of all three.** `final-3doc` opens when no changed role lacks its own
+   pass. While it has unresolved findings, fixes in any role return to it, as in
+   Technical Design. Its observed full pass becomes the next baseline.
+5. **Gate.** `candidate-review prepare` returns `EVIDENCE` while a review is
+   pending. A specification review that is not pending returns `PHASE`.
+
+A pass counts here only while its local reviewer evidence still verifies, as for
+a delegated approval. If it does not, that review is pending again.
+
+These attempts carry the Coding phase generation. That tells them apart from
+the attempts made in the specification phases, so the record schema does not
+change. They need no Technical Design entry pass and grant no phase transition.
+In Coding the framework writes test results into the Test Plan. The snapshot for
+these reviews therefore stores the plan with every status set to `NotRun`, and
+neither a result nor a new cycle makes the review stale.
+
+Rejected alternatives: returning to an earlier phase would revoke Coding
+authority and its evidence for each correction, and relying on candidate Review
+alone would check a changed document only where the code touches it.
 
 ### Automatic candidate Review and PR sign-off
 

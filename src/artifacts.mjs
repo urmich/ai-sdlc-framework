@@ -471,6 +471,9 @@ export async function synchronizeTestPlan(store, workItemId, transactionOptions 
       });
   }, transactionOptions);
 }
+export function planWithoutResults(contents) {
+  return planWithStatuses(contents, new Map(parseTestPlan(contents).map(test => [test.id, 'NotRun'])));
+}
 function planWithStatuses(original, statuses) {
   const definedIds = new Set(parseTestPlan(original).map(test => test.id));
   let updated;

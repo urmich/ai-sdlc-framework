@@ -55,7 +55,8 @@ import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle } from '../src/authority.mjs';
 import { runCli } from '../src/cli.mjs';
 import { digest } from '../src/core.mjs';
-import { AUTO_DOC_REVIEW_ENV, finalizeDocReview, prepareDocReview } from '../src/doc-review.mjs';
+import { AUTO_DOC_REVIEW_ENV, finalizeDocReview, pendingSpecificationReview, prepareDocReview,
+  readDocReviewSequences } from '../src/doc-review.mjs';
 import { gate } from '../src/gate.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { monitorAssociationKey } from '../src/monitors.mjs';
@@ -105,9 +106,22 @@ async function draftReport(f, input) {
 
 async function completeAutomaticReview(f, cycle) {
   await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(test => test.level === 'unit'));
+  // setPlan() replaces the approved Test Plan, so its own review and the review of all three come first.
+  const { records, checkpoint } = await f.store.load(f.workItemId);
+  const changed = await pendingSpecificationReview(f.store, f.workItemId, records, checkpoint,
+    await readDocReviewSequences(f.store, f.workItemId));
+  if (changed) {
+    assert.deepEqual(changed.unreviewed, ['test-plan']);
+    await passReview(f, { scope: 'per-doc', role: 'test-plan' });
+    await passReview(f, { scope: 'final-3doc' });
+  }
+  await passReview(f, { scope: 'candidate' });
+}
+
+async function passReview(f, scope) {
   const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
   const agentType = 'implementation-review-fixture';
-  const { attemptId, dispatchPlan } = await prepareDocReview(f.store, { ...actor, scope: 'candidate',
+  const { attemptId, dispatchPlan } = await prepareDocReview(f.store, { ...actor, ...scope,
     reviewer: { agentType, rationale: 'Independently review the runtime fixture and specs' } });
   const hook = { cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
     toolArgs: { agent_type: agentType, prompt: dispatchPlan.prompt } };

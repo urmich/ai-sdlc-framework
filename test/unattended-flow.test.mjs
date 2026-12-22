@@ -23,6 +23,10 @@ export const validationDeclarations = {
     }, {
       "name": "T-238 an interactive DEV or push decision does not carry over to a new candidate",
       "parents": []
+    }]},
+    {"id": "T-239", "selectors": [{
+      "name": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review",
+      "parents": []
     }]}
   ],
   "applicability": [{
@@ -31,7 +35,8 @@ export const validationDeclarations = {
       "T-236 unattended admission checks its prerequisites before any work starts",
       "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
       "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
-      "T-238 an interactive DEV or push decision does not carry over to a new candidate"
+      "T-238 an interactive DEV or push decision does not carry over to a new candidate",
+      "T-239 a specification changed during Coding is reviewed alone and with the others before the code review"
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
@@ -43,7 +48,8 @@ export const validationDeclarations = {
     {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-238 an interactive DEV or push decision does not carry over to a new candidate", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+    {"root": "T-238 an interactive DEV or push decision does not carry over to a new candidate", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
 };
 import test from 'node:test';
@@ -278,12 +284,18 @@ function steps(f, receipt, input, { configDigest = digest('fixture'), provider }
     await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'), statuses);
     return cycle;
   };
+  // A specification that changes during Coding: its own review, then all three together.
+  const reviewSpecification = async (role, contents) => {
+    await register(role, contents);
+    await review('per-doc', role);
+    await review('final-3doc');
+  };
   const commit = async message => {
     await f.runGit('add', '.');
     await f.runGit('commit', '-qm', message);
   };
   const decide = (kind, effect) => applyDecision(f.store, { ...actor, receiptId: receipt.id, input, kind, effect });
-  return { actor, reviews, review, advance, register, validate, commit, decide };
+  return { actor, reviews, review, reviewSpecification, advance, register, validate, commit, decide };
 }
 
 test('T-237 an unattended run reaches an authorized draft from its launch prompt alone', async t => {
@@ -296,7 +308,7 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   await init(f);
   await recover(f);
   const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
-  const { reviews, review, advance, register, validate, commit, decide } = steps(f, receipt, LAUNCH);
+  const { reviews, review, reviewSpecification, advance, register, validate, commit, decide } = steps(f, receipt, LAUNCH);
 
   await register('requirements', REQUIREMENTS);
   await review('per-doc', 'requirements', [], 'The reviewer could not read the snapshot');
@@ -329,9 +341,10 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   assert.doesNotMatch(unchanged.dispatchPlan.prompt, /specificationChanges/u);
   assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.status, 'Passed');
 
-  // Recorded results are not a specification change. A weaker acceptance criterion is, and only candidate Review sees it.
-  await register('requirements', REQUIREMENTS.replace(' and rejects empty input', ''));
+  // Recorded results are not a specification change. A weaker acceptance criterion is. Candidate Review compares it with
+  // the approved text even after its own reviews passed.
   await assert.rejects(() => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements' }), { code: 'PHASE' });
+  await reviewSpecification('requirements', REQUIREMENTS.replace(' and rejects empty input', ''));
   await commit('Weaken the requirement');
   await validate('Changed specification');
   const weakened = await review('candidate', undefined, ['Requirements no longer reject empty input; restore AC-01.1']);
@@ -340,7 +353,7 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   assert.equal(change.role, 'requirements');
   assert.match(await fs.readFile(change.approvedSnapshot.path, 'utf8'), /rejects empty input/u);
   assert.doesNotMatch(await fs.readFile(change.currentSnapshot.path, 'utf8'), /rejects empty input/u);
-  assert.match(weakened.dispatchPlan.prompt, /no other review has covered these changes/u);
+  assert.match(weakened.dispatchPlan.prompt, /passed their own reviews\. Check that the code and tests match/u);
 
   // Correcting only the specification resolves the finding. Registering the same bytes again does not.
   const weak = REQUIREMENTS.replace(' and rejects empty input', '');
@@ -349,7 +362,7 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   await assert.rejects(() => prepareDocReview(f.store, { ...actor, scope: 'candidate',
     reviewer: { agentType: 'code-review', rationale: 'Reviews code against specifications' } }),
   { code: 'EVIDENCE', message: /Resolve candidate review findings/u });
-  await register('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
+  await reviewSpecification('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
   await commit('Restore the requirement');
   await validate('Restored specification');
   const focused = await review('candidate');
@@ -509,4 +522,105 @@ test('T-238 an interactive DEV or push decision does not carry over to a new can
   await assert.rejects(() => decide('dev-authorization', second.dev), { code: 'ID_CONFLICT' });
   await assert.rejects(() => decide('permission', second.push), { code: 'ID_CONFLICT' });
   await grant(f, 'dev-authorization', second.dev, { input: 'Deploy the second candidate to dev-target.' });
+});
+
+test('T-239 a specification changed during Coding is reviewed alone and with the others before the code review', async t => {
+  const f = await worktreeFixture(t);
+  await start(f);
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+  await init(f);
+  await recover(f);
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  const { actor, reviews, review, advance, register, validate, commit } = steps(f, receipt, LAUNCH);
+  const draw = async label => {
+    await fs.writeFile(path.join(f.repo, 'docs', 'components.svg'),
+      `<svg xmlns="http://www.w3.org/2000/svg"><text>${label}</text></svg>\n`);
+    await registerArtifact(f.store, { workItemId: f.workItemId, role: 'technical-design',
+      artifactId: 'component-diagram', repositoryId: 'primary', path: 'docs/components.svg' });
+  };
+  await register('requirements', REQUIREMENTS);
+  await review('per-doc', 'requirements');
+  await advance('requirements', 'test-design');
+  await register('test-plan', TEST_PLAN);
+  await fs.writeFile(path.join(f.repo, 'docs', 'coverage.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0x0a, 7]));
+  await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
+    artifactId: 'coverage-diagram', repositoryId: 'primary', path: 'docs/coverage.png' });
+  const planReview = await review('per-doc', 'test-plan');
+  assert.match(planReview.dispatchPlan.prompt, /an image that carries requirements, tests or design decisions/u);
+  await advance('test-design', 'technical-design');
+  await register('technical-design', DESIGN);
+  await draw('Core');
+  await review('per-doc', 'technical-design');
+  await review('final-3doc');
+  await advance('technical-design', 'coding');
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await commit('Add the core component');
+  await validate('Local tests fail', { 'T-01': 'Failed' });
+  assert.match(await next(), /^A required local test failed/u);
+  const candidate = () => prepareDocReview(f.store, { ...actor, scope: 'candidate',
+    reviewer: { agentType: 'code-review', rationale: 'Reviews code against specifications' } });
+  const refused = async (attempt, code, message) => assert.rejects(attempt, { code, message });
+  reviews.length = 0;
+
+  // The fix changes a design diagram and the Test Plan. Passing local tests do not open the code review.
+  await draw('Core and validator');
+  const plan = async expected => register('test-plan', (await fs.readFile(path.join(f.repo, 'docs', 'test-plan.md'), 'utf8'))
+    .replace(/Core [a-z ]+(?= \|)/u, expected));
+  await plan('Core passes and rejects empty input');
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core two\n');
+  await commit('Fix the core component and its specifications');
+  await validate('Fix the core component and its specifications');
+  assert.match(await next(), /changed since they were last reviewed \(test-plan, technical-design\).*--scope per-doc --role test-plan/u);
+  await refused(candidate, 'EVIDENCE', /Candidate Review waits for a full pass of all three/u);
+  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements' }), 'PHASE', /Coding does not repeat other reviews/u);
+  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role test-plan/u);
+
+  // Each changed document has its own loop. One reviewed document is not enough to review all three.
+  await review('per-doc', 'test-plan', ['State the expected error']);
+  assert.match(await next(), /^Address the current test-plan findings/u);
+  await plan('Core passes and rejects empty input with E1');
+  await prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'test-plan' });
+  assert.match(await next(), /^Complete the prepared autonomous test-plan review/u);
+  await review('per-doc', 'test-plan');
+  assert.match(await next(), /--role test-plan to confirm a clean focused verdict/u);
+  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role test-plan/u);
+  await review('per-doc', 'test-plan');
+  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role technical-design/u);
+  const design = await review('per-doc', 'technical-design');
+  assert.deepEqual(design.specificationChanges.map(change => [change.role, path.basename(change.locator)]),
+    [['technical-design', 'components.svg']]);
+  assert.match(await next(), /--scope final-3doc/u);
+  await refused(candidate, 'EVIDENCE', /final-3doc/u);
+
+  // A finding of the combined review can be fixed in any document and returns to the combined review.
+  await review('final-3doc', undefined, ['Requirements do not name E1']);
+  await register('requirements', REQUIREMENTS.replace('empty input', 'empty input with E1'));
+  await review('final-3doc');
+  await refused(candidate, 'EVIDENCE', /final-3doc/u);
+  await review('final-3doc');
+  assert.deepEqual(reviews, ['test-plan:full', 'test-plan:focused', 'test-plan:full', 'technical-design:full',
+    'final-3doc:full', 'final-3doc:focused', 'final-3doc:full']);
+
+  await commit('Align the specifications');
+  await validate('Reviewed specifications');
+  const reviewed = await review('candidate');
+  assert.deepEqual([...new Set(reviewed.specificationChanges.map(change => change.role))].sort(),
+    ['requirements', 'technical-design', 'test-plan']);
+  assert.match(await next(), /^Recover or attempt runtime testing/u);
+
+  // The next edit is measured from the reviewed text, needs both reviews again, and a restart does not forget it.
+  await register('technical-design', `${DESIGN}\nThe validator returns E1.\n`);
+  await recover(f);
+  assert.match(await next(), /last reviewed \(technical-design\).*--role technical-design/u);
+  await validate('Changed design');
+  await refused(candidate, 'EVIDENCE', /--role technical-design/u);
+  const designFile = path.join(f.repo, 'docs', 'technical-design.md');
+  await fs.rename(designFile, `${designFile}.moved`);
+  assert.match(await next(), /technical-design artifact cannot be read \(ENOENT\)/u);
+  await refused(candidate, 'STALE', /cannot be read/u);
+  await fs.rename(`${designFile}.moved`, designFile);
+  await review('per-doc', 'technical-design');
+  await review('final-3doc');
+  await validate('Reviewed design');
+  assert.equal((await review('candidate')).passKind, 'full');
 });

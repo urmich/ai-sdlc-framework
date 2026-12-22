@@ -489,10 +489,10 @@ export async function grant(f, kind, effect, { prepared = false, sessionId = f.s
     ...(decision ? { decisionId: decision.id } : {}) };
   return { ...(await applyDecision(f.store, request)), request, receipt, decision };
 }
-export async function coding(f) {
+export async function coding(f, { testPlan } = {}) {
   for (const [role, content] of [
     ['requirements', '# Requirements\n### FR-001 - Safe work\n**Definition of Done**\n- AC-001.1: A request is safely handled.\n'],
-    ['test-plan', '# Plan\n| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n' +
+    ['test-plan', testPlan ?? '# Plan\n| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n' +
       testDefinitions().map(test => `| ${test.id} | FR-001 | AC-001.1 | ${test.environment} | ${test.level} | ${test.checkpoint} | ${test.mode} | ${test.owner} | ${test.location} | ${test.expected} | ${test.implementation} | NotRun |`).join('\n') + '\n'],
     ['technical-design', '# Technical Design\nUse an offline ledger.\n'],
   ]) {

@@ -9,7 +9,9 @@
   Independent reviewers check the Requirements, the Test Plan, the Technical
   Design, all three together, and the code. The agent then tests the running
   candidate, locally or in DEV if the launch prompt allows it. Review findings
-  and failed tests are fixed, then tested and reviewed again. The run stops at
+  and failed tests are fixed, then tested and reviewed again. A document that
+  changes during Coding is reviewed again, alone and with the other two, before
+  the code review. The run stops at
   the draft PR. It never merges, and never deploys beyond DEV. See
   [Run unattended](docs/usage/unattended.md).
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those

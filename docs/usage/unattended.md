@@ -23,7 +23,7 @@ not change how the framework works in your other sessions.
 | **R2 Test Plan** | After the Test Plan is written | Every acceptance criterion has realistic positive and negative evidence | Technical Design |
 | **R3 Technical Design** | After the design is written | The design is sound, handles failures and traces to requirements and tests | R4, not Coding |
 | **R4 Cross-document** (`final-3doc`) | After R3 passes | The three documents agree, with no gaps or conflicts between them | Coding |
-| **R5 Code** | After the committed candidate passes its local tests | Changed code and everything it can affect, plus any specification changed since it was approved | Testing the running candidate, then the draft PR |
+| **R5 Code** | After the committed candidate passes its local tests | Changed code and everything it can affect, and whether it matches any document that changed during Coding | Testing the running candidate, then the draft PR |
 
 Each review uses a separate reviewer agent, never the agent that wrote the
 work. The framework accepts a verdict only if it observed that reviewer's
@@ -39,6 +39,19 @@ before any review.
 tests failed or the running candidate did, the agent fixes the cause, commits,
 and repeats the local tests, the code review and the test that failed. Only then
 does it move on to the draft PR.
+
+**When one of the three documents changes during Coding,** for example because a
+fix alters the design, that document gets its own review again, and then R4
+reviews all three together. The code review cannot start until R4 has passed on
+the current versions. This applies to every change, however small, because the
+effect of a changed sentence, table or diagram is hard to trace. Only the code
+review is limited to what a change can affect. Test results that the framework
+records in the Test Plan do not count as a change.
+
+Diagrams in the documents are reviewed like the rest of the text, so the agent
+writes them as Mermaid or tables and does not create image files. If your
+documents already use an image that carries real content, ask for it to be
+registered with the document. Otherwise a change to that image goes unnoticed.
 
 There is no limit on the number of rounds, because an arbitrary limit would let
 unresolved findings through. Put a limit on cost when you launch instead, as

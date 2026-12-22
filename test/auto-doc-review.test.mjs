@@ -2075,7 +2075,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       `The installed guidance contract must cover ${condition}`);
   }
   const allConditions = new Set(parsedReq.flatMap(item => item.conditions));
-  assert.equal(allConditions.size, 45);
+  assert.equal(allConditions.size, 47);
   const coveredWithoutReview = new Set(
     parsedTp
       .filter(row => row.id !== 'T-228' && row.id !== 'T-229')
@@ -2093,7 +2093,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
     item.file === 'test/auto-doc-review.test.mjs');
   const roots = autoCases.filter(item => item.parents.length === 0);
   assert.equal(roots.length, 20, 'Expected all auto-doc-review roots in validation inventory');
-  for (const number of [220, 221, 222, 223, 224, 225, 226, 235, 236, 237, 238]) {
+  for (const number of [220, 221, 222, 223, 224, 225, 226, 235, 236, 237, 238, 239]) {
     const id = `T-${number}`;
     const row = parsedTp.find(item => item.id === id);
     assert.ok(row, `Missing canonical definition for ${id}`);
@@ -3867,9 +3867,7 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
 test('T-233 candidate Review lifecycle verifies retained evidence and current authority', async t => {
   const scenario = async t => {
     const f = await fixture(t, { compactPath: true, linkedWorktree: true });
-    await coding(f);
-    await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
-      repositoryId: 'primary', path: await artifact(f, 'test-plan', TEST_PLAN_DOC) });
+    await coding(f, { testPlan: TEST_PLAN_DOC });
     await claimAutomaticFixture(f);
     await observeFixtureRepository(f);
     const actor = { workItemId: f.workItemId, sessionId: f.sessionId };

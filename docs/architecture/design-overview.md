@@ -61,6 +61,7 @@ Launch prompt (outcome, and permission to commit, push, deploy to DEV and open a
 Any finding: fix -> focused review -> full review of the same files.
 Failed local or running-candidate test: fix -> commit.
 Every code fix repeats unit-first local testing, code review and the failed test.
+Document changed during Coding: its own review -> review of all three -> code review.
 ```
 
 [Run unattended](../usage/unattended.md) has the full diagram.

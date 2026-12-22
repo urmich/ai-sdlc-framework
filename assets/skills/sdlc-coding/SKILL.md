@@ -64,6 +64,10 @@ Only after a clean focused pass, run an independent impacted-scope review
 on the same frozen candidate. A focused pass does not complete Review. In
 either mode, address blocking findings through Coding; every fix restarts unit-first
 local validation and fresh Review on the changed candidate.
+If the work or a fix changes a specification in automatic mode, first review that
+document with `sdlc doc-review prepare --scope per-doc`, then all three with
+`--scope final-3doc`. Candidate Review is refused until that pass covers the
+current content.
 
 In automatic mode, select a relevant runtime target and representative behavior
 from repository instructions, the work item or agent context, or another

@@ -397,11 +397,12 @@ author or a prior specification review.
   prepared reviewer and model/effort does not authorize fallback. Never
   manufacture a human receipt or credit a spec review as code review.
   Completion grants no provider approval or external authority.
-- AC-227.3: Specification reviews end when Coding is approved, so candidate
-  Review also covers any registered specification whose definition differs from
-  the approved snapshot. Give the reviewer the approved and current snapshots,
-  and direct it to report removed or weakened requirements, unexplained changes
-  and new contradictions as blocking. Recorded test results are not a change of
+- AC-227.3: Candidate Review also compares any registered specification whose
+  definition differs from the approved snapshot, after that change passed the
+  reviews in AC-229.4. Give the reviewer the approved and current snapshots,
+  and direct it to report removed or weakened requirements, unexplained changes,
+  new contradictions and code that does not match the current text as blocking.
+  Recorded test results are not a change of
   definition. A corrected specification can resolve a candidate finding without
   a code change; registering identical content again cannot.
 
@@ -557,6 +558,24 @@ specification scope for documents and the impacted scope for code.
   focused loop through recovery, validation-cycle changes and restoration of
   Coding authority in the same phase. Code fixes still require fresh unit-first
   local validation; interactive Review stays user-directed.
+- AC-229.4: The blast radius of a changed sentence, table or diagram cannot be
+  traced reliably. In automatic mode, when the definition of a registered
+  specification changes during Coding for any reason, however small, require an
+  observed full per-document pass for each changed role and then an observed full
+  holistic pass over all three roles, both on the current content. Refuse
+  candidate Review until then, and name the missing review in the next action.
+  Findings of the holistic review may be fixed in any of the documents and return
+  to the holistic review. Measure the next change from the content that review
+  passed. Restoring the last reviewed content needs no further review, and an
+  unchanged document cannot be reviewed again. Work stays in Coding. Test results
+  that the framework records in a Test Plan neither require nor invalidate these
+  reviews.
+- AC-229.5: Changes to diagrams must be reviewed like other specification
+  content. In automatic mode, guide the agent to write diagrams in the document
+  text and to create no image files for specifications. An existing image that
+  carries requirements, tests or design decisions is registered under the same
+  role with its own `artifactId`, so that AC-229.4 applies to its content.
+  Direct specification reviewers to report an unregistered one as blocking.
 
 ## FR-230: Isolate automatic writers in separate Git worktrees
 
