@@ -36,7 +36,6 @@ import {
 } from './pr-support.mjs';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle } from '../src/authority.mjs';
-import { AUTO_DOC_REVIEW_ENV } from '../src/doc-review.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { resume } from '../src/recovery.mjs';
 import { retentionFixture, refreshPr, factsInput } from './observation-retention-fixture.mjs';
@@ -55,7 +54,7 @@ test('automatic sign-off requires independent local Review and post-Review check
   await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
     repositoryId: 'primary', path: plan });
   await handleHook(f.store, 'sessionStart', { sessionId: f.sessionId, cwd: f.repo, source: 'startup' },
-    { env: { [AUTO_DOC_REVIEW_ENV]: '1' } });
+    { startup: { unattended: true } });
   await resume(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, cwd: f.repo });
   const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
     configDigest: digest('sign-off configuration'), cause: 'Verify required later checkpoints' });

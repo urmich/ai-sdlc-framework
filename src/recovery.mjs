@@ -42,9 +42,9 @@ const ROLE_BY_SPEC_PHASE = Object.freeze({
 function projectSessionActiveTask(checkpoint, session) {
   if (checkpoint.phase === 'coding') return checkpoint.activeTask;
   if (isAutonomousDocReviewActive(session)) {
-    return `maintain ${checkpoint.phase} and run autonomous document review`;
+    return `maintain ${checkpoint.phase} and run automatic document review`;
   }
-  if (checkpoint.activeTask === `maintain ${checkpoint.phase} and run autonomous document review`) {
+  if (checkpoint.activeTask === `maintain ${checkpoint.phase} and run automatic document review`) {
     return checkpoint.phase === 'requirements' ?
       'analyze requirements' :
       `maintain ${checkpoint.phase} and prepare user completion review`;
@@ -181,16 +181,16 @@ async function inspectSpecificationReview(store, state, session, cycle) {
 function openDocReviewAction(review, name) {
   if (review.fallbackDispatched) {
     const fallbackModel = runtimeFallbackDispatchModel(review);
-    return `Retry the prepared autonomous review once (${review.runtimeFallbackCategory}); use ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, omit reasoning_effort, and keep the same attempt ID. If already completed, finalize the fallback verdict.`;
+    return `Retry the prepared automatic review once (${review.runtimeFallbackCategory}); use ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, omit reasoning_effort, and keep the same attempt ID. If already completed, finalize the fallback verdict.`;
   }
-  return `Complete the prepared autonomous ${name} review subagent and record its verdict with sdlc doc-review finalize.`;
+  return `Complete the prepared automatic ${name} review subagent and record its verdict with sdlc doc-review finalize.`;
 }
 function docReviewLoopAction(latest, name, command) {
   if (hasReviewFindingObligation(latest)) {
     return `Address the current ${name} findings, refresh orientation after registration, then prepare a focused pass with ${command}.`;
   }
   if (latest?.status === 'Blocked') {
-    return `Autonomous ${name} review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying ${command}.`;
+    return `Automatic ${name} review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying ${command}.`;
   }
   if (latest?.passKind === 'focused') {
     return `Run ${command} to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.`;
@@ -298,13 +298,13 @@ export function nextAction(state, clock = Date, {
           provenanceVerified(latestFinal) &&
           provenanceVerified(latestPerDoc);
         if (finalPassedEligible) {
-          return 'Autonomous final 3-doc review passed; prepare and apply delegated technical-design -> coding approval.';
+          return 'Automatic final 3-doc review passed; prepare and apply delegated technical-design -> coding approval.';
         }
         if (finalSnapshotMatches && !finalPassedEligible) {
           if (!provenanceVerified(latestPerDoc)) {
             return 'Passing technical-design per-doc entry review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope per-doc --role technical-design before final-3doc.';
           }
-          return 'Passing autonomous final 3-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope final-3doc.';
+          return 'Passing automatic final 3-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope final-3doc.';
         }
         if (perDocPassed && !provenanceVerified(latestPerDoc)) {
           return 'Passing technical-design per-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope per-doc --role technical-design before final-3doc.';
@@ -315,7 +315,7 @@ export function nextAction(state, clock = Date, {
         }
         if (finalEligibility.eligible && latestFinal?.status === 'Blocked' &&
             (!latestPerDoc || (latestFinal.finalizedSequence ?? 0) >= (latestPerDoc.finalizedSequence ?? 0))) {
-          return 'Autonomous final 3-doc review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying sdlc doc-review prepare --scope final-3doc.';
+          return 'Automatic final 3-doc review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying sdlc doc-review prepare --scope final-3doc.';
         }
         if (finalEligibility.eligible && latestFinal?.passKind === 'focused') {
           return 'Run sdlc doc-review prepare --scope final-3doc to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.';
@@ -325,15 +325,15 @@ export function nextAction(state, clock = Date, {
         }
       }
       if (perDocPassedEligible) {
-        return `Autonomous ${checkpoint.phase} per-doc review passed; prepare and apply delegated phase approval.`;
+        return `Automatic ${checkpoint.phase} per-doc review passed; prepare and apply delegated phase approval.`;
       }
       if (perDocSnapshotMatches && !perDocPassedEligible) {
-        return `Passing autonomous ${checkpoint.phase} per-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope per-doc --role ${roleKey}.`;
+        return `Passing automatic ${checkpoint.phase} per-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope per-doc --role ${roleKey}.`;
       }
       const loopAction = docReviewLoopAction(latestPerDoc, checkpoint.phase,
         `sdlc doc-review prepare --scope per-doc --role ${roleKey}`);
       if (loopAction) return loopAction;
-      return `Continue ${checkpoint.phase}; run autonomous per-doc review with sdlc doc-review prepare --scope per-doc --role ${roleKey} before advancing.`;
+      return `Continue ${checkpoint.phase}; run automatic per-doc review with sdlc doc-review prepare --scope per-doc --role ${roleKey} before advancing.`;
     }
     return `Continue ${checkpoint.phase}; obtain captured user approval before advancing.`;
   }

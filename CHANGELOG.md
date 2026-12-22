@@ -4,16 +4,17 @@
 
 ### Added
 
-- **Unattended mode.** Start Copilot with `SDLC_AUTO_DOC_REVIEW=1` to take one
-  task from Requirements to a draft PR without step-by-step approvals.
-  Independent reviewers check the Requirements, the Test Plan, the Technical
-  Design, all three together, and the code. The agent then tests the running
-  candidate, locally or in DEV if the launch prompt allows it. Review findings
-  and failed tests are fixed, then tested and reviewed again. A document that
-  changes during Coding is reviewed again, alone and with the other two, before
-  the code review. The run stops at
+- **Unattended mode.** Copilot can take one task from a prompt to a draft PR while nobody
+  watches. Allow it once with `npx ai-sdlc-framework@latest unattended on`, then start
+  a run with `copilot --autopilot --yolo -p "<task>"`. Independent reviewers check the
+  Requirements, the Test Plan, the Technical Design, all three together, and the code.
+  The agent then tests the running code, locally or in DEV if the prompt allows it.
+  Findings and failed tests are fixed, then tested and reviewed again. The run stops at
   the draft PR. It never merges, and never deploys beyond DEV. See
   [Run unattended](docs/usage/unattended.md).
+- `sdlc unattended on|off|status` stores your permission in the Copilot home. Updates keep
+  it, and an agent cannot change it. It applies only to sessions that nobody watches:
+  in a session at a terminal you still approve each step.
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
   reviews. `sdlc decision prepare|apply --delegated` moves between the
   specification phases on the strength of a passing review.
@@ -47,6 +48,9 @@ These apply in interactive mode too. Check them before you upgrade:
   Creating a PR is not affected.
 - An interactive session cannot write in a worktree or branch that an unattended
   run has reserved.
+- The npm package and the installed copy no longer contain the internal development
+  records (`docs/sdlc`). An update removes them from the Copilot home. They remain in
+  the repository.
 
 ### Fixed
 
@@ -56,16 +60,13 @@ These apply in interactive mode too. Check them before you upgrade:
 
 ### Documentation
 
-The README now leads with workflow benefits, a first-use path, a concrete
-example, and ways to star, try, and contribute. Reader policies use project
-roles instead of personal profile introductions. Reader guides are version
-agnostic, use release links for availability, and let readers select an exact
-version for downloads and upgrades. Documentation checks retain release-link
-and runtime/platform validation without requiring the current package version
-to appear in policy pages.
-The quick start includes installed-entry doctor commands, contributor details
-live in the testing guide, and destructive migration requires a selected exact
-release. Copyright attribution uses only the maintainer’s GitHub username.
+- The [installation guide](docs/installation/README.md) has separate steps for Windows,
+  macOS and Linux: install, check, update, uninstall and start over. One short command
+  installs and updates on every system.
+- The [CLI reference](docs/reference/cli.md) starts with an index of all commands and
+  describes each one in the same order.
+- The guides for usage, architecture, integrations, contributing and releases are shorter.
+  They describe the current behavior and no longer contain work logs.
 
 ## 0.5.0 - development record
 
@@ -111,7 +112,7 @@ setting verified on 2026-10-20; no report submission is claimed.
 
 The published npm package and release are historical and immutable.
 Historical publication/repair/acceptance observations are retained in the
-[public-readiness discovery record](docs/sdlc/public-readiness/requirements.md#observed-starting-point);
+[public-readiness discovery record](https://github.com/urmich/ai-sdlc-framework/blob/main/docs/sdlc/public-readiness/requirements.md#observed-starting-point);
 they do not validate this branch.
 The future shared Mac artifact does not replace 0.4.0's published separate Mac
 assets. The 0.5.0 source version does not republish or replace this release.

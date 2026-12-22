@@ -23,7 +23,7 @@ const REQUIRED_INSTALLED_FILES = [
     'planned-tests', 'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
     'validation', 'validation-catalog', 'validation-evidence', 'validation-readiness',
-    'validation-report', 'runtime-validation'].map(name => `sdlc/src/${name}.mjs`),
+    'validation-report', 'runtime-validation', 'unattended'].map(name => `sdlc/src/${name}.mjs`),
   'sdlc/src/github.mjs',
   ...['connection', 'execution-adapter', 'host', 'repository', 'schemas',
     'store-bridge', 'transport']
@@ -41,7 +41,7 @@ const REQUIRED_INSTALLED_FILES = [
     'test-plan', 'pr-coverage'].map(name => `sdlc/templates/${name}.md`),
   'sdlc/templates/pr-coverage.schema.json',
   ...['knowledge-retrieval', 'coding', 'testing', 'building',
-    'reviewing'].map(name => `sdlc/instructions/${name}.md`),
+    'reviewing', 'unattended'].map(name => `sdlc/instructions/${name}.md`),
 ];
 export const BLOCK_START = '<!-- ai-sdlc-framework:start -->';
 export const BLOCK_END = '<!-- ai-sdlc-framework:end -->';
@@ -248,6 +248,7 @@ async function distributionOperation(home, sourceRoot) {
     TESTING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'testing.md'),
     BUILDING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'building.md'),
     REVIEWING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'reviewing.md'),
+    UNATTENDED_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'unattended.md'),
     LIFECYCLE_INTENT_INSTRUCTIONS: path.join(home, 'sdlc',
       'lifecycle-intent.md'),
   };
@@ -287,7 +288,9 @@ async function distributionOperation(home, sourceRoot) {
     handler.args = [...handler.args.map(arg => arg === '__SDLC_ENTRY__' ? entry : arg), '--home', home];
   }
   files.set('hooks/sdlc.json', Buffer.from(`${canonical(hooks)}\n`));
-  const documents = await filesUnder(path.join(sourceRoot, 'docs'));
+  // Development records stay in the repository; a source checkout has them, the package does not.
+  const documents = (await filesUnder(path.join(sourceRoot, 'docs')))
+    .filter(relative => relative.split(path.sep)[0] !== 'sdlc');
   const documentContents = await readInstallInputs(documents, relative =>
     readBytes(path.join(sourceRoot, 'docs', relative), LIMITS.artifact));
   for (const [index, relative] of documents.entries()) {

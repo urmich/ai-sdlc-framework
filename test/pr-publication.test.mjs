@@ -42,7 +42,7 @@ test('T-32 early PR creation/reuse requires publication authority, does not gran
   const sourceRevision = await f.runGit('rev-parse', 'HEAD');
   const { repositoryObservation, effect } = await publicationFixture(f);
   await handleHook(f.store, 'sessionStart', { sessionId: f.sessionId, cwd: f.repo, source: 'resume' },
-    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+    { startup: { unattended: true } });
   await orient(f);
   await observeHostedBase(f, repositoryObservation, 'refs/heads/trunk', targetRevision);
   const input = { workItemId: f.workItemId, ...prIdentity(), sourceRevision, targetRevision,

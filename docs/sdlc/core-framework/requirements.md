@@ -1,18 +1,12 @@
 # AI SDLC Framework - Requirements
 
-| Field | Value |
-| --- | --- |
-| Revision history | Git commits and commit messages |
-| Status | Approved baseline; user-directed additions maintained during Technical Design |
-| Created | 2026-09-07 |
-| Current phase | Technical Design |
-| Target agent environment | GitHub Copilot CLI |
-| Requirements approval | Granted by the user on 2026-09-07 |
-| Advancement to Test Design | Authorized by the user on 2026-09-07 |
+What the framework must do. The [Test Plan](test-plan.md) lists the tests, and the
+[Technical Design](technical-design.md) explains the solution. All requirements are
+implemented except FR-054, which is a proposal.
 
 ## 1. Purpose and reading guide
 
-The framework will guide an AI agent through a mandatory, user-governed software
+The framework guides an AI agent through a mandatory, user-governed software
 development lifecycle. Its purpose is to reduce deviations from the user's
 request by connecting each requirement and its Definition of Done (DoD) to Test
 Design, Technical Design, implementation, testing, and candidate review.

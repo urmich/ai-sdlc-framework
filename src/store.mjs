@@ -217,7 +217,7 @@ async function automaticWriterSession(store, sessionId) {
   return isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId));
 }
 
-async function checkAutomaticTopology(metadata, member, records) {
+async function knownDefaultBranch(metadata, member, records) {
   const { loadConfig } = await import('./artifacts.mjs');
   const config = await loadConfig(metadata, member.repositoryId);
   let defaultBranch = config.defaultBranch;
@@ -229,7 +229,17 @@ async function checkAutomaticTopology(metadata, member, records) {
     });
     if (branch.resolved) defaultBranch = branch.branchRef;
   }
-  return validateAutomaticWorktree(member, { defaultBranch, remote: config.remote });
+  return { defaultBranch, remote: config.remote };
+}
+async function checkAutomaticTopology(metadata, member, records) {
+  return validateAutomaticWorktree(member, await knownDefaultBranch(metadata, member, records));
+}
+// The code review compares with this branch. Say so before any work, not first at that review.
+async function defaultBranchWarning(metadata, member, records) {
+  if ((await knownDefaultBranch(metadata, member, records)).defaultBranch) return undefined;
+  return 'The default branch of this repository is not recorded, so the code review could not find its base. ' +
+    'Before you write anything else, read it with "git ls-remote --symref origin HEAD" and set "defaultBranch" ' +
+    `in ${path.join(member.root, '.sdlc', 'config.json')}, for example {"schemaVersion":1,"defaultBranch":"refs/heads/main"}`;
 }
 
 async function saveRegistry(file, registry) {
@@ -260,7 +270,7 @@ export function projectCheckpoint(checkpoint, records, { autonomousDocReview } =
   const interactiveTask = next.phase === 'requirements' ?
     'analyze requirements' :
     `maintain ${next.phase} and prepare user completion review`;
-  const autonomousTask = `maintain ${next.phase} and run autonomous document review`;
+  const autonomousTask = `maintain ${next.phase} and run automatic document review`;
   if (next.phase === 'coding') {
     if (next.phase !== checkpoint.phase || next.activeTask === 'analyze requirements') {
       next.activeTask = 'implement and validate the approved design';
@@ -975,7 +985,8 @@ export class Store {
         else await this.#withInteractiveManifestReservations(metadata, resolveManifest, persistBinding);
         await this.bindSession(sessionId, workItemId, member);
         return { workItemId, phase: 'requirements', adopted: Boolean(input.adopt), binding: member,
-          warning: input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' : undefined };
+          warning: input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' :
+            automatic ? await defaultBranchWarning(metadata, member, await this.records(workItemId)) : undefined };
       });
     }, registryLockOptions);
   }

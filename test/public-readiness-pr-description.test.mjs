@@ -859,7 +859,7 @@ test('T-231 authorized draft descriptions publish current runtime and cleanup fa
   const peerSourceRevision = await peer.runGit('rev-parse', 'HEAD');
   const startup = enabled => f.handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-  }, { env: enabled ? { SDLC_AUTO_DOC_REVIEW: '1' } : {} });
+  }, { startup: { unattended: enabled } });
   await startup(true);
   await orient(f);
   const { cycle } = await f.validation.startCycle(f.store, {

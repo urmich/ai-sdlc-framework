@@ -854,7 +854,8 @@ export async function candidateReviewBase(metadata, member, revision, records, p
   if (!targetRef) {
     const resolved = boundDefaultBranch(member, config, records, selected);
     requireThat(resolved.resolved, 'EVIDENCE',
-      why(`no known intended or default target branch: ${resolved.reason}`));
+      why(`no known intended or default target branch: ${resolved.reason}. ` +
+        'Set "defaultBranch" in .sdlc/config.json'));
     targetRef = resolved.branchRef;
   }
   if (targetRef === member.branch) {

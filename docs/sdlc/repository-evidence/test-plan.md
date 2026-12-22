@@ -13,8 +13,8 @@ contact a live provider, push, publish, create a PR, dispatch a remote workflow,
 change the real checkout's Git remotes, or change a hosted repository's settings.
 Tests may add, rename, or change remotes only inside their own disposable
 repositories. The 29 tests include 27 local pre-review checks and two review
-checks. The Status column reflects the active validation cycle; a planned
-test or a passing fixture does not count as live-provider proof.
+checks. The Status column is the last recorded result; the result for a commit is
+in its CI run. A passing fixture does not prove how a real provider behaves.
 
 Concurrent monitor-attachment fixtures retain both initial outcomes before
 retrying only an explicit `LOCK_BUSY` result after the competing owner has
@@ -144,7 +144,7 @@ command fails the fixture. Each test awaits and verifies cleanup of its owned
 files, workers, processes, locks, clocks, and adapter registrations even after
 an injected failure; tests pass independently and in any order.
 
-## Execution order after implementation
+## Execution order
 
 1. **Unit tests first:**
 
@@ -180,16 +180,5 @@ an injected failure; tests pass independently and in any order.
    distribution scenario requiring unavailable network isolation or a missing
    candidate launcher is `NotRun`, with a separate blocker explanation.
 
-6. **Independent reviews:** Review Requirements, Test Plan, Technical Design,
-   and the exact tested code with GPT-6 Astra xhigh. Fix blocking findings and
-   repeat the affected checks and review.
-
-7. **Built-in candidate review:** After all required local pre-review tests
-   pass, run GitHub Copilot CLI `/review`. Any candidate change restarts the
-   unit-first sequence and candidate review.
-
-## Current result
-
-Read the Status column and current `sdlc status` for the active cycle.
-Results from superseded candidates remain history. This plan and its local
-fixture results do not authorize remote work.
+6. **Review:** After the tests pass, run `/review`. A change after it needs the
+   tests and the review again.

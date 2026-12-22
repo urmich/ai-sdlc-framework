@@ -161,7 +161,7 @@ export const validationDeclarations = {
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
-    "reason": "PR-only integration and contract checks for autonomous review, audit provenance, trust boundaries, real Git worktree isolation, and packaged documentation/inventory consistency.",
+    "reason": "PR-only integration and contract checks for automatic review, audit provenance, trust boundaries, real Git worktree isolation, and packaged documentation/inventory consistency.",
     "prerequisites": ["Node >=22", "Git"]
   }],
   "groups": [
@@ -186,9 +186,6 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  AUTO_DOC_REVIEW_ENV,
-  DOC_REVIEW_MODEL_ENV,
-  DOC_REVIEW_REASONING_EFFORT_ENV,
   activeStartupGeneration,
   prepareDocReview,
   candidateReviewStatus,
@@ -234,10 +231,10 @@ async function enableAutoDocReview(f, { sessionId = f.sessionId, model = 'gpt-6.
     cwd: f.repo,
     source,
   }, {
-    env: {
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      ...(model ? { [DOC_REVIEW_MODEL_ENV]: model } : {}),
-      ...(effort ? { [DOC_REVIEW_REASONING_EFFORT_ENV]: effort } : {}),
+    startup: {
+      unattended: true,
+      ...(model ? { model } : {}),
+      ...(effort ? { reasoningEffort: effort } : {}),
     },
   });
 }
@@ -589,7 +586,7 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
     limit: 1,
   });
   assert.equal(pagedStatus.workItemId, f.workItemId);
-  assert.match(pagedStatus.activeTask, /autonomous document review/u);
+  assert.match(pagedStatus.activeTask, /automatic document review/u);
   assert.ok(Array.isArray(pagedStatus.items));
   assert.match(pagedStatus.detailCommand ?? '', new RegExp(`--session ${f.sessionId}`, 'u'));
 
@@ -655,11 +652,11 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
   assert.ok(activeDocReviews.length <= 2, `Expected superseded doc-reviews archived, found ${activeDocReviews.length}`);
   assert.ok(Buffer.byteLength(JSON.stringify(state.records), 'utf8') < LIMITS.workingSet);
 
-  // Clean pass unlocks requirements -> test-design and persists autonomous checkpoint activeTask (M10)
+  // Clean pass unlocks requirements -> test-design and persists automatic checkpoint activeTask (M10)
   await delegatedAdvance(f, 'requirements', 'test-design');
   const tdPhaseState = await f.store.load(f.workItemId);
   assert.equal(tdPhaseState.checkpoint.phase, 'test-design');
-  assert.match(tdPhaseState.checkpoint.activeTask, /autonomous document review/u);
+  assert.match(tdPhaseState.checkpoint.activeTask, /automatic document review/u);
   // Disabled/interactive status still projects interactive activeTask
   const interactiveStatus = await status(f.store, f.workItemId);
   assert.match(interactiveStatus.activeTask, /user completion review/u);
@@ -953,7 +950,7 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
     drainPendingDocReviewFailuresInTx(fReg.store, tx, fReg.workItemId, new Map()), { allowRecoveryRequired: true });
   assert.deepEqual(settledIds, [queuedModel.failures[0].id]);
   // Resume after the first recovery committed fallback state but before it removed the queue entry.
-  assert.match((await resumeFixture()).nextAction, /Retry the prepared autonomous review once \(model-unavailable\); use model=gemini-4-neon/u);
+  assert.match((await resumeFixture()).nextAction, /Retry the prepared automatic review once \(model-unavailable\); use model=gemini-4-neon/u);
   await handleHook(fReg.store, 'postToolUse', {
     sessionId: fReg.sessionId, cwd: fReg.repo, toolName: 'task',
     toolArgs: { agent_type: 'code-review', prompt: rejectedModel.dispatchPlan.prompt, model: 'gemini-4-neon' },
@@ -1369,7 +1366,7 @@ test('T-223 final 3-document cross-review loop and transition to coding', async 
     workItemId: fMulti.workItemId, sessionId: fMulti.sessionId, scope: 'per-doc', role: 'technical-design',
   });
   assert.match((await status(fMulti.store, fMulti.workItemId, { sessionId: fMulti.sessionId })).nextAction,
-    /Complete the prepared autonomous technical-design review/u);
+    /Complete the prepared automatic technical-design review/u);
   await assert.rejects(() => delegatedAdvance(fMulti, 'technical-design', 'coding'), /open document review/u);
 });
 
@@ -1481,7 +1478,7 @@ test('T-224 delegated-review provenance, audit checks, stale-snapshot and isolat
   await f.runGit('add', '.');
   const { trailers: trailerText } = await formatAudit(f.store, f.workItemId);
   assert.ok(trailerText.length > 0);
-  await f.runGit('commit', '-m', `feat: autonomous spec approvals\n\n${trailerText}`);
+  await f.runGit('commit', '-m', `feat: automatic spec approvals\n\n${trailerText}`);
   const commitSha = await f.runGit('rev-parse', 'HEAD');
   await recordAudit(f.store, { workItemId: f.workItemId, repositoryId: 'primary', commit: commitSha });
   const assertProvenanceChecks = async (verdict, exitCode) => {
@@ -1495,12 +1492,12 @@ test('T-224 delegated-review provenance, audit checks, stale-snapshot and isolat
     }
   };
 
-  // 1. Verified: stays verified even after a later host sessionStart resume disables autonomous mode
+  // 1. Verified: stays verified even after a later host sessionStart resume disables automatic mode
   await handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId,
     cwd: f.repo,
     source: 'resume',
-  }, { env: { [AUTO_DOC_REVIEW_ENV]: '0' } });
+  }, { startup: { unattended: false } });
   await assertProvenanceChecks('satisfied', 0);
 
   // Verified is necessary, not sufficient: even when delegated provenance is verified,
@@ -1559,10 +1556,10 @@ test('T-224 delegated-review provenance, audit checks, stale-snapshot and isolat
       cwd: f.repo,
       source: 'resume',
     }, {
-      env: {
-        [AUTO_DOC_REVIEW_ENV]: '1',
-        [DOC_REVIEW_MODEL_ENV]: i % 2 === 0 ? 'gpt-6.3-astra' : `alt-model-${i}`,
-        [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max',
+      startup: {
+        unattended: true,
+        model: i % 2 === 0 ? 'gpt-6.3-astra' : `alt-model-${i}`,
+        reasoningEffort: 'max',
       },
     });
   }
@@ -1751,10 +1748,10 @@ test('T-224 delegated-review provenance, audit checks, stale-snapshot and isolat
   await handleHook(fCross.store, 'sessionStart', {
     sessionId: sessionB, cwd: fCross.repo, source: 'startup',
   }, {
-    env: {
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'high',
+    startup: {
+      unattended: true,
+      model: 'gpt-6.3-astra',
+      reasoningEffort: 'high',
     },
   });
   await resume(fCross.store, { workItemId: fCross.workItemId, sessionId: sessionB, cwd: fCross.repo });
@@ -1880,7 +1877,7 @@ test('T-224 delegated-review provenance, audit checks, stale-snapshot and isolat
   assert.equal(nextApproval.delegatedDocReview.authoritativeReviewId, nextReview.id);
   assert.equal((await fCross.store.load(fCross.workItemId)).checkpoint.phase, 'technical-design');
 
-  // 4. Ambient SDLC_AUTO_DOC_REVIEW=1 on CLI never bypasses an interactive session
+  // 4. A session that started with a person cannot use automatic reviews
   const fInteractive = await fixture(t);
   const reqInt = await artifact(fInteractive, 'requirements', REQ_DOC);
   await registerArtifact(fInteractive.store, {
@@ -1888,20 +1885,13 @@ test('T-224 delegated-review provenance, audit checks, stale-snapshot and isolat
   });
   await handleHook(fInteractive.store, 'sessionStart', {
     sessionId: fInteractive.sessionId, cwd: fInteractive.repo, source: 'startup',
-  }, { env: {} });
-  const prevEnv = process.env[AUTO_DOC_REVIEW_ENV];
-  process.env[AUTO_DOC_REVIEW_ENV] = '1';
-  try {
-    await assert.rejects(() => prepareDocReview(fInteractive.store, {
-      workItemId: fInteractive.workItemId,
-      sessionId: fInteractive.sessionId,
-      scope: 'per-doc',
-      role: 'requirements',
-    }), /not enabled in the credited startup session/u);
-  } finally {
-    if (prevEnv === undefined) delete process.env[AUTO_DOC_REVIEW_ENV];
-    else process.env[AUTO_DOC_REVIEW_ENV] = prevEnv;
-  }
+  }, { startup: { unattended: false } });
+  await assert.rejects(() => prepareDocReview(fInteractive.store, {
+    workItemId: fInteractive.workItemId,
+    sessionId: fInteractive.sessionId,
+    scope: 'per-doc',
+    role: 'requirements',
+  }), /not on in the credited startup session/u);
 });
 
 test('T-225 trust-boundary enforcement for external and downstream actions', async t => {
@@ -1948,7 +1938,7 @@ test('T-225 trust-boundary enforcement for external and downstream actions', asy
     sessionId: f.sessionId,
     cwd: f.repo,
     source: 'startup',
-  }, { env: { [AUTO_DOC_REVIEW_ENV]: '1' } });
+  }, { startup: { unattended: true } });
   const afterUncredited = await readJson(f.store.sessionPath(f.sessionId));
   assert.equal(afterUncredited.autoDocReview?.activeGenerationId ?? null, null);
   await orient(f);
@@ -1957,18 +1947,18 @@ test('T-225 trust-boundary enforcement for external and downstream actions', asy
     sessionId: f.sessionId,
     scope: 'per-doc',
     role: 'requirements',
-  }), /not enabled in the credited startup session/u);
+  }), /not on in the credited startup session/u);
   await assert.rejects(() => prepareDecision(f.store, {
     workItemId: f.workItemId, sessionId: f.sessionId, kind: 'approval', delegated: true,
     effect: { transition: { from: 'requirements', to: 'test-design' } },
   }), {
-    code: 'PROVENANCE', message: 'Autonomous document review mode is not enabled in the credited startup session',
+    code: 'PROVENANCE', message: 'Unattended mode is not on in the credited startup session',
   });
   const denied = await f.store.load(f.workItemId);
   assert.equal(denied.checkpoint.phase, 'requirements');
   assert.equal(denied.records.some(record => record.effect?.transition?.to === 'test-design'), false);
 
-  // 2. Even in a legitimately enabled autonomous session, delegated mode NEVER authorizes external/downstream actions
+  // 2. Even in a legitimately enabled automatic session, delegated mode NEVER authorizes external/downstream actions
   const f2 = await fixture(t, { linkedWorktree: true });
   await setupAutonomousWorkItemThroughTechnicalDesign(f2);
   await passPerDocReview(f2, 'technical-design');
@@ -2039,18 +2029,34 @@ test('T-225 trust-boundary enforcement for external and downstream actions', asy
 });
 
 test('T-226 instructions, skills, docs and inventory contract', async () => {
-  // 1. Verify instructions, lifecycle-intent, template, skills, and docs consistency (including explicit --role)
+  // 1. One installed guide holds the unattended workflow. Everything loaded by an ordinary session only points to it.
+  const POINTER = /\{\{UNATTENDED_INSTRUCTIONS\}\}/u;
   const checks = [
-    ['assets/instructions.md', [/SDLC_AUTO_DOC_REVIEW/u, /SDLC_DOC_REVIEW_MODEL/u, /SDLC_DOC_REVIEW_REASONING_EFFORT/u, /doc-review prepare --scope per-doc --role/u, /final-3doc/u, /--delegated/u]],
-    ['assets/lifecycle-intent.md', [/SDLC_AUTO_DOC_REVIEW/u, /final holistic 3-doc review/iu]],
-    ['assets/templates/technical-design.md', [/SDLC_AUTO_DOC_REVIEW/u, /final 3-doc review/iu]],
-    ['assets/skills/sdlc/SKILL.md', [/SDLC_AUTO_DOC_REVIEW/u, /doc-review/u]],
-    ['assets/skills/sdlc-requirements/SKILL.md', [/SDLC_AUTO_DOC_REVIEW/u, /doc-review prepare --scope per-doc --role requirements/u]],
-    ['assets/skills/sdlc-test-design/SKILL.md', [/SDLC_AUTO_DOC_REVIEW/u, /doc-review prepare --scope per-doc --role test-plan/u]],
-    ['assets/skills/sdlc-technical-design/SKILL.md', [/SDLC_AUTO_DOC_REVIEW/u, /final-3doc/u]],
-    ['docs/reference/cli.md', [/SDLC_AUTO_DOC_REVIEW/u, /SDLC_DOC_REVIEW_MODEL/u, /SDLC_DOC_REVIEW_REASONING_EFFORT/u, /doc-review prepare/u, /doc-review finalize/u, /--delegated/u]],
-    ['docs/usage/README.md', [/SDLC_AUTO_DOC_REVIEW/u, /\]\(unattended\.md\)/u]],
-    ['docs/usage/unattended.md', [/SDLC_AUTO_DOC_REVIEW=1 copilot/u, /\$env:SDLC_AUTO_DOC_REVIEW = "1"/u, /final-3doc/u,
+    ['assets/instructions/unattended.md', [/only in a session whose start message says that unattended mode\s+is on/u,
+      /The launch prompt is the only user input/u, /git -C <repo> worktree add/u, /git ls-remote --symref origin HEAD/u,
+      /--scope per-doc --role requirements/u, /--scope per-doc --role test-plan/u, /--scope per-doc --role technical-design/u,
+      /--scope final-3doc/u, /candidate-review/u, /--delegated/u, /use the reported fallback once/u,
+      /Inspect the session's enabled tools, subagents and\s+plugins\. Choose a fresh, independent, read-only capability by what it can\s+review, not by its name/u,
+      /Choose the target and scenario from the\s+repository instructions or the work item/u,
+      /Verify access and authority\. If either is missing, do not start/u,
+      /Run `sdlc test run`/u, /pr runtime-report/u, /Always clean up what the test created/u,
+      /open the draft with that\s+exact body using your own authorized Git and provider tools/u, /Never merge/u]],
+    ['assets/instructions.md', [POINTER]],
+    ['assets/lifecycle-intent.md', [/unattended mode/iu]],
+    ['assets/templates/technical-design.md', [/unattended/iu]],
+    ['assets/skills/sdlc/SKILL.md', [POINTER]],
+    ['assets/skills/sdlc-requirements/SKILL.md', [POINTER]],
+    ['assets/skills/sdlc-test-design/SKILL.md', [POINTER,
+      /`Command`: the exact shell command\s+that runs it from the repository root and exits with 0 only if it passes/u]],
+    ['assets/skills/sdlc-technical-design/SKILL.md', [POINTER]],
+    ['assets/skills/sdlc-coding/SKILL.md', [POINTER,
+      /`sdlc test run`/u]],
+    ['assets/instructions/reviewing.md', [
+      /Check that each planned `Command` runs the test it is planned for and exits\s+with a failure when that test fails/u]],
+    ['docs/reference/cli.md', [/unattended on/u, /--reasoning-effort/u, /doc-review prepare/u, /doc-review finalize/u, /--delegated/u]],
+    ['docs/usage/README.md', [/\]\(unattended\.md\)/u]],
+    ['docs/usage/unattended.md', [/npx ai-sdlc-framework@latest unattended on/u, /copilot --autopilot --yolo -p/u,
+      /"attended": false/u, /--home/u, /final-3doc/u,
       /images\/ai-sdlc-framework-unattended\.svg/u, /\*\*R1 Requirements\*\*[\s\S]*\*\*R5 Code\*\*/u,
       /git fetch --unshallow/u, /worktree release/u, /never merges/u]],
     ['README.md', [/docs\/images\/ai-sdlc-framework-unattended\.svg/u, /\]\(docs\/usage\/unattended\.md\)/u]],
@@ -2059,36 +2065,18 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
     ['docs/architecture/README.md', [/Delegated document approval/u, /\]\(\.\.\/usage\/unattended\.md\)/u]],
     ['docs/architecture/design-overview.md', [/\]\(\.\.\/usage\/unattended\.md\)/u]],
     ['docs/sdlc/README.md', [/auto-doc-review\/requirements\.md/u, /auto-doc-review\/test-plan\.md/u, /auto-doc-review\/technical-design\.md/u]],
-    ['assets/instructions/reviewing.md', [
-      /candidate-review/u, /read.*access/su,
-      /For `per-doc`, critique the applicable role: Requirements scope and measurable\s+acceptance, Test Plan coverage and realistic evidence, or Technical Design\s+feasibility and failure handling/u,
-      /Check that each planned `Command` runs the test it is planned for and exits\s+with a failure when that test fails/u,
-      /For `final-3doc`, check traceability and consistency across\s+all three roles and bound repositories\. For candidate Review, assess the\s+implementation diff and tests/u,
-      /Inspect the current session's enabled tools, configured subagents and exposed\s+capabilities of installed plugins\. Choose by verified function and independence\s+from authorship, not a fixed command, agent, plugin, or vendor name/u,
-    ]],
-    ['assets/skills/sdlc-coding/SKILL.md', [
-      /candidate-review/u, /pr runtime-report/u,
-      /select a relevant runtime target and representative behavior\s+from repository instructions, the work item or agent context, or another\s+authoritative work source/u,
-      /verify access and authority, and attempt/u,
-      /cannot be verified, do not start setup or\s+dispatch the test/u,
-      /`sdlc test run` runs the\s+planned commands in that order and records the results/u,
-      /then push and open the draft with your own authorized Git\s+and provider tools/u,
-    ]],
-    ['assets/skills/sdlc-test-design/SKILL.md', [
-      /`Command`: the exact shell command\s+that runs it from the repository root and exits with 0 only if it passes/u,
-    ]],
-    ['assets/instructions/testing.md', [
-      /sign-off/u, /draft/u, /teardown/u,
-      /authoritative work\s+source to select the runtime and scenario/u,
-      /Verify capability\s+and authority before execution/u,
-      /cannot be accessed or authorized, do not start setup or\s+dispatch the test/u,
-    ]],
   ];
   for (const [rel, patterns] of checks) {
     const content = await fs.readFile(path.join(repositoryRoot, rel), 'utf8');
     for (const pattern of patterns) {
       assert.match(content, pattern, `Missing ${pattern} in ${rel}`);
     }
+  }
+  // The variables of an earlier design, and the details of the guide, stay out of what every session loads.
+  for (const rel of ['instructions.md', 'lifecycle-intent.md', ...['sdlc', 'sdlc-requirements', 'sdlc-test-design',
+    'sdlc-technical-design', 'sdlc-coding'].map(skill => `skills/${skill}/SKILL.md`)]) {
+    assert.doesNotMatch(await fs.readFile(path.join(repositoryRoot, 'assets', rel), 'utf8'),
+      /SDLC_AUTO_DOC_REVIEW|doc-review (?:prepare|finalize)|final-3doc|--delegated/u, rel);
   }
   const commonInstructions = await fs.readFile(path.join(repositoryRoot, 'assets/instructions.md'), 'utf8');
   const parallelGuidance = commonInstructions.split(/\r?\n\r?\n/u).find(paragraph =>
@@ -2111,7 +2099,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       `The installed guidance contract must cover ${condition}`);
   }
   const allConditions = new Set(parsedReq.flatMap(item => item.conditions));
-  assert.equal(allConditions.size, 54);
+  assert.equal(allConditions.size, 55);
   const coveredWithoutReview = new Set(
     parsedTp
       .filter(row => row.id !== 'T-228' && row.id !== 'T-229')
@@ -4418,7 +4406,7 @@ test('T-234 automatic writers use a dedicated worktree and feature branch', asyn
   const recover = f => resume(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, cwd: f.repo });
   const interactive = f => handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-  }, { env: {} });
+  }, { startup: { unattended: false } });
   const manifestPath = f => path.join(f.repo, '.sdlc', 'work-items', `${f.workItemId}.json`);
 
   await t.test('the primary checkout supports interactive binding and reads but not automatic init or resume', async t => {

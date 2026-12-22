@@ -909,7 +909,7 @@ test('T-234 interactive Test Plan synchronization rejects a reserved replacement
   await move(peer.mainRepo, peer.repo, secondary.repo);
   const peerSession = { sessionId: peer.sessionId, cwd: secondary.repo };
   await handleHook(peer.store, 'sessionStart', { ...peerSession, source: 'startup' },
-    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+    { startup: { unattended: true } });
   await captureUserInput(peer.store, { sessionId: peer.sessionId, input: 'Create the separate automatic work item.' });
   await peer.store.init({ ...peerSession, workItemId: 'wi-peer', repositoryId: 'primary' });
   await document(secondary.repo, relative, secondaryPlan);
@@ -968,7 +968,7 @@ async function preparePeerAdmission(f) {
   const peer = new Store(path.join(f.root, 'peer-home'));
   const session = { sessionId: 'session-peer', cwd: f.repo };
   await handleHook(peer, 'sessionStart', { ...session, source: 'startup' },
-    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+    { startup: { unattended: true } });
   await captureUserInput(peer, { sessionId: session.sessionId, input: 'Create the separate automatic work item.' });
   return { peer, admit: () => peer.init({ ...session, workItemId: 'wi-peer', repositoryId: 'primary' }) };
 }
@@ -1213,10 +1213,10 @@ async function exerciseDelayedPlanSync(t, { optedOut = false, replaceCoordinator
   const session = { sessionId: f.sessionId, cwd: f.repo };
   const recover = () => resume(f.store, { ...session, workItemId: f.workItemId });
   await handleHook(f.store, 'sessionStart', { ...session, source: 'startup' },
-    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+    { startup: { unattended: true } });
   await recover();
   if (optedOut) {
-    await handleHook(f.store, 'sessionStart', { ...session, source: 'resume' }, { env: {} });
+    await handleHook(f.store, 'sessionStart', { ...session, source: 'resume' }, { startup: { unattended: false } });
     await recover();
   }
   const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
@@ -1363,10 +1363,10 @@ async function exerciseDelayedHostedPlanSync(t, {
     revision: sourceRevision, defaultBranchRef: 'refs/heads/main', observedAt,
     evidenceRef: 'fixture:secondary-checkout' });
   await handleHook(store, 'sessionStart', { ...session, source: 'startup' },
-    { env: { SDLC_AUTO_DOC_REVIEW: '1' } });
+    { startup: { unattended: true } });
   await recover();
   // Use interactive Review and retain both automatic worktree reservations.
-  await handleHook(store, 'sessionStart', { ...session, source: 'resume' }, { env: {} });
+  await handleHook(store, 'sessionStart', { ...session, source: 'resume' }, { startup: { unattended: false } });
   await recover();
   const { cycle } = await startCycle(store, { workItemId, sessionId, configDigest,
     cause: 'Verify the hosted deployment' });

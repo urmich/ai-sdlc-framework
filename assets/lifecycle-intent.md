@@ -40,18 +40,8 @@ framework-specific vocabulary.
 ## State boundary
 
 Text interpretation never creates approval, completion, managed credit, or an
-override event. Interactive mode uses the existing receipt-bound decisions.
-When `SDLC_AUTO_DOC_REVIEW` is enabled at `sessionStart`, the delegated
-exception to FR-003 covers only `requirements -> test-design`,
-`test-design -> technical-design`, and `technical-design -> coding`
-transitions bound to passing `sdlc doc-review` records. This is a
-startup-configured mode, not a stage override: all three document phases and
-the final holistic 3-doc review still execute before Coding.
-
-Automatic candidate Review is separate. Its current-cycle result must come from
-an observed, independent code review of the frozen, locally validated candidate,
-not a document approval or a fabricated user receipt. A clean result and current
-passing runtime evidence contribute to ready-to-merge sign-off; neither gives
-authority to publish a PR, push, approve, merge, bypass policy or deploy.
-If no matching decision or required evidence exists, permitted user-directed
-work may continue unmanaged without falsifying lifecycle state.
+override event. Managed state changes still require the framework's
+receipt-bound decision process. Unattended mode is a setting of the user, not a
+stage override: every stage and review still takes place, and only the reviews
+named in its guide replace the user's approval. If no matching decision exists, requested work
+may continue unmanaged without falsifying lifecycle state.

@@ -1568,48 +1568,47 @@ test('T-42 README documents cross-platform npm migration and complete maintenanc
   assert.ok(markdownLinks(readme).links.includes('docs/installation/README.md'),
     'README must link to the installation guide regardless of link wording');
   const installation = await fs.readFile('docs/installation/README.md', 'utf8');
-  const migrationStart = installation.indexOf('### Clean migration from the private or an earlier installation');
-  assert.ok(migrationStart >= 0);
-  const migrationEnd = installation.indexOf('For a repository on a UNC share', migrationStart);
-  assert.ok(migrationEnd > migrationStart);
-  const migration = installation.slice(migrationStart, migrationEnd);
+  const platforms = ['Windows', 'macOS', 'Linux'];
+  const heading = text => installation.indexOf(`\n${text}\n`);
+  const next = installation.indexOf('\n## ', heading('## Linux') + 1);
+  const chapters = platforms.map((platform, index) => {
+    const start = heading(`## ${platform}`);
+    const end = index + 1 < platforms.length ? heading(`## ${platforms[index + 1]}`) : next;
+    assert.ok(start >= 0 && end > start, platform);
+    return installation.slice(start, end);
+  });
   const commands = section => [...section.matchAll(
-    /^```(?:sh|powershell|bat)\r?\n([\s\S]*?)^```/gmu)]
+    /^ *```(?:sh|powershell|bat)\r?\n([\s\S]*?)^ *```/gmu)]
     .map(match => match[1]).join('\n');
-  const migrationCommands = commands(migration);
-  assert.equal((migrationCommands.match(/sdlc install --purge-existing/gu) ?? []).length, 1);
-  assert.match(migrationCommands,
-    /npx --yes --registry=https:\/\/registry\.npmjs\.org --package="ai-sdlc-framework@<release-version>" sdlc install --purge-existing --home "<owned-copilot-home>"/u);
-  assert.match(migration, /Select an\s+exact version from \[Releases\]/u);
-  assert.match(migration, /replace `<release-version>` before running it/u);
-  assert.match(migration, /cross-platform command/iu);
-  assert.match(migration, /postpublication/iu);
-  assert.match(migration, /explicit,[\s\S]*irreversible clean migration/iu);
-  assert.match(migration, /Close every Copilot CLI process first/iu);
-  assert.match(migration, /preserves unrelated[\s\S]*Copilot files/iu);
-  const updateStart = installation.indexOf('## Update the framework');
-  const uninstallStart = installation.indexOf('## Uninstall the framework');
-  const nextStart = installation.indexOf('## What gets installed');
-  assert.ok(updateStart >= 0 && uninstallStart > updateStart && nextStart > uninstallStart);
-  const update = installation.slice(updateStart, uninstallStart);
-  const uninstall = installation.slice(uninstallStart, nextStart);
-  const updateCommands = commands(update);
-  const uninstallCommands = commands(uninstall);
-  for (const platform of ['macOS or Linux', 'Windows PowerShell', 'Windows Command Prompt']) {
-    assert.ok(update.includes(`### Update on ${platform}`), platform);
-    assert.ok(uninstall.includes(`### Uninstall on ${platform}`), platform);
+  // Every system has the same five steps, and every step shows a complete command.
+  const steps = [
+    ['Install on', /^ *npx ai-sdlc-framework@latest install$/mu],
+    ['Check the installation on', /^ *npx ai-sdlc-framework@latest doctor$/mu],
+    ['Update on', /^ *npx ai-sdlc-framework@latest install$/mu],
+    ['Uninstall on', /^ *npx ai-sdlc-framework@latest uninstall$/mu],
+    ['Start over on', /^ *npx ai-sdlc-framework@latest install --purge-existing$/mu],
+  ];
+  for (const [index, platform] of platforms.entries()) {
+    const chapter = chapters[index];
+    const headings = [...chapter.matchAll(/^### (.+)$/gmu)].map(match => match[1]);
+    assert.deepEqual(headings, steps.map(([step]) => `${step} ${platform}`), platform);
+    for (const [step, command] of steps) {
+      const start = chapter.indexOf(`### ${step} ${platform}\n`);
+      const end = chapter.indexOf('\n### ', start + 1);
+      const section = chapter.slice(start, end < 0 ? undefined : end);
+      assert.match(commands(section), command, `${step} ${platform}`);
+      if (!step.startsWith('Start over')) {
+        assert.doesNotMatch(commands(section), /--purge/u, `${step} ${platform} must keep the user's records`);
+      }
+    }
+    const uninstall = chapter.slice(chapter.indexOf('### Uninstall on'), chapter.indexOf('### Start over on'));
+    assert.match(uninstall, /keeps your records in the `runtime` folder/u, `${platform}: name what an uninstall keeps`);
+    const startOver = chapter.slice(chapter.indexOf('### Start over on'));
+    assert.match(startOver, /cannot be undone/iu, platform);
+    assert.match(startOver, /Close Copilot/iu, platform);
   }
-  assert.equal((updateCommands.match(/\bupdate --home\b/gu) ?? []).length, 3);
-  assert.equal((updateCommands.match(/\bdoctor --home\b/gu) ?? []).length, 3);
-  assert.equal((updateCommands.match(/--clobber/gu) ?? []).length, 3);
-  assert.ok(updateCommands.includes('SOURCE_ROOT="$PACKAGE_ROOT/node_modules/ai-sdlc-framework"'));
-  assert.ok(updateCommands.includes('$SourceRoot = Join-Path $PackageRoot "node_modules\\ai-sdlc-framework"'));
-  assert.ok(updateCommands.includes('set "SOURCE_ROOT=%PACKAGE_ROOT%\\node_modules\\ai-sdlc-framework"'));
-  assert.ok(updateCommands.includes('node "$SOURCE_ROOT/bin/sdlc.mjs"'));
-  assert.ok(updateCommands.includes('node (Join-Path $SourceRoot "bin\\sdlc.mjs")'));
-  assert.ok(updateCommands.includes('node "%SOURCE_ROOT%\\bin\\sdlc.mjs" update'));
-  assert.doesNotMatch(updateCommands, /\buninstall --home\b/u);
-  assert.equal((uninstallCommands.match(/\buninstall --home\b/gu) ?? []).length, 3);
-  assert.doesNotMatch(uninstallCommands, /\bupdate --home\b/u);
-  assert.match(uninstall, /always retains[\s\S]*sdlc\/runtime/iu);
+  for (const section of ['Use another home folder', 'Install a fixed version', 'Install offline', 'Install without npm']) {
+    assert.ok(heading(`## ${section}`) >= 0, section);
+  }
+  assert.match(installation, /--home/u);
 });

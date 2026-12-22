@@ -1,308 +1,173 @@
-# Requirements: Autonomous startup-driven document review and approval
+# Requirements: Unattended mode
 
-Status: Draft for Requirements review and Test Design approval.
+Status: Implemented. See the [technical design](technical-design.md) and the
+[test plan](test-plan.md).
 
 ## Overview
 
-Today, AI SDLC Framework pauses at each specification phase
-(**Requirements → Test Plan → Technical Design → Coding**) to wait for an
-explicit human approval prompt (`userPromptSubmitted` or `ask_user` receipt).
-When an autonomous agent runs unattended—where there is no human at the
-terminal to review each document and type approval prompts—the framework still
-needs to provide its structured thinking guardrails without stalling on human
-input.
+The framework normally waits for the user's approval after Requirements, Test Plan
+and Technical Design, and before Review. When nobody is at the terminal, for example
+in a scheduled run, that wait never ends.
 
-This feature introduces an opt-in, startup-configured **autonomous document
-review and approval mode** controlled via environment variables at Copilot CLI
-startup. When enabled, the agent drives creation of each specification document,
-critically reviews each document using a dedicated review subagent configured
-with the user's chosen model and reasoning effort (falling back to the session
-model if a parameter is invalid, unavailable, or unsupported), fixes all
-findings in a loop until clean, performs a final holistic cross-document review
-across all three documents together until clean, and then proceeds seamlessly
-into Coding.
+In unattended mode an independent reviewer checks each document, then all three
+together, and later the code. The agent fixes the findings and repeats the review
+until it passes. A passing document review replaces the user's approval for the three
+specification phases, a narrow exception to core `FR-003`. The run ends at a draft
+pull request.
 
-This capability defines a narrow, opt-in delegated exception to core `FR-003`
-(user-only phase advancement) strictly for the three specification-phase
-transitions (`requirements → test-design`, `test-design → technical-design`,
-and `technical-design → coding`) when automatic mode is enabled at host
-startup. Automatic mode also requires artifact-appropriate review, independent
-candidate code review, and runtime evidence before the agent can sign off a PR.
-It does not grant external permissions or change the interactive path.
+The user switches the mode on once. It applies only to sessions that start without a
+person. It grants no external permission, and sessions with a person work as before.
 
-## FR-220: Startup environment-variable signal for autonomous document review
+## FR-220: The user decides whether sessions may run unattended
 
-Allow the user (or launcher) to opt into autonomous document review and
-approval at Copilot CLI startup using standard environment variables, while
-preserving existing interactive human-approval behavior by default.
+Let the user allow unattended runs with one saved setting, and apply it only when
+nobody is at the terminal. The agent can neither decide this nor change it.
 
 **Definition of Done**
 
-- AC-220.1: Three startup environment variables are defined and recognized by
-  the framework: `SDLC_AUTO_DOC_REVIEW` (enables autonomous document review
-  mode when set to a truthy value `1`, `true`, `yes`, or `on`, case-insensitive;
-  unset, empty, falsy values `0`, `false`, `no`, or `off`, and unrecognized
-  values safely keep standard interactive human-approval mode unchanged and
-  ignore reviewer model/effort variables), `SDLC_DOC_REVIEW_MODEL` (optional
-  reviewer model identifier to pass to the dedicated review subagent), and
-  `SDLC_DOC_REVIEW_REASONING_EFFORT` (optional reviewer reasoning effort level
-  to pass to the dedicated review subagent).
-- AC-220.2: On host `sessionStart` (both initial `startup` and host `resume`),
-  the framework hook reads these environment variables, persists an **immutable
-  startup generation** (normalized autonomous-review config + config digest)
-  while updating the session's active generation pointer, and includes clear,
-  concise startup guidance in `additionalContext` when active (and does not
-  alter interactive startup guidance when disabled). Delegated transitions
-  trust only the session state persisted by a credited host `sessionStart`
-  hook—never ambient `SDLC_AUTO_DOC_REVIEW` passed on later CLI commands.
-  `gate.mjs` classifies agent-authored shell invocations of
-  `sdlc hook sessionStart` as unmanaged (recording `unmanagedInputHookRequests`
-  while preserving public advisory `{}` output), and the `sessionStart`
-  startup-state writer itself rejects uncredited invocations so an agent cannot
-  self-enable or mutate autonomous startup config.
-- AC-220.3: The session's active autonomous-review configuration and mode-aware
-  next-action guidance (`src/recovery.mjs` `nextAction()`) are inspectable via
-  `sdlc status` when a session is identified (`--session` / `SDLC_SESSION_ID`,
-  omitted cleanly when no session is provided), and are preserved across
-  `preCompact` / `sdlc resume` within the same session while staying within the
-  1536-byte `LIMITS.context` budget. A subsequent host `sessionStart` with
-  `source: 'resume'` updates the active enablement/model/effort for future
-  actions while preserving earlier immutable startup generations so historical
-  delegated approvals remain auditable.
-- AC-220.4: When `SDLC_AUTO_DOC_REVIEW` is unset or disabled (including after a
-  host `sessionStart` resume that disables it), all existing interactive
-  approval requirements, receipts, hooks, and CLI behaviors apply without
-  regression.
+- AC-220.1: `sdlc unattended on` saves the setting in the framework home, `off`
+  reverses it, and `status` shows it. It is off by default. `on` accepts an optional
+  reviewer model and reasoning effort. An invalid value, a home without an installed
+  framework, and a call from an agent's shell are refused and change nothing. Each
+  home has its own setting, and updates keep it.
+- AC-220.2: The `sessionStart` hook applies the setting only to a session that
+  starts without a person, and stores the result with the session. It recognizes such
+  a session from how the agent CLI was started. If it cannot tell, the mode stays off
+  and the start message says so. Later commands trust only the stored result, never a
+  variable or a hook call by the agent. The start message of an unattended session
+  names the guidance to read.
+- AC-220.3: `sdlc status` and `sdlc resume` show the session's mode and the matching
+  next action, also after compaction and within the 1,536-byte context limit. A
+  resumed session is decided again. Earlier approvals stay verifiable.
+- AC-220.4: With the setting off, or with a person at the terminal, every approval,
+  receipt, hook and command works as before. A person who resumes an unattended
+  session gets the approvals back.
+- AC-220.5: The mode does not depend on one agent CLI. A program that calls the
+  framework's hooks itself states in the `sessionStart` payload whether a person is
+  attending. Supporting another agent CLI needs only the way to recognize its
+  process and its start options.
 
-## FR-221: Agent-driven per-document creation and critical review loop
+## FR-221: Review each specification document
 
-When autonomous document review mode is active, drive creation and critical
-review of each specification document (**Requirements**, **Test Plan**,
-**Technical Design**) until all review feedback is settled before advancing.
+The agent creates each document and has it reviewed until no blocking finding is
+left, before it moves to the next one.
 
 **Definition of Done**
 
-- AC-221.1: In autonomous mode, when the agent initiates development work
-  (without waiting for a human to type phase-approval prompts), the framework
-  guides it to create and register each canonical document in phase order:
-  Requirements (`requirements`), Test Plan (`test-plan`), then Technical Design
-  (`technical-design`).
-- AC-221.2: Before dispatching a **dedicated review subagent** with fresh
-  context to critically review the complete registered document set for a role
-  against its phase quality criteria (completeness, clarity, observable
-  acceptance conditions / DoDs, edge cases, constraints, testability, and
-  traceability), the agent captures an **immutable review-attempt identity**
-  (`attemptId`) recording the complete input snapshot set across all bound
-  member repositories and `artifactId`s. Repeated distinct read-only review
-  subagent invocations (`task`) and document-review CLI commands are recognized
-  by `gate.mjs` so unbounded review loops never trip
-  `unmanagedFingerprintOverflow` or taint subsequent session operations.
-- AC-221.3: If the review subagent reports blocking findings
-  (`ChangesRequired`), the agent updates the document(s), re-registers updated
-  digests, prepares a fresh `attemptId`, and invokes a fresh review subagent
-  again. This fix-and-re-review loop continues without an artificial iteration
-  cap through the focused-then-full sequence in FR-229 until the review
-  subagent reports a clean full pass (`Passed`, zero blocking findings). If
-  the review subagent fails at runtime (timeout, tool error,
-  malformed/non-verdict output, or session-default fallback failure), the
-  framework records `Blocked` against that `attemptId` and halts/surfaces the
-  error rather than looping indefinitely or fabricating `Passed`. Any newer
-  finalized `ChangesRequired` or `Blocked` verdict supersedes an earlier
-  `Passed` review even for unchanged snapshots and invalidates pending
-  delegated decisions.
-- AC-221.4: A delegated phase transition (`requirements → test-design` or
-  `test-design → technical-design`) is not permitted until
-  the **latest authoritative finalized** per-document review for that role is
-  `Passed` and its pre-dispatch input snapshot set matches the complete current
-  registered and on-disk snapshot set across all bound member repositories and
-  `artifactId`s. An actual user may explicitly elect to approve the current
-  phase themselves through the ordinary receipt-backed flow. This is a
-  human decision, not delegated review credit or an automatic fallback, and
-  does not require a separate framework override decision.
+- AC-221.1: The agent creates and registers Requirements, Test Plan and Technical
+  Design in this order, without waiting for the user.
+- AC-221.2: Before each review the framework freezes the complete set of registered
+  documents for that role, from all bound repositories, under a new attempt ID. A
+  sub-agent with fresh context reviews exactly that set for completeness, clarity,
+  measurable conditions, edge cases, testability and traceability. Repeated reviews
+  do not use up the budget for unmanaged tool calls.
+- AC-221.3: After blocking findings (`ChangesRequired`) the agent fixes the document,
+  registers it again and starts a new attempt in the order of FR-229. The number of
+  rounds is not limited. A reviewer that times out, fails or returns no valid verdict
+  is recorded as `Blocked` and reported. It is never a pass. A newer
+  `ChangesRequired` or `Blocked` cancels an earlier `Passed`, even for unchanged
+  documents, and any pending approval that relied on it.
+- AC-221.4: Test Design and Technical Design open only if the latest review of the
+  previous document is `Passed` and nothing changed since that review started. The
+  user may still approve a phase themselves with an ordinary receipt. That is the
+  user's decision and is not recorded as a review.
 
-## FR-222: Final cross-document holistic review before Coding
+## FR-222: Review all three documents together before Coding
 
-After all three specification documents are individually created and clean,
-perform a holistic review across all three documents together and settle all
-cross-document feedback before entering Coding.
+After Technical Design has passed its own review, one review covers the three
+documents together.
 
 **Definition of Done**
 
-- AC-222.1: After Technical Design passes its own per-document review, the
-  framework requires a **final 3-document cross-review** (`final-3doc`)
-  prepared with an immutable `attemptId` and invoked via the dedicated review
-  subagent covering the complete registered snapshot set across all three roles
-  (**Requirements**, **Test Plan**, and **Technical Design**). Entering the
-  `final-3doc` loop (preparing the first `final-3doc` attempt for a Technical
-  Design revision) requires that the **latest authoritative** `technical-design`
-  `per-doc` review is `Passed` and matches the current registered and on-disk
-  `technical-design` snapshot set (a stale `per-doc` pass from an earlier
-  revision cannot enter `final-3doc`).
-- AC-222.2: The final 3-document review verifies end-to-end coherence across all
-  three documents: every requirement/AC is covered in the Test Plan, the
-  Technical Design satisfies all requirements and constraints without
-  contradictions, and the Test Plan aligns with the Technical Design.
-- AC-222.3: If an entered `final-3doc` review reports blocking findings in a
-  `ChangesRequired` or observed `Blocked` verdict, the agent fixes the affected
-  documents, updates their registered artifact digests, prepares a fresh
-  `final-3doc` `attemptId`, and re-runs the review using the focused-then-full
-  sequence in FR-229 until the latest authoritative full verdict is `Passed`
-  against the complete current snapshot set of all three roles
-  (subsequent holistic retries for those findings do not require a redundant
-  `per-doc` re-run while the original entry review remains authoritative).
-  If a subagent runtime failure occurs without findings, record `Blocked`
-  and surface it without creating a new retry waiver. Any newer
-  `ChangesRequired` or `Blocked` `final-3doc` verdict supersedes an earlier
-  `Passed` verdict even for unchanged snapshots.
-- AC-222.4: Once the `final-3doc` loop was validly entered from a current,
-  unsuperseded `technical-design` `per-doc` pass and the latest authoritative
-  `final-3doc` review is `Passed` against the complete current registered and
-  on-disk snapshot set of all three roles (`requirements`, `test-plan`,
-  `technical-design`), the framework durably transitions the work item from
-  `technical-design` to `coding` (with active `coding` phase authority) without
-  pausing for human input, allowing the agent to proceed immediately with
-  implementation, validation, and independent candidate code review.
+- AC-222.1: The review of all three documents (`final-3doc`) starts only from a passed
+  and current review of the Technical Design, and covers every registered document of
+  the three roles.
+- AC-222.2: It checks that the Test Plan covers every requirement and acceptance
+  condition, that the design meets them, and that the documents do not contradict one
+  another.
+- AC-222.3: Its findings can be fixed in any of the three documents and return to this
+  review, without repeating the review of the Technical Design. A reviewer failure
+  without findings is `Blocked` and gives no such shortcut.
+- AC-222.4: When its latest review is `Passed` for the current documents, the work item
+  moves to Coding without waiting for the user.
 
-## FR-223: Reviewer model, reasoning effort, and session-model fallback
+## FR-223: Reviewer model, reasoning effort and fallback
 
-Allow the user to choose the reviewer model and reasoning effort via startup
-environment variables, and fall back gracefully to the session model whenever
-either parameter is invalid, unsupported, or unavailable.
+Let the user choose the reviewer model and reasoning effort with the unattended
+setting, and fall back to the session model whenever either one is invalid,
+unsupported, or unavailable.
 
 **Definition of Done**
 
-- AC-223.1: When `SDLC_DOC_REVIEW_MODEL` and/or
-  `SDLC_DOC_REVIEW_REASONING_EFFORT` are provided and valid, the review
+- AC-223.1: When a model, a reasoning effort or both are saved, the review
   subagent is invoked with those parameters (passing `model` alone when effort
   is omitted, passing `reasoning_effort` alone when model is omitted, or
   passing both when both are valid).
 - AC-223.2: Valid reasoning effort values match Copilot CLI's supported levels
   (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, normalized
-  case-insensitively). Invalid or unrecognized `SDLC_DOC_REVIEW_REASONING_EFFORT`
-  values are detected and never crash the hook or CLI.
-- AC-223.3: Fallback follows a complete, deterministic 3×3 matrix across
-  `{valid, omitted, invalid/unavailable}` model × `{valid, omitted,
-  invalid/unsupported}` effort:
-  `(valid model, valid effort)` runs `(requestedModel, requestedEffort)`;
-  `(valid model, omitted effort)` runs `(requestedModel, session-default)`;
-  `(omitted model, valid effort)` runs `(session-default, requestedEffort)` (or
-  `(session-default, session-default)` if unsupported at runtime);
-  `(omitted model, omitted effort)` runs `(session-default, session-default)`;
-  `(omitted model, invalid/unsupported effort)`,
-  `(invalid/unavailable model, any effort)`, and
-  `(valid model, invalid/unsupported effort)` all fall back to
-  `(session-default, session-default)` so any wrong, unavailable, or
-  unsupported parameter triggers fallback. If the active parent session model
-  is known, pass it explicitly unless it is the same model the host just
-  rejected as unavailable for this reviewer. In that case, or when the parent
-  model is unknown, omit the override and accept the host-selected default.
-- AC-223.4: Recorded document-review evidence truthfully captures the requested
-  and effective model/reasoning effort, `modelConfirmed`, and any fallback
-  reason. The effective model is the accepted explicit override (including a
-  parent model passed on fallback) or the actual default reported by the
-  correlated terminal host response. Record `session-default` as unconfirmed
-  when the host inherits a model without reporting which one ran. A host
-  per-subagent default may differ from the parent model. Never record an
-  unused, failed, or unconfirmed requested model as the model that ran.
-  Reject a contradictory host-reported model even when the response lacks
-  enough metadata to confirm a compatible inherited model.
+  case-insensitively). The setting refuses any other value, and an invalid stored
+  value never crashes the hook or CLI.
+- AC-223.3: If the saved model or effort is invalid, unavailable or unsupported, the
+  reviewer runs with the session's own model and effort. A model saved alone runs with
+  the session's effort, and an effort saved alone with the session's model. The
+  session's model is passed explicitly if it is known and was not itself refused.
+  Otherwise the agent CLI chooses.
+- AC-223.4: The record keeps the requested and the effective model and effort, the
+  reason for a fallback, and whether the agent CLI confirmed the model. A model that
+  was refused, unused or only claimed by the reviewer is never recorded as the one
+  that ran.
 
-## FR-224: Truthful, auditable delegated-review authority in CLI and state
+## FR-224: Record an approval by review truthfully
 
-Record autonomous document reviews and phase approvals truthfully in managed
-SDLC state without falsifying human input receipts or expanding external
-permissions.
+Record reviews and the approvals based on them as what they are, without inventing
+user input or widening any permission.
 
 **Definition of Done**
 
-- AC-224.1: The CLI provides a deterministic two-step command contract
-  (registered in `FRAMEWORK_COMMANDS`) to (a) prepare an immutable review
-  attempt (`attemptId`) capturing the complete input snapshot set (compactly
-  digest-referenced so large multi-artifact manifests remain within per-record
-  size limits, and binding artifact digests plus registration and bound
-  member-repository metadata) before subagent dispatch, and (b) finalize the
-  outcome (`Passed`, `ChangesRequired`, or `Blocked`) against that `attemptId`
-  only if the attempt is open, not superseded by a newer attempt, and its
-  captured snapshot set still matches current registered, membership, and
-  on-disk state (rejecting intervening edits, re-registrations, membership
-  changes, delayed verdicts from older attempts, and `Passed` with
-  `findingsCount > 0`). Superseded `ChangesRequired`/`Blocked` review records
-  are archived/pruned so unbounded review loops remain within
-  `LIMITS.workingSet` (256 KiB).
-- AC-224.2: In autonomous mode, `decision prepare` / `decision apply` allows
-  phase transitions `requirements → test-design`,
-  `test-design → technical-design`, and `technical-design → coding` **without**
-  requiring a human `userPromptSubmitted` or `ask_user` receipt, recording an
-  explicit `delegatedDocReview` provenance object binding the approving session
-  ID and active startup generation digest, the reviewing session ID(s) and
-  originating startup generation digest(s), and the authoritative passing
-  review record ID(s) instead of human receipt fields. Structural validation
-  (`verifyEvent`, `validateRecord`) is distinct from local provenance
-  verification (`sdlc check` `state`/`history`, `sdlc audit replay`, and
-  `phaseAuthority()`):
-  - `verified`: valid event structure and matching local startup generation(s)
-    and passing review record(s) — **necessary, not sufficient**, for active
-    managed phase authority (independent revocation, expiration, policy
-    generation, and scope checks remain enforced).
-  - `unverified`: valid event structure and committed audit trailer, but local
-    session startup/review records are absent (e.g., another clone) —
-    explicitly surfaced as `unverified`, **does not** confer active managed
-    phase authority, and blocks managed downstream work (such as starting a
-    managed validation cycle or subsequent phase advancement) until locally
-    confirmed, re-approved, or backed by valid local review records.
-  - `inconsistent`: local session/review records exist and contradict the event
-    — fails `sdlc check` and `sdlc audit replay` and never grants authority.
-  A `Passed` review from one autonomous session remains reusable in another
-  autonomous session for the same work item when it is the latest authoritative
-  review and snapshots/metadata are unchanged; reviews from another work item
-  or a non-autonomous session are rejected.
-- AC-224.3: Stale-snapshot, metadata, and supersession enforcement is preserved
-  across all bound member repositories and `artifactId`s: if any canonical
-  document changes on disk, is re-registered (even with identical bytes), or
-  changes bound repository membership (including adding a member without
-  artifact locators) during or after its `Passed` review or between
-  `decision prepare` and `decision apply`, or if a newer
-  `ChangesRequired`/`Blocked` review is recorded for the same scope/role, any
-  pending delegated decision is invalidated and the phase transition is
-  rejected until a fresh review attempt passes against the complete current
-  snapshot set. For `technical-design → coding`, the CLI rejects the transition
-  unless the `final-3doc` loop was validly entered from a current, unsuperseded
-  `technical-design` `per-doc` pass and the latest authoritative `final-3doc`
-  review is `Passed` against the complete current snapshots and membership of
-  all three roles (`requirements`, `test-plan`, `technical-design`).
-- AC-224.4: Autonomous document review mode never implicitly grants external or
-  downstream permissions: remote push, PR publication/update, merge,
-  auto-merge, policy bypass, DEV/STAGING/PROD deployment, and skipping required
-  local tests remain governed by their existing explicit authority rules. A
-  document review cannot satisfy candidate Review. Automatic code-review
-  evidence follows the separate contract in FR-227; interactive Review retains
-  its existing user-confirmed workflow.
+- AC-224.1: `doc-review prepare` opens an attempt on frozen input, and
+  `doc-review finalize` closes it with `Passed`, `ChangesRequired` or `Blocked`. A
+  result is refused if the attempt is closed or superseded, if a document, its
+  registration or the set of repositories changed, or if a pass has findings. Old
+  attempts are archived, so any number of rounds stays within the storage limits.
+- AC-224.2: `decision prepare --delegated` and `decision apply --delegated` approve only
+  the three specification transitions. The event names the approving session, the
+  review and the setting that was active, and contains no receipt. `sdlc check`,
+  `audit replay` and every phase check compare it with the local records:
+  - `verified`: the records exist and match. The approval still has to be in scope,
+    not revoked and not expired.
+  - `unverified`: the records are missing, for example in another clone. It is shown
+    and grants nothing until confirmed or approved again.
+  - `inconsistent`: a record contradicts the event. The check fails and nothing is
+    granted.
 
-## FR-225: Framework instructions, skills, and documentation updates
+  Another unattended session of the same work item may use a pass that is still
+  current. A review of another work item, or by a session that was not unattended,
+  does not count.
+- AC-224.3: Any change to a document, its registration or the bound repositories, and any
+  newer review with another verdict, cancels the review and every pending approval
+  based on it. This is checked when the decision is prepared and again when it is
+  applied. Coding needs current passes of both the Technical Design and all three
+  documents.
+- AC-224.4: The mode grants no push, pull request, merge, policy exception, deployment
+  or skipped test. A document review never counts as the code review.
 
-Update installed instructions, phase skills, and repository documentation so
-agents and users can reliably configure and execute autonomous document review
-mode.
+## FR-225: Guidance and documentation
+
+Installed guidance and repository documentation let a user configure an unattended
+run and an agent complete it.
 
 **Definition of Done**
 
-- AC-225.1: Installed instructions (`assets/instructions.md`), shared lifecycle
-  intent (`assets/lifecycle-intent.md`), installed Technical Design template
-  (`assets/templates/technical-design.md`), mode-aware recovery and checkpoint
-  guidance (`src/recovery.mjs` `nextAction()` and projected `activeTask`), and
-  phase skills (`assets/skills/sdlc/SKILL.md`, `sdlc-requirements/SKILL.md`,
-  `sdlc-test-design/SKILL.md`, `sdlc-technical-design/SKILL.md`) consistently
-  describe the narrow delegated exception to `FR-003`, autonomous startup mode,
-  two-step per-document dedicated review subagent loop, session-model fallback
-  matrix, final 3-document cross-review, and automatic transition into Coding
-  (including after compaction/`sdlc resume`), while preserving interactive
-  guidance unchanged when disabled.
-- AC-225.2: CLI reference (`docs/reference/cli.md`), usage documentation
-  (`docs/usage/README.md` and the task guide `docs/usage/unattended.md`), and
-  canonical records index (`docs/sdlc/README.md`)
-  document the startup environment variables, CLI commands, narrow `FR-003`
-  delegated exception, and trust boundaries accurately with passing
-  documentation link checks. A flow diagram with a text equivalent shows every
+- AC-225.1: One installed file, `sdlc/instructions/unattended.md`, describes the
+  whole unattended run: the source of authority, the worktree, every review and
+  what it allows, reviewer fallback, tests and the draft. The start message, and the
+  next action after compaction or `sdlc resume`, lead the agent to it. The
+  always-loaded instructions, lifecycle intent, templates and phase skills only
+  point to it, so an ordinary session does not load it.
+- AC-225.2: The task guide `docs/usage/unattended.md`, the usage page and the CLI
+  reference document the setting, how a session is recognized, the commands, the
+  exception to `FR-003` and the trust boundaries. The guide starts with the
+  commands of a complete run and covers a custom harness and its limits. A flow diagram with a text equivalent shows every
   review, when it runs, what a pass allows, and where a person decides. Reader
   entry points (`README.md`, `docs/README.md`, `docs/getting-started/README.md`)
   and the architecture pages describe the mode and link to the guide.
@@ -317,7 +182,8 @@ mode.
   reports what is missing. One prompt that authorizes them is sufficient to reach
   the draft without another user response. A person or another agent can launch
   the run. The framework cannot tell them apart, so the guide states that a
-  launching agent passes on only what its operator permitted.
+  launching agent passes on only what its operator permitted. An answer that the
+  agent CLI gives in place of an absent person is not user input.
 - AC-225.5: The launch prompt can also authorize deploying and testing the
   reviewed candidate at an exact DEV target. Local success, a passing review or a
   delegated decision does not. Next actions, startup and installed guidance, the
@@ -336,73 +202,39 @@ mode.
   with its own authorized Git and provider tools. The framework claims no credit
   for that push or PR, and the agent reports both.
 
-## FR-226: Select the reviewer that fits the artifact
+## FR-226: Choose a reviewer that fits
 
-Direct the automatic-mode agent to discover and select appropriate independent
-review capabilities from its current host, configured subagents, and installed
-plugins, rather than using a code reviewer for every artifact.
-
-**Definition of Done**
-
-- AC-226.1: Installed guidance distinguishes specification critique
-  (Requirements, Test Plan, Technical Design, and the holistic spec set) from
-  review of an implementation diff and its tests. It directs the agent to
-  inspect the current session's enabled review capabilities and choose by fit
-  for the artifact and review objective, not by a fixed command, agent, plugin,
-  or vendor name. A configured or installed specialist can be chosen or added
-  when its capability fits the artifact or work context requires it.
-- AC-226.2: Select only a reviewer with a supported invocation path in the
-  current mode and sufficient read access to the exact inputs. Automatic mode
-  uses an unattended invocation capable of returning verifiable findings and
-  a verdict, not an interaction that requires a user. Selection preserves
-  model/effort and fallback requirements where applicable and does not install
-  or enable plugins, elevate access, or pretend an unavailable reviewer ran.
-  A renamed or replaced capability can still be selected by function; when
-  no eligible reviewer can run, report the blocked review.
-
-## FR-227: Run independent candidate code review in automatic mode
-
-After the required local checks pass, automatically review each changed
-implementation candidate with a reviewer suited to code, not the artifact's
-author or a prior specification review.
+The agent selects an independent reviewer from what its host offers, instead of using
+a code reviewer for everything.
 
 **Definition of Done**
 
-- AC-227.1: Automatic mode runs a fresh independent code review on the frozen
-  candidate with all applicable requirements, Test Plan, and design in
-  context. Review the **impacted scope**: each member's changed code and tests
-  from its pinned comparison base, including committed and effective working
-  changes, plus unchanged code, contracts and tests whose behavior can be
-  affected. Trace affected callers, dependencies and shared behavior as far
-  as the change can reach; do not review unrelated code or require a
-  repository-wide pass. For a bound PR, bind the observed source repository,
-  resolve the hosted target repository and branch, and verify the local
-  target commit against the observed target
-  revision before deriving the merge base. After a fetch URL change or
-  checkout relocation, accept fresh, verified evidence for the same hosted
-  PR in place of the older observation. An unresolved active PR, including
-  one still bound to the former checkout, blocks review rather than falling
-  back to the default branch. When no PR target is bound, a cached remote
-  `HEAD` alone does not verify the default branch for the current fetch URL.
-  A verified fork may use the same branch name as its target; a
-  same-repository self-comparison does not qualify. An unknown base does not
-  default to reviewing just the most recent commit.
-  Address blocking findings, rerun applicable local tests unit-first,
-  and follow the focused-then-impacted sequence in FR-229 until the
-  impacted-scope review is clean.
-  A failed or unobservable review remains blocked. When automatic mode is
-  disabled, keep the existing user-directed Review flow.
-- AC-227.2: Automatic-mode review completion does not wait for an interactive
-  user to invoke or acknowledge the review. Accept only a correlated result
-  from an eligible reviewer for the exact candidate, validation cycle, specs,
-  and review configuration. Record the reviewer identity, selection rationale,
-  terminal verdict and blocking findings. Reject missing, failed, contradicted
-  or stale evidence, including the retained observation supporting a current
-  finalized Review and contradictory host metadata on terminal background
-  responses. Rejection of an invocation that does not match the
-  prepared reviewer and model/effort does not authorize fallback. Never
-  manufacture a human receipt or credit a spec review as code review.
-  Completion grants no provider approval or external authority.
+- AC-226.1: Installed guidance separates the review of documents from the review of code
+  and tests. The agent inspects the reviewers available in its session and chooses by
+  what they can do, not by a fixed command, agent, plugin or vendor name.
+- AC-226.2: The reviewer must be able to read the exact input and to run without a user.
+  Choosing one installs or enables nothing and widens no access. If none can run, the
+  review is reported as blocked.
+
+## FR-227: Review the code independently
+
+After the local checks pass, a reviewer other than the author reviews each candidate.
+
+**Definition of Done**
+
+- AC-227.1: The review covers the changed code and tests since the merge base with the
+  target branch, including uncommitted changes, and the unchanged code, contracts and
+  tests that they can affect. It does not cover the whole repository. The target comes
+  from the bound pull request if there is one, otherwise from the known default
+  branch. Both are verified locally. An unknown, contradictory or merely cached target
+  blocks the review. A fork may use the same branch name as its target. After findings
+  the agent fixes the code, repeats the local tests, unit tests first, and follows
+  FR-229. With a person at the terminal, Review stays the user's step.
+- AC-227.2: The review completes without a user. Only a result counts that the hook saw
+  from the selected reviewer for exactly this candidate, cycle and specification. The
+  record names the reviewer, the reason for the choice, the verdict and the findings.
+  A failed, missing, contradictory or outdated result gives no credit. No user receipt
+  is created, and the pass is no approval by the Git provider.
 - AC-227.3: Candidate Review also compares any registered specification whose
   definition differs from the approved snapshot, after that change passed the
   reviews in AC-229.4. Give the reviewer the approved and current snapshots,
@@ -412,160 +244,64 @@ author or a prior specification review.
   definition. A corrected specification can resolve a candidate finding without
   a code change; registering identical content again cannot.
 
-## FR-228: Attempt runtime validation before an automatic draft PR
+## FR-228: Test the running candidate before the draft
 
-Validate the actual runnable candidate in a relevant, accessible runtime in
-addition to the required synthetic and static checks. Reach the authorized
-draft PR milestone even when the runtime cannot be validated.
-
-**Definition of Done**
-
-- AC-228.1: The automatic-mode Test Plan and Coding guidance direct the agent
-  to select a runtime and test scenario from repository instructions, the
-  work-item or agent context, or another authoritative work source. Verify
-  access and authority before execution and test representative behavior
-  against the actual running candidate. A supported local service, installed
-  CLI, or isolated runtime can qualify when applicable; unit tests, mocks,
-  or CI status alone cannot. Existing remote authorization still applies.
-- AC-228.2: Automatic-mode PR sign-off requires both clean current candidate
-  code review and passing runtime evidence for that exact candidate and
-  environment, in addition to existing local and provider checks. Sign-off
-  verifies that the selected current PR has the reviewed source checkout,
-  repository, branch and revision and the reviewed hosted target repository,
-  branch and revision. Bind the provider-verified source repository identity
-  when available. Another source fork does not inherit Review even if it
-  uses the same URL, branch, commit and target. A first observed PR may use
-  unchanged pre-publication Review when independent evidence already binds
-  the reviewed source destination to the same hosted repository and the
-  comparison still matches; this cannot transfer that Review to a later,
-  contradictory source identity. Runtime evidence identifies
-  the candidate, tested artifact and deployment or running instance, runtime
-  target, test scenario, and outcome without exposing secrets.
-  Missing runtime context, unavailable access, missing authorization, failure,
-  or stale evidence blocks sign-off and is reported explicitly. Sign-off means
-  the agent can report that the PR is ready for merge; it is separate from
-  opening an authorized PR, provider approval, merge, or deployment.
-- AC-228.3: On runtime failure, retain the failed evidence, diagnose the
-  cause, and revisit affected code, Technical Design or architecture, and
-  Test Plan. A candidate-changing fix invalidates prior readiness and requires
-  the applicable unit-first local checkpoint, fresh code review, and fresh
-  runtime validation. Never carry a prior pass forward as current evidence
-  for the changed candidate. In an unattended run, a candidate defect found by a
-  local or runtime test is fixed before the draft, and next actions say so.
-- AC-228.4: After required local validation and clean independent code review,
-  attempt the authorized runtime scenario and create, reuse, or update the
-  authorized draft for the exact source and target. A blocked attempt, or a
-  failure that cannot be fixed in the run or is not caused by the candidate,
-  does not hold the draft; it is reported there. A failed local test does.
-  Reusing a recorded publication requires current
-  evidence for the same active PR and original verified source repository.
-  Agreement between later observations at the same URL does not establish
-  the original identity. Retained terminal proof can establish the original
-  result after archival. A closed or contradictory observation requires
-  reconciliation, not reuse or duplicate creation, even after refreshing the
-  report or description or relocating the checkout of the same bound member.
-  Automatic non-early publication must match the reviewed target revision.
-  Before crediting reuse, verify that the existing
-  draft carries the current owned runtime and cleanup disclosure; if not,
-  require separate exact authorization for an update. Prominently report a
-  verified pass, or say that testing failed, could not run, or could not be
-  verified and why. An unavailable target or test authorization does not
-  grant permission to run there, and runtime failure does not grant authority
-  to publish or promote a draft. Managed non-early draft publication binds
-  the current runtime and cleanup report to the current qualifying
-  impacted-scope candidate Review, even if the attempt did not pass. A report
-  from before Review or from a superseded Review does not qualify.
-  A linked settlement of an earlier preparation cannot report an attempt
-  for a different source, cycle or qualifying Review. Keep such reports
-  diagnostic only; the current draft needs its own
-  runtime outcome or a concrete blocker. A passing settlement requires
-  verified execution starting after its own preparation, not a pass from
-  before the retry. Report refreshes and cleanup-only recovery cannot remove
-  that evidence boundary. A separately authorized
-  description update to an already promoted PR can preserve or
-  deliberately remove its historical report without treating it as current
-  or changing draft state. Keep the draft milestone separate from sign-off.
-- AC-228.5: Define teardown and durably record the attempt and unresolved
-  cleanup obligation before setup can create resources. Recover that record
-  after interruption even if no outcome has been reported. Execute teardown on
-  both success and failure, including partial setup. Clean up only resources
-  and content created or explicitly isolated for the attempt; verify removal
-  or that no test-owned resources were created. Retain and report cleanup
-  separately, including residual resources, denied cleanup, or incomplete
-  verification. Do not replace a pending preparation with a new attempt
-  or an unlinked no-setup report. Record its linked teardown outcome, which
-  need not pass, or verify all outstanding cleanup through owner recovery.
-  If the preparation is no longer current, keep its original source and
-  cycle on the settlement and retain any unresolved cleanup.
-  Keep unresolved ownership across retries, candidate changes
-  and opting out of automatic mode;
-  a later unrelated pass or an attempt that created nothing cannot clear it.
-  Report the outcome of a prepared retry separately from prior outstanding
-  cleanup. If the retry cleans up its own resources, the earlier failure and
-  its reference remain visible until the owner verifies their removal.
-  Require the owner to verify removal of all outstanding resources before
-  reporting merge readiness. Resolve it against its current report in the
-  originating member, even after returning to interactive mode. Clearing
-  cleanup alone does not verify testing or Review, and interactive work
-  does not acquire new automatic runtime-evidence requirements. A managed
-  draft published through any member must disclose outstanding cleanup,
-  including after a credited opt-out. Reuse requires trusted confirmation
-  that the existing draft carries the required disclosure; otherwise require
-  a separately authorized update. Disclose other members' cleanup
-  separately from the publishing member's runtime outcome. For drafts
-  that do not require a current runtime report, identify the cleanup owners,
-  statuses and exact references without crediting testing or Review. A
-  bounded summary must report how many obligations it omits, where to find
-  them, and a digest of the complete set. Refresh the description and its
-  exact authorization if obligations appear, change or are resolved before
-  dispatch. If updating an existing draft, condition the provider write on
-  the reviewed draft state as well as the existing description identity.
-
-## FR-229: Narrow review after findings, then confirm the required scope
-
-Avoid repeatedly reviewing unaffected work after fixes. Review the complete
-specification scope for documents and the impacted scope for code.
+Besides the unit and static checks, run the real candidate in a runtime that is
+available. The authorized draft follows even if that is not possible.
 
 **Definition of Done**
 
-- AC-229.1: Start each automatic per-document or holistic specification
-  review with the complete document scope. Start candidate code review
-  with the impacted scope in AC-227.1. After blocking findings, narrow the
-  next attempt to the current unresolved or newly actionable findings,
-  their fixes, applicable regressions and directly affected behavior.
-  Carry forward only the current finding set, not the
-  original list or an increasingly broad diff. Use the applicable
-  specifications as context without rereviewing unrelated or unchanged behavior
-  outside the findings' impact.
-- AC-229.2: After the focused review reports no remaining issues, require
-  a fresh independent review on the exact same frozen inputs: the complete
-  document scope for specification review, or changed code and its blast
-  radius for candidate Review. A focused pass does not authorize phase
-  advancement, complete candidate Review, or permit downstream work requiring
-  Review. If the confirmation finds new issues, repeat the focused fix and
-  validation loop before confirming again. Do not require a broader code pass.
-- AC-229.3: Distinguish focused attempts from complete-document or
-  impacted-code attempts in dispatch guidance and recorded evidence.
-  Bind review credit to the exact prepared scope instruction
-  and input references independently observed at dispatch. Review specifications
-  from content-addressed snapshots, not mutable source paths; if the reviewer
-  cannot access or verify those snapshots, report `Blocked`. A breadth label
-  with replaced or appended instructions cannot earn review credit.
-  New delegated transitions and holistic review entry require an observed
-  full pass; compatible historical events remain readable for audit replay.
-  Preserve the sanitized current findings or a retrievable reference. Redact
-  credential-like text and bound oversized entries instead of discarding the
-  set, and record how many findings lost detail. When any detail is missing, the
-  focused attempt covers the complete initial scope with the full criteria, so
-  that no finding is dropped and the run can still continue. A missing or altered
-  retained observation blocks a focused dispatch.
-  A failed, missing, unobserved, stale or interrupted result cannot clear focus
-  or authorize confirmation on changed inputs. Preserve the applicable
-  focused loop through recovery, validation-cycle changes and restoration of
-  Coding authority in the same phase. Code fixes still require fresh unit-first
-  local validation; interactive Review stays user-directed.
+- AC-228.1: The agent takes the runtime and scenario from the repository's instructions,
+  the task or another authoritative source. It verifies access and permission first
+  and tests representative behavior of the running candidate. A local service, an
+  installed CLI or an isolated runtime can qualify. Unit tests, mocks and CI status
+  cannot.
+- AC-228.2: Sign-off states that a pull request is ready for a person to merge. It needs
+  a current code review and a passing runtime test of the same candidate, besides the
+  local and provider checks. The pull request must have the reviewed source repository,
+  branch and commit and the reviewed target. Another fork does not inherit the review.
+  Missing access, a failure or old evidence blocks sign-off and is reported. Sign-off
+  is not an approval, a merge or a deployment.
+- AC-228.3: After a failure the evidence is kept and the agent looks for the cause in the
+  code, the design and the Test Plan. A changed candidate needs new local tests, a new
+  code review and a new runtime test. A defect of the candidate that a test finds is
+  fixed before the draft, and next actions say so.
+- AC-228.4: After the local tests and the code review pass, the agent attempts the
+  runtime test and then creates or updates the authorized draft. A test that is
+  blocked, or fails for a reason outside the candidate, does not hold the draft. The
+  draft says so prominently. A failed local test does hold it. The report belongs to
+  the exact candidate and its code review. An existing draft is reused only with
+  current proof that it is the same pull request, from the same repository, and shows
+  the current report. A closed or contradictory one is reported, not replaced.
+- AC-228.5: Before setup can create anything, the attempt and its open cleanup are
+  recorded, so an interruption leaves a trace. Cleanup runs after success and failure,
+  removes only what the test created, and is verified. Its result is reported apart
+  from the test result. Open cleanup survives retries, new candidates and a return to
+  interactive mode. Only its owner can close it, after verifying that everything is
+  gone. It does not hold the draft, but every draft of the work item shows it, and it
+  blocks sign-off. A short summary says how many entries it leaves out and where they
+  are.
+
+## FR-229: Review the fixes first, then everything again
+
+After findings, do not repeat a complete review for each fix, but confirm the result
+with a complete one.
+
+**Definition of Done**
+
+- AC-229.1: The first review covers its complete scope: the documents, or the code
+  scope of AC-227.1. After blocking findings the next review is focused: the current
+  findings, their fixes, and what the fixes affect.
+- AC-229.2: After a focused review passes, a new independent review covers the complete
+  scope again, on the same input. Only that pass allows the next step. New findings
+  start another focused round.
+- AC-229.3: The record tells focused from complete reviews. A review counts only if the
+  reviewer received exactly the prepared prompt and read the frozen input. Findings
+  are kept for the next round, with credentials removed and long entries shortened. If
+  a detail is lost, the next review covers the complete scope. A missing, changed or
+  interrupted result, a new cycle or a recovery never clears open findings.
 - AC-229.4: The blast radius of a changed sentence, table or diagram cannot be
-  traced reliably. In automatic mode, when the definition of a registered
+  traced reliably. In unattended mode, when the definition of a registered
   specification changes during Coding for any reason, however small, require an
   observed full per-document pass for each changed role and then an observed full
   holistic pass over all three roles, both on the current content. Refuse
@@ -577,63 +313,44 @@ specification scope for documents and the impacted scope for code.
   that the framework records in a Test Plan neither require nor invalidate these
   reviews.
 - AC-229.5: Changes to diagrams must be reviewed like other specification
-  content. In automatic mode, guide the agent to write diagrams in the document
+  content. In unattended mode, guide the agent to write diagrams in the document
   text and to create no image files for specifications. An existing image that
   carries requirements, tests or design decisions is registered under the same
   role with its own `artifactId`, so that AC-229.4 applies to its content.
   Direct specification reviewers to report an unregistered one as blocking.
 
-## FR-230: Isolate automatic writers in separate Git worktrees
+## FR-230: Give each unattended task its own worktree
 
-Keep concurrent automatic tasks from changing each other's files, Git index,
-or branch. Provision isolation before writing, rather than assuming that
-separate processes or a prior branch check are enough.
+Unattended tasks that run at the same time, and the user's own checkout, must not
+change each other's files, index or branch.
 
 **Definition of Done**
 
-- AC-230.1: Each automatic writing task uses a dedicated linked worktree on its
-  own feature branch before writing specifications, tests or implementation.
-  Create it non-destructively from the intended base, never by switching an
-  occupied checkout. Independent writing tasks use distinct branches and
-  worktrees, including separately bound repository members. Read-only
-  reviewers may share the exact frozen checkout.
-- AC-230.2: Managed automatic initialization, member binding and recovery
-  verify the actual worktree and attached, uniquely checked out branch. Reject
-  a primary checkout, detached or shared branch, a branch known to be the
-  default, overlapping worktrees within or across active writing tasks, or a
-  physical checkout or repository/branch pair reserved by another active
-  task. Reservations apply across local Copilot homes; the same work-item ID
-  in another home is not ownership. A replacement checkout at the same path
-  and branch does not inherit a reservation. Managed interactive writers
-  must respect active automatic reservations; interactive use of unreserved
-  checkouts is unchanged. A branch switch or interruption does not release
-  a reservation. Concurrent attempts for the same checkout or branch
-  admit one owner and leave the other checkout data intact. An unavailable
-  owner's state is not evidence of completion.
-- AC-230.3: Carry the isolation rule into startup and installed workflow
-  guidance. Revalidate before crediting managed changes; diagnose an
-  unavailable isolated worktree rather than switching an active one. Before
-  writing Test Plan statuses, revalidate the automatic work item's bound
-  checkouts, including secondary members. If a checkout no longer qualifies,
-  write no plan and withhold current readiness credit. A coordinator binding
-  or instance refusal aborts terminal result recording, including at the last
-  verification probe. The still-dispatching operation requires reconciliation.
-  For a refused secondary binding, retain independently verified terminal
-  evidence and pending synchronization, including when the artifact-owning
-  checkout becomes unavailable or changes during verification, or its former
-  path still exists without the linked checkout. Restore current evidence and
-  synchronize without repeating the operation only for a retained result
-  after the matching secondary binding is restored.
-  Preserve normal interactive behavior and read-only access. This rule grants
-  no authority to bypass Git, host controls, or coordinate remote writes.
+- AC-230.1: The agent creates a linked worktree and a feature branch from the intended
+  base before it writes anything, without switching an existing checkout. Tasks that
+  run at the same time, and additional bound repositories, have their own. A reviewer
+  may read the frozen checkout.
+- AC-230.2: The framework verifies the worktree and branch in Git and reserves both for
+  the task, across all framework homes on the machine. It refuses the primary
+  checkout, a detached or shared branch, the default branch, overlapping worktrees and
+  a reservation of another task. Of two tasks that ask at the same time, one gets the
+  reservation and the other changes nothing. A new checkout at the same path does not
+  inherit it. An interruption or a branch switch does not release it. Interactive
+  writers respect it, but need none themselves.
+- AC-230.3: Reservations are checked again before managed writes. If a secondary
+  repository is unavailable, no Test Plan is written, and verified results are kept
+  and written when the matching worktree returns, without repeating the operation. If
+  the coordinator's worktree no longer matches, the result is not recorded and the
+  operation must be reconciled. The rule grants no right to bypass Git or the host.
 - AC-230.4: A person can recover every reservation. Renaming the machine does
   not transfer or lose a reservation held by the same local runtime. List each
   reservation with its owner, state and next step, and name that command in a
   refusal. Release a reservation only when its owner no longer uses it: the work
   item is completed, or the worktree, work item or runtime no longer exists.
   Never release active work. Abandoning unfinished work needs a person outside
-  automatic mode and deletes no branch, commit or record.
+  unattended mode and deletes no branch, commit or record.
 - AC-230.5: Admission verifies its prerequisites before any specification work.
+  Name a default branch that is not recorded, with the command that reads it.
   Refuse a shallow clone with the repairing command, because candidate Review
   needs the merge base. Support every Git release that has the required path
   output, without depending on newer output framing. Search the whole
@@ -691,10 +408,9 @@ needs no separate trusted host and no result comes from the agent.
 
 - **Runtime:** Node.js >= 22, zero third-party runtime dependencies, cross-platform
   (Windows, macOS, Linux).
-- **Host boundary:** GitHub Copilot CLI does not accept arbitrary custom CLI
-  flags; startup configuration uses standard environment variables read solely
-  by the host `sessionStart` hook and persisted in session state (never trusted
-  from ambient CLI command environments).
+- **Host boundary:** The setting permits unattended runs. It does not start, change
+  or configure the agent CLI. The `sessionStart` hook alone applies it. It prevents
+  mistakes by an agent, not a deliberate change by one that may write any file.
 - **No artificial iteration cap:** Per-document and final 3-document review
   loops continue until feedback is settled (`Passed`), using a dedicated review
   subagent.
@@ -704,18 +420,13 @@ needs no separate trusted host and no result comes from the agent.
 
 ## Sources
 
-- User request and answers (2026-12-17): startup environment variables for
-  autonomous document review mode, model and reasoning effort parameters,
-  session-model fallback on invalid/missing parameters, dedicated review
-  subagent loop per doc without artificial iteration cap, final 3-doc review
-  loop before Coding, and seamless progression into Coding.
-- User scope expansion: review code as well as specs in automatic mode,
-  choose a reviewer appropriate to the artifact, and require runtime tests
-  in an accessible work-context environment before automatic PR sign-off.
-- User request (2026-12-22): add a command that runs a planned test and records
-  its result, and close the gaps that stop an unattended run between its task and
-  its draft PR.
-- Verified GitHub Copilot CLI 1.0.129-2 documentation: `sessionStart` hook
-  `additionalContext`, `task` subagent `model` and `reasoning_effort`
-  parameters, supported reasoning effort levels
-  (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`).
+- User requests (2026-12-17): replace the approvals of a run without a person by
+  reviews of each document, of all three together and of the code, with a chosen
+  model and effort. Require a runtime test before sign-off.
+- User request (2026-12-22): add a command that runs a planned test and records its
+  result, and close the gaps between a task and its draft pull request.
+- User decision (2026-12-22): the user configures unattended mode once, not with a
+  variable for each launch and not by the agent. It must also hold for other agent
+  CLIs and custom harnesses.
+- Observed with GitHub Copilot CLI 1.0.127: its hooks receive no field that says
+  whether a person is present. The command line of its process does (`-p` or `-i`).

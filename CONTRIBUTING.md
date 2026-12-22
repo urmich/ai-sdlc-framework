@@ -1,65 +1,51 @@
 # Contributing
 
-Thank you for contributing to AI SDLC Framework.
-Contributions are licensed under the existing [MIT license](LICENSE);
-do not submit proprietary code, secrets or material you cannot license.
-Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Thank you for helping. Contributions are under the [MIT license](LICENSE). Submit only work that
+you may license, and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Before changing code
+## Before you change code
 
-Use an issue or PR to describe the outcome, compatibility constraints and
-observable acceptance conditions. Read the relevant
-[canonical requirements and living Test Plan](docs/sdlc/README.md), then propose
-tests/design before implementation. Explicit user lifecycle overrides remain
-possible; neither an override nor source content grants external permissions.
-Keep changes focused and preserve existing behavior and historical evidence.
+1. **Describe the change** in an issue or a draft pull request: what should be different for the
+   user, and how one can tell that it works.
+2. **Read the documents** of the feature under
+   [docs/sdlc](https://github.com/urmich/ai-sdlc-framework/blob/main/docs/sdlc/README.md). If the
+   behavior changes, change them first.
+3. **Work on a feature branch.** You need Node >=22 and Git. There are no dependencies to install.
+4. **Test.** The default local gate is:
 
-Work on a feature branch. Node >=22 and Git are required; the runtime has no
-package dependencies, so no dependency restore is normally needed.
-Read [testing and CI reproduction](docs/contributing/README.md):
-the default local gate is unit-first **finite critical sanity plus static checks**, while
-targeted/affected debugging and
-full/coverage local runs are opt-in. Never test against your live Copilot home.
-In a source checkout, follow `AGENTS.md` and `.github/testing-policy.md` when
-adding or changing tests. New tests enter complete applicable PR coverage by
-default, not the critical set. These instructions are repository-only and are
-not framework defaults installed into consumers.
+   ```sh
+   npm run test:critical
+   npm run check
+   ```
+
+   [Testing](docs/contributing/README.md) explains targeted runs and how to add a test. Never test
+   with your real Copilot home folder.
+
+If you use an agent, it finds its instructions in `AGENTS.md`.
 
 ## Pull requests
 
-Explain purpose, affected behavior, compatibility, exact checks actually run
-and missing prerequisites. For test changes, include the classification rationale,
-owner, capabilities and dependency/shared-resource effects; sensitive runner,
-authority, evidence and release changes receive particular maintainer scrutiny.
-Generate the versioned Requirements Coverage section
-in memory from canonical definitions and include it in the PR description;
-do not add a coverage/index/policy file. [Coverage guide](docs/usage/evidence.md).
-Coverage declarations do not mean tests passed.
+Say:
 
-All PRs, including docs-only PRs, require the full applicable hosted native
-matrix and this repository's independent coverage-metadata check. Opening a PR
-does not require a local result. Failed, cancelled, missing, stale or unexpected
-skipped required cases must be resolved, not waived by a green summary.
-Keep sanitized diagnostics and per-case report links.
+- what changes for the user, and whether it affects existing installations,
+- which checks you ran, and what you could not run,
+- for a new test: why it belongs where you put it.
 
-After the required local checkpoint, use built-in Copilot CLI `/review` for the
-exact candidate. A fix restarts local validation and Review.
-The maintainer reviews external contributions; an owner-authored PR does not
-need impossible self-approval or an extra human approver, but still requires all
-mandatory checks. See [ownership](OWNERSHIP.md). Source workflow definitions do
-not prove GitHub merge enforcement is enabled.
+Add the *Requirements Coverage* section to the description. The framework
+[creates it](docs/usage/evidence.md#1-compile-coverage-from-your-documents) from the documents.
 
-PRs never authorize merge, publication, provider-setting changes or release.
-[Releasing](RELEASING.md) is a separate maintainer-owned operation.
-For documentation changes, follow the
-[migration and link-check contract](docs/contributing/documentation.md).
+Then:
 
-## Reporting problems
+- Every pull request runs all tests on Linux, Windows, Apple silicon and Intel Macs. You do not
+  need a local result to open one.
+- Run Copilot's `/review` on the final version. After a fix, test and review again.
+- The maintainer reviews contributions from others. See [Ownership](OWNERSHIP.md).
 
-Use [support](SUPPORT.md) for ordinary bugs/questions and
-[security reporting](SECURITY.md) for suspected vulnerabilities. Do not put
-vulnerability details, tokens or raw session/work-item logs in a public issue.
-Responses and acceptance are best effort, not a corporate service commitment.
-For a suspected flake, preserve the original failure and report its command,
-frequency and isolated reproduction separately from a later retry; a retry does
-not erase the failure.
+For documentation, follow the [writing guide](docs/contributing/documentation.md). A merge does not
+publish anything. [Releases](RELEASING.md) are separate.
+
+## Report a problem
+
+Use [Support](SUPPORT.md) for bugs and questions, and the [security policy](SECURITY.md) for
+vulnerabilities. If a test fails only sometimes, report the first failure, its command and how often
+it happens. A later success does not cancel it.

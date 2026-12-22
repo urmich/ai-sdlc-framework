@@ -1,15 +1,10 @@
 # Reference
 
-- [Installation and CLI reference](cli.md): commands, structured inputs,
-  state/evidence and recovery.
-- [Evidence and coverage integration](../usage/evidence.md): public
-  `ai-sdlc-framework/evidence` interfaces and caller-owned verification.
-- [Provider contract](../integrations/provider-adapters.md) and
-  [GitHub facade](../integrations/github-adapters.md).
+- [CLI reference](cli.md): every command with its input, result and limits
+- [Evidence and coverage](../usage/evidence.md): the module
+  `ai-sdlc-framework/evidence`
+- [Provider adapters](../integrations/provider-adapters.md) and
+  [GitHub](../integrations/github-adapters.md): the modules for integrations
 
-Source topic paths differ from installed compatibility paths. Installed
-`sdlc/cli.md`, `sdlc/provider-adapters.md` and `sdlc/github-adapters.md` remain
-stable; the installer also preserves the documentation tree for relative links.
-Check [Releases](https://github.com/urmich/ai-sdlc-framework/releases) for
-interface availability in your selected package; source documentation may
-include changes beyond a published release.
+An installed copy of the CLI reference is in `sdlc/cli.md` in Copilot's home folder. It
+describes the version that you installed.

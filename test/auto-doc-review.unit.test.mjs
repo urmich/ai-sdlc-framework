@@ -3,7 +3,7 @@ export const validationDeclarations = {
   "surfaces": [{"coverage": "direct", "paths": ["src/doc-review.mjs", "src/hooks.mjs", "src/recovery.mjs"]}],
   "plannedCases": [
     {"id": "T-220", "selectors": [{
-      "name": "T-220 startup env-var parsing, sessionStart persistence and preservation",
+      "name": "T-220 the start hook stores the session mode, and status, resume and compaction keep it",
       "parents": []
     }]},
     {"id": "T-221", "selectors": [{
@@ -13,16 +13,16 @@ export const validationDeclarations = {
   ],
   "applicability": [{
     "names": [
-      "T-220 startup env-var parsing, sessionStart persistence and preservation",
+      "T-220 the start hook stores the session mode, and status, resume and compaction keep it",
       "T-221 reviewer model, reasoning effort normalization and session-model fallback"
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
-    "reason": "PR-only unit roots for autonomous document review startup env parsing, session persistence, and reviewer dispatch fallback matrix.",
+    "reason": "PR-only unit roots for the session mode of unattended runs and the choice of the reviewer model.",
     "prerequisites": ["Node >=22", "Git"]
   }],
   "groups": [
-    {"root": "T-220 startup env-var parsing, sessionStart persistence and preservation", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-220 the start hook stores the session mode, and status, resume and compaction keep it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-221 reviewer model, reasoning effort normalization and session-model fallback", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
 };
@@ -31,12 +31,9 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import {
-  AUTO_DOC_REVIEW_ENV,
-  DOC_REVIEW_MODEL_ENV,
-  DOC_REVIEW_REASONING_EFFORT_ENV,
   VALID_REASONING_EFFORTS,
   activeStartupGeneration,
-  parseAutoDocReviewEnv,
+  parseReviewerSettings,
   resolveDocReviewDispatch,
   prepareDocReview,
   finalizeDocReview,
@@ -55,28 +52,15 @@ import { fixture, artifact, cli } from './helpers.mjs';
 
 const SAMPLE_REQ = '# Requirements\n\n## FR-01: Sample\n\n**Definition of Done**\n\n- AC-01.1: Sample outcome.\n';
 
-test('T-220 startup env-var parsing, sessionStart persistence and preservation', async t => {
-  // Truthy matrix
-  for (const val of ['1', 'true', 'TRUE', 'Yes', 'on', '  On  ']) {
-    const parsed = parseAutoDocReviewEnv({
-      [AUTO_DOC_REVIEW_ENV]: val,
-      [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'MAX',
-    });
-    assert.equal(parsed.enabled, true, `Expected truthy for ${JSON.stringify(val)}`);
-    assert.equal(parsed.requestedModel, 'gpt-6.3-astra');
-    assert.equal(parsed.modelState, 'valid');
-    assert.equal(parsed.requestedReasoningEffort, 'max');
-    assert.equal(parsed.effortState, 'valid');
-  }
+test('T-220 the start hook stores the session mode, and status, resume and compaction keep it', async t => {
+  const on = parseReviewerSettings({ unattended: true, model: 'gpt-6.3-astra', reasoningEffort: 'MAX' });
+  assert.deepEqual(on, { enabled: true, requestedModel: 'gpt-6.3-astra', modelState: 'valid',
+    requestedReasoningEffort: 'max', effortState: 'valid' });
 
-  // Disabled / falsy / empty / unrecognized matrix: ignores model/effort cleanly
-  for (const val of [undefined, '', '   ', '0', 'false', 'FALSE', 'no', 'off', 'maybe', '2', 'enabled']) {
-    const env = val === undefined ? {} : { [AUTO_DOC_REVIEW_ENV]: val };
-    env[DOC_REVIEW_MODEL_ENV] = 'gpt-6.3-astra';
-    env[DOC_REVIEW_REASONING_EFFORT_ENV] = 'max';
-    const parsed = parseAutoDocReviewEnv(env);
-    assert.equal(parsed.enabled, false, `Expected disabled for ${JSON.stringify(val)}`);
+  // Anything but an explicit true leaves the mode off and ignores the reviewer choice.
+  for (const unattended of [undefined, null, false, '', '1', 'true', 'on', 1]) {
+    const parsed = parseReviewerSettings({ unattended, model: 'gpt-6.3-astra', reasoningEffort: 'max' });
+    assert.equal(parsed.enabled, false, `Expected disabled for ${JSON.stringify(unattended)}`);
     assert.equal(parsed.requestedModel, null);
     assert.equal(parsed.modelState, 'omitted');
     assert.equal(parsed.requestedReasoningEffort, null);
@@ -98,8 +82,8 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
     sessionId: 'session-interactive',
     cwd: f.repo,
     source: 'startup',
-  }, { env: {} });
-  assert.doesNotMatch(disabledStart.additionalContext, /Autonomous document review/u);
+  }, { startup: { unattended: false } });
+  assert.doesNotMatch(disabledStart.additionalContext, /Unattended mode/u);
   const interactiveStatus = await status(f.store, f.workItemId, { sessionId: 'session-interactive' });
   assert.equal(interactiveStatus.autoDocReview?.enabled ?? false, false);
   assert.doesNotMatch(interactiveStatus.nextAction, /doc-review/iu);
@@ -108,21 +92,22 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
   const noSessionStatus = await status(f.store, f.workItemId);
   assert.equal(noSessionStatus.autoDocReview, undefined);
 
-  // 2. Enabled autonomous startup via host sessionStart
+  // 2. Enabled automatic startup via host sessionStart
   const enabledStart = await handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId,
     cwd: f.repo,
     source: 'startup',
   }, {
-    env: {
-      [AUTO_DOC_REVIEW_ENV]: 'true',
-      [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max',
+    startup: {
+      unattended: true,
+      model: 'gpt-6.3-astra',
+      reasoningEffort: 'max',
     },
   });
-  assert.match(enabledStart.additionalContext, /Autonomous document review mode is active/u);
+  assert.match(enabledStart.additionalContext, /Unattended mode is on/u);
   assert.match(enabledStart.additionalContext, /gpt-6\.3-astra/u);
-  assert.match(enabledStart.additionalContext, /own linked Git worktree and feature branch/u);
+  assert.ok(enabledStart.additionalContext.includes(path.join(f.store.home, 'sdlc', 'instructions', 'unattended.md')),
+    'The start message names the installed guide');
 
   const sessionAfterStart = await readJson(f.store.sessionPath(f.sessionId));
   assert.equal(sessionAfterStart.autoDocReview.generations.length, 1);
@@ -133,7 +118,7 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
   assert.equal(gen1.requestedReasoningEffort, 'max');
   assert.equal(gen1.resolvedDispatch.modelConfirmed, false);
 
-  // 3. Status reports active config and mode-aware nextAction even when process.env has no SDLC_AUTO_DOC_REVIEW
+  // 3. Status reports active config and mode-aware nextAction from the recorded session
   const autoStatus = await status(f.store, f.workItemId, { sessionId: f.sessionId });
   assert.equal(autoStatus.autoDocReview.enabled, true);
   assert.equal(autoStatus.autoDocReview.generationId, gen1.generationId);
@@ -162,10 +147,10 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
     cwd: f.repo,
     source: 'resume',
   }, {
-    env: {
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      [DOC_REVIEW_MODEL_ENV]: 'gemini-4-neon',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'high',
+    startup: {
+      unattended: true,
+      model: 'gemini-4-neon',
+      reasoningEffort: 'high',
     },
   });
   const sessionAfterModelChange = await readJson(f.store.sessionPath(f.sessionId));
@@ -177,13 +162,13 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
   assert.equal(gen2.requestedModel, 'gemini-4-neon');
   assert.equal(gen2.requestedReasoningEffort, 'high');
 
-  // 6. Subsequent host sessionStart (source: 'resume') disables autonomous mode, retaining prior generations
+  // 6. Subsequent host sessionStart (source: 'resume') disables automatic mode, retaining prior generations
   const disabledResume = await handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId,
     cwd: f.repo,
     source: 'resume',
-  }, { env: { [AUTO_DOC_REVIEW_ENV]: '0' } });
-  assert.doesNotMatch(disabledResume.additionalContext, /Autonomous document review/u);
+  }, { startup: { unattended: false } });
+  assert.doesNotMatch(disabledResume.additionalContext, /Unattended mode/u);
   const sessionAfterDisable = await readJson(f.store.sessionPath(f.sessionId));
   assert.equal(sessionAfterDisable.autoDocReview.generations.length, 3);
   assert.deepEqual(sessionAfterDisable.autoDocReview.generations[0], gen1);
@@ -198,10 +183,10 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
   assert.equal(isolatedSession.autoDocReview.generations.length, 1);
   assert.equal(isolatedSession.autoDocReview.generations[0].enabled, false);
 
-  // 7. Uncredited sessionStart suspends an enabled autonomous session without discarding historical generations (H1)
+  // 7. Uncredited sessionStart suspends an enabled automatic session without discarding historical generations (H1)
   await handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-  }, { env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra' } });
+  }, { startup: { unattended: true, model: 'gpt-6.3-astra' } });
   const fixtureClock = f.store.clock;
   f.store.clock = Date;
   try {
@@ -209,7 +194,7 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
     await withLock(`${sessionFile}.lock`, async () => {
       await assert.rejects(() => handleHook(f.store, 'sessionStart', {
         sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-      }, { env: { [AUTO_DOC_REVIEW_ENV]: '0' } }), { code: 'LOCK_BUSY' });
+      }, { startup: { unattended: false } }), { code: 'LOCK_BUSY' });
       assert.equal(activeStartupGeneration(await readJson(sessionFile)).enabled, true);
       const suspended = await status(f.store, f.workItemId, { sessionId: f.sessionId });
       assert.equal(suspended.autoDocReview, null);
@@ -219,11 +204,11 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
     });
     await handleHook(f.store, 'sessionStart', {
       sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-    }, { env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra' } });
+    }, { startup: { unattended: true, model: 'gpt-6.3-astra' } });
     await withLock(`${f.store.sessionPath(f.sessionId)}.startup.lock`, async () => {
       await assert.rejects(() => handleHook(f.store, 'sessionStart', {
         sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-      }, { env: { [AUTO_DOC_REVIEW_ENV]: '0' } }), { code: 'LOCK_BUSY' });
+      }, { startup: { unattended: false } }), { code: 'LOCK_BUSY' });
       assert.equal(activeStartupGeneration(await readJson(f.store.sessionPath(f.sessionId))), null);
     });
     // Copilot runs both startup hooks together. A session file that stays busy for
@@ -233,21 +218,21 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
     const held = withLock(`${sessionFile}.lock`, () => busy);
     const startup = Promise.all([
       handleHook(f.store, 'sessionStart', { sessionId: f.sessionId, cwd: f.repo, source: 'new' },
-        { env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra' } }),
+        { startup: { unattended: true, model: 'gpt-6.3-astra' } }),
       handleHook(f.store, 'userPromptSubmitted', { sessionId: f.sessionId, cwd: f.repo, prompt: 'Start under load.' }),
     ]);
     const before = (await readJson(sessionFile)).lastReceiptId;
     setTimeout(release, 700);
     const [{ additionalContext }] = await startup;
     await held;
-    assert.match(additionalContext, /Autonomous document review mode is active/u);
+    assert.match(additionalContext, /Unattended mode is on/u);
     assert.notEqual((await readJson(sessionFile)).lastReceiptId, before);
   } finally {
     f.store.clock = fixtureClock;
   }
   await handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-  }, { env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra' } });
+  }, { startup: { unattended: true, model: 'gpt-6.3-astra' } });
   const beforeSuspend = await readJson(f.store.sessionPath(f.sessionId));
   assert.equal(beforeSuspend.autoDocReview.suspended, false);
   const gensBeforeSuspend = beforeSuspend.autoDocReview.generations.length;
@@ -259,7 +244,7 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
   });
   await handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-  }, { env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra' } });
+  }, { startup: { unattended: true, model: 'gpt-6.3-astra' } });
   const afterSuspend = await readJson(f.store.sessionPath(f.sessionId));
   assert.equal(afterSuspend.autoDocReview.suspended, true);
   assert.equal(afterSuspend.autoDocReview.generations.length, gensBeforeSuspend);
@@ -272,14 +257,14 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
   });
   await handleHook(f.store, 'sessionStart', {
     sessionId: f.sessionId, cwd: f.repo, source: 'resume',
-  }, { env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra' } });
+  }, { startup: { unattended: true, model: 'gpt-6.3-astra' } });
   const afterRestore = await readJson(f.store.sessionPath(f.sessionId));
   assert.equal(afterRestore.autoDocReview.suspended, false);
 
-  // 8. SDLC_DOC_REVIEW_MODEL=session-default normalizes to omitted (M15)
-  const sentinelParsed = parseAutoDocReviewEnv({
-    [AUTO_DOC_REVIEW_ENV]: '1',
-    [DOC_REVIEW_MODEL_ENV]: 'Session-Default',
+  // 8. The model name session-default normalizes to omitted (M15)
+  const sentinelParsed = parseReviewerSettings({
+    unattended: true,
+    model: 'Session-Default',
   });
   assert.equal(sentinelParsed.modelState, 'omitted');
   assert.equal(sentinelParsed.requestedModel, null);
@@ -288,10 +273,10 @@ test('T-220 startup env-var parsing, sessionStart persistence and preservation',
 test('T-221 reviewer model, reasoning effort normalization and session-model fallback', async t => {
   // Verify all valid reasoning efforts (none..max, case-insensitive)
   for (const effort of VALID_REASONING_EFFORTS) {
-    const parsed = parseAutoDocReviewEnv({
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: effort.toUpperCase(),
+    const parsed = parseReviewerSettings({
+      unattended: true,
+      model: 'gpt-6.3-astra',
+      reasoningEffort: effort.toUpperCase(),
     });
     assert.equal(parsed.effortState, 'valid');
     assert.equal(parsed.requestedReasoningEffort, effort);
@@ -308,7 +293,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   // Complete 3x3 fallback matrix
   // 1. (valid model, omitted effort) -> (requestedModel, session-default)
   const validModelOmittedEffort = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({ [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra' }),
+    parseReviewerSettings({ unattended: true, model: 'gpt-6.3-astra' }),
     { parentSessionModel: 'gemini-4-neon' },
   );
   assert.equal(validModelOmittedEffort.dispatchModel, 'gpt-6.3-astra');
@@ -319,7 +304,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   // 2. (omitted model, valid effort) -> effort-only override without forcing model override
   const omittedModelValidEffort = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({ [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_REASONING_EFFORT_ENV]: 'high' }),
+    parseReviewerSettings({ unattended: true, reasoningEffort: 'high' }),
     { parentSessionModel: 'gemini-4-neon' },
   );
   assert.equal(omittedModelValidEffort.dispatchModel, null);
@@ -331,7 +316,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   // 2b. (omitted model, valid effort) with effortUnsupported at runtime -> fallback to (parentSessionModel, session-default)
   const omittedModelEffortUnsupported = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({ [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max' }),
+    parseReviewerSettings({ unattended: true, reasoningEffort: 'max' }),
     { parentSessionModel: 'gemini-4-neon', effortUnsupported: true },
   );
   assert.equal(omittedModelEffortUnsupported.dispatchModel, 'gemini-4-neon');
@@ -344,10 +329,10 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   // 2c. (valid model, valid effort) with effortUnsupported and parent === requested -> effort-unavailable category
   const validModelEffortUnsupported = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max',
+    parseReviewerSettings({
+      unattended: true,
+      model: 'gpt-6.3-astra',
+      reasoningEffort: 'max',
     }),
     { parentSessionModel: 'gpt-6.3-astra', effortUnsupported: true },
   );
@@ -357,9 +342,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   assert.equal(validModelEffortUnsupported.effectiveReasoningEffort, 'session-default');
 
   // Unsafe credential-shaped invalid model is redacted before persistence
-  const unsafeModelParsed = parseAutoDocReviewEnv({
-    [AUTO_DOC_REVIEW_ENV]: '1',
-    [DOC_REVIEW_MODEL_ENV]: 'ghp_' + 'A'.repeat(36),
+  const unsafeModelParsed = parseReviewerSettings({
+    unattended: true,
+    model: 'ghp_' + 'A'.repeat(36),
   });
   assert.equal(unsafeModelParsed.modelState, 'invalid');
   assert.match(unsafeModelParsed.requestedModel, /^redacted:\[sha256:[a-f0-9]{12}\]$/u);
@@ -367,7 +352,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   // 3. (omitted model, omitted effort) -> (session-default, session-default), modelConfirmed false when parent unknown
   const bothOmittedUnknownParent = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({ [AUTO_DOC_REVIEW_ENV]: '1' }),
+    parseReviewerSettings({ unattended: true }),
     {},
   );
   assert.equal(bothOmittedUnknownParent.dispatchModel, null);
@@ -379,7 +364,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   // 4. (omitted model, invalid effort) -> fallback
   const omittedModelInvalidEffort = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({ [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_REASONING_EFFORT_ENV]: 'ultra-turbo' }),
+    parseReviewerSettings({ unattended: true, reasoningEffort: 'ultra-turbo' }),
     { parentSessionModel: 'gemini-4-neon' },
   );
   assert.equal(omittedModelInvalidEffort.dispatchModel, 'gemini-4-neon');
@@ -387,14 +372,14 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   assert.equal(omittedModelInvalidEffort.effectiveModel, 'gemini-4-neon');
   assert.equal(omittedModelInvalidEffort.effectiveReasoningEffort, 'session-default');
   assert.equal(omittedModelInvalidEffort.fallbackUsed, true);
-  assert.match(omittedModelInvalidEffort.fallbackReason, /SDLC_DOC_REVIEW_REASONING_EFFORT/u);
+  assert.match(omittedModelInvalidEffort.fallbackReason, /invalid reviewer reasoning effort/u);
 
   // 5. (invalid model, valid effort) -> fallback to (parentSessionModel, session-default)
   const invalidModelValidEffort = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      [DOC_REVIEW_MODEL_ENV]: 'bad model with spaces!',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'high',
+    parseReviewerSettings({
+      unattended: true,
+      model: 'bad model with spaces!',
+      reasoningEffort: 'high',
     }),
     { parentSessionModel: 'gemini-4-neon' },
   );
@@ -403,14 +388,14 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   assert.equal(invalidModelValidEffort.effectiveModel, 'gemini-4-neon');
   assert.equal(invalidModelValidEffort.effectiveReasoningEffort, 'session-default');
   assert.equal(invalidModelValidEffort.fallbackUsed, true);
-  assert.match(invalidModelValidEffort.fallbackReason, /SDLC_DOC_REVIEW_MODEL/u);
+  assert.match(invalidModelValidEffort.fallbackReason, /invalid reviewer model/u);
 
   // 6. (valid model, invalid effort) -> fallback
   const validModelInvalidEffort = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      [DOC_REVIEW_MODEL_ENV]: 'gpt-6.3-astra',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'bogus',
+    parseReviewerSettings({
+      unattended: true,
+      model: 'gpt-6.3-astra',
+      reasoningEffort: 'bogus',
     }),
     { parentSessionModel: 'gemini-4-neon' },
   );
@@ -421,10 +406,10 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   assert.equal(validModelInvalidEffort.fallbackUsed, true);
 
   // 6b. Oversized invalid model/effort values (4096 chars) are bounded so fallback review always fits the record budget (M11)
-  const oversizedParsed = parseAutoDocReviewEnv({
-    [AUTO_DOC_REVIEW_ENV]: '1',
-    [DOC_REVIEW_MODEL_ENV]: 'bad model '.repeat(450),
-    [DOC_REVIEW_REASONING_EFFORT_ENV]: 'x'.repeat(4096),
+  const oversizedParsed = parseReviewerSettings({
+    unattended: true,
+    model: 'bad model '.repeat(450),
+    reasoningEffort: 'x'.repeat(4096),
   });
   assert.equal(oversizedParsed.modelState, 'invalid');
   assert.equal(oversizedParsed.effortState, 'invalid');
@@ -434,10 +419,10 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   // 7. (valid model unavailable at runtime, valid effort) -> explicit parent model fallback
   const runtimeUnavailable = resolveDocReviewDispatch(
-    parseAutoDocReviewEnv({
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      [DOC_REVIEW_MODEL_ENV]: 'nonexistent-model-99',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max',
+    parseReviewerSettings({
+      unattended: true,
+      model: 'nonexistent-model-99',
+      reasoningEffort: 'max',
     }),
     { parentSessionModel: 'gemini-4-neon', modelUnavailable: true },
   );
@@ -462,10 +447,10 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     cwd: f.repo,
     source: 'startup',
   }, {
-    env: {
-      [AUTO_DOC_REVIEW_ENV]: '1',
-      [DOC_REVIEW_MODEL_ENV]: 'bad model!',
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'bogus-effort',
+    startup: {
+      unattended: true,
+      model: 'bad model!',
+      reasoningEffort: 'bogus-effort',
     },
   });
   await resume(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, cwd: f.repo });
@@ -492,7 +477,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     effectiveReasoningEffort: 'session-default',
     modelConfirmed: true,
     fallbackUsed: true,
-    fallbackReason: 'invalid SDLC_DOC_REVIEW_MODEL',
+    fallbackReason: 'invalid reviewer model',
   }), /cannot claim an invalid requested model/u);
 
   const blockedInput = {
@@ -540,13 +525,13 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   const invalidModel = 'bad model!';
   await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
-    env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: invalidModel },
+    startup: { unattended: true, model: invalidModel },
   });
   await resume(f.store, { ...actor, cwd: f.repo });
   const omittedEffort = await prepareReview();
   const { dispatchModel, dispatchReasoningEffort, fallbackReason, prompt } = omittedEffort.dispatchPlan;
   assert.equal(dispatchReasoningEffort, null);
-  assert.equal(fallbackReason, 'invalid SDLC_DOC_REVIEW_MODEL');
+  assert.equal(fallbackReason, 'invalid reviewer model');
   assert.equal(await completeWithFakeHost({ agent_type: reviewer.agentType, prompt,
     ...(dispatchModel ? { model: dispatchModel } : {}) }, { reportModel: true }), parentModel);
   const confirmed = await finalizeDocReview(f.store, { ...actor, attemptId: omittedEffort.attemptId,
@@ -556,11 +541,11 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   assert.equal(confirmed.observedReview, true);
   assert.equal(confirmed.requestedModel, invalidModel);
   assert.equal(confirmed.requestedReasoningEffort, null);
-  assert.equal(confirmed.fallbackReason, 'invalid SDLC_DOC_REVIEW_MODEL');
+  assert.equal(confirmed.fallbackReason, 'invalid reviewer model');
 
   await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
-    env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: parentModel,
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max' },
+    startup: { unattended: true, model: parentModel,
+      reasoningEffort: 'max' },
   });
   await resume(f.store, { ...actor, cwd: f.repo });
   const sameModel = await prepareReview();
@@ -1283,7 +1268,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   }
 
   await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
-    env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: invalidModel },
+    startup: { unattended: true, model: invalidModel },
   });
   await resume(f.store, { ...actor, cwd: f.repo });
   const unknownParent = await prepareReview(null);
@@ -1328,8 +1313,8 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   const specialistArgs = prep => ({ ...originalArgs, agent_type: specialist, prompt: prep.dispatchPlan.prompt });
   for (const disabled of [false, true]) {
     await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
-      env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: parentModel,
-        [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max' },
+      startup: { unattended: true, model: parentModel,
+        reasoningEffort: 'max' },
     });
     await resume(f.store, { ...actor, cwd: f.repo });
     const clean = await prepareSpecialist();
@@ -1340,10 +1325,10 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
     const delayed = await prepareSpecialist();
     const exact = specialistArgs(delayed);
-    await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, { env: disabled ?
-      { [AUTO_DOC_REVIEW_ENV]: '0' } :
-      { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: parentModel,
-        [DOC_REVIEW_REASONING_EFFORT_ENV]: 'high' } });
+    await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, { startup: disabled ?
+      { unattended: false } :
+      { unattended: true, model: parentModel,
+        reasoningEffort: 'high' } });
     if (disabled) {
       await resume(f.store, { ...actor, cwd: f.repo });
     } else {
@@ -1371,15 +1356,15 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   }
 
   await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
-    env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_MODEL_ENV]: parentModel,
-      [DOC_REVIEW_REASONING_EFFORT_ENV]: 'max' },
+    startup: { unattended: true, model: parentModel,
+      reasoningEffort: 'max' },
   });
   await resume(f.store, { ...actor, cwd: f.repo });
   const late = await prepareSpecialist();
   const lateArgs = { ...specialistArgs(late), mode: 'background' };
 
   await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
-    env: { [AUTO_DOC_REVIEW_ENV]: '1', [DOC_REVIEW_REASONING_EFFORT_ENV]: 'high' },
+    startup: { unattended: true, reasoningEffort: 'high' },
   });
   await resume(f.store, { ...actor, cwd: f.repo });
   const lateAgentId = 'late-wrapped-ack';

@@ -79,6 +79,5 @@ Preparation reports partial declarations without adding a merge policy.
 Inspection exits nonzero for incomplete, invalid or stale coverage. Projects
 choose whether and how to integrate that result into their CI.
 
-The mandatory `framework/coverage` guardrail belongs only to development of
-`urmich/ai-sdlc-framework`. Installing or using this framework does not install
-workflows, required checks, branch rules or coverage sidecars in consumers.
+Installing or using this framework does not install workflows, required checks,
+branch rules or coverage files in your repository.

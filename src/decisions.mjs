@@ -120,7 +120,7 @@ export async function prepareDecision(store, input) {
     requireThat(boundSession?.workItemId === input.workItemId, 'BINDING', 'Decision session is not bound to this work item');
     if (input.delegated === true) {
       requireThat(activeStartupGeneration(boundSession)?.enabled === true, 'PROVENANCE',
-        'Autonomous document review mode is not enabled in the credited startup session');
+        'Unattended mode is not on in the credited startup session');
       await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic: true });
     }
     const invalidateDelegatedStale = async staleMessage => {
@@ -551,7 +551,7 @@ export async function applyDecision(store, input) {
           tx.remove(pending.id);
           return {
             errorCode: 'PROVENANCE',
-            staleError: 'Autonomous document review mode is no longer enabled in the approving session',
+            staleError: 'Unattended mode is no longer on in the approving session',
           };
         }
         const approvingGenChanged = approvingGen.generationId !== pending.delegatedDocReview.approvingStartupGenerationId ||

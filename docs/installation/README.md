@@ -1,10 +1,362 @@
-# Installation, update and troubleshooting
+# Install, update and uninstall
 
-## Choose a channel and home
+One command does everything. Run it in a normal terminal, not inside a Copilot
+session:
 
-Use [Releases](https://github.com/urmich/ai-sdlc-framework/releases) to select
-a published version and its assets. This guide describes the source tree;
-check the selected release's notes for availability and compatibility.
+| Task | Command |
+| --- | --- |
+| Install or update | `npx ai-sdlc-framework@latest install` |
+| Check | `npx ai-sdlc-framework@latest doctor` |
+| Allow runs without you | `npx ai-sdlc-framework@latest unattended on` |
+| Uninstall, keep your records | `npx ai-sdlc-framework@latest uninstall` |
+| Start over, delete your records | `npx ai-sdlc-framework@latest install --purge-existing` |
+
+`npx` comes with npm. It downloads the published package and runs it once. The
+framework itself is installed in Copilot's home folder and works offline from there.
+
+Step by step for your system: [Windows](#windows) · [macOS](#macos) · [Linux](#linux)
+
+Special cases: [another home folder](#use-another-home-folder) ·
+[a fixed version](#install-a-fixed-version) · [offline](#install-offline) ·
+[without npm](#install-without-npm) · [troubleshooting](#troubleshooting)
+
+## Windows
+
+Use PowerShell or Command Prompt. The commands are the same in both.
+
+### Install on Windows
+
+1. Install Node.js 22 or later, Git and Copilot CLI if you do not have them:
+
+   ```powershell
+   winget install OpenJS.NodeJS.LTS
+   winget install Git.Git
+   npm install -g @github/copilot
+   ```
+
+   Open a new terminal afterwards, so that it finds them.
+
+2. Install the framework. When npx asks whether to proceed, answer `y`:
+
+   ```powershell
+   npx ai-sdlc-framework@latest install
+   ```
+
+3. Restart Copilot, so that it loads the new instructions, skills and hooks.
+
+The files are now in `%USERPROFILE%\.copilot\sdlc`. Next, try the
+[first task](../getting-started/README.md#your-first-task).
+
+If PowerShell reports that running scripts is disabled, type `npx.cmd` instead of
+`npx`. You do not need to change the execution policy.
+
+### Check the installation on Windows
+
+```powershell
+npx ai-sdlc-framework@latest doctor
+```
+
+`"installed": true` and an empty `findings` list mean that all files are complete and
+unchanged.
+
+### Update on Windows
+
+1. Finish your work in Copilot and close it. A running session keeps the old version.
+2. Install the latest version over the old one:
+
+   ```powershell
+   npx ai-sdlc-framework@latest install
+   ```
+
+3. Start Copilot again.
+
+Your work items, decisions, evidence and settings are kept.
+
+### Uninstall on Windows
+
+1. Close Copilot.
+2. Remove the framework:
+
+   ```powershell
+   npx ai-sdlc-framework@latest uninstall
+   ```
+
+This keeps your records in the `runtime` folder, so that a later installation finds
+them. To delete them too, add `--purge`. That cannot be undone.
+
+### Start over on Windows
+
+Use this to replace a damaged or modified installation. **It deletes every work item,
+decision, result and setting of the framework and cannot be undone.** Your other
+Copilot files are kept.
+
+1. Close Copilot.
+2. Delete and reinstall in one step:
+
+   ```powershell
+   npx ai-sdlc-framework@latest install --purge-existing
+   ```
+
+3. Start Copilot again.
+
+## macOS
+
+The steps are the same on Apple silicon and Intel.
+
+### Install on macOS
+
+1. Install Node.js 22 or later, Git and Copilot CLI if you do not have them, for
+   example with [Homebrew](https://brew.sh):
+
+   ```sh
+   brew install node git
+   npm install -g @github/copilot
+   ```
+
+2. Install the framework. When npx asks whether to proceed, answer `y`:
+
+   ```sh
+   npx ai-sdlc-framework@latest install
+   ```
+
+3. Restart Copilot, so that it loads the new instructions, skills and hooks.
+
+The files are now in `~/.copilot/sdlc`. Next, try the
+[first task](../getting-started/README.md#your-first-task).
+
+### Check the installation on macOS
+
+```sh
+npx ai-sdlc-framework@latest doctor
+```
+
+`"installed": true` and an empty `findings` list mean that all files are complete and
+unchanged.
+
+### Update on macOS
+
+1. Finish your work in Copilot and close it. A running session keeps the old version.
+2. Install the latest version over the old one:
+
+   ```sh
+   npx ai-sdlc-framework@latest install
+   ```
+
+3. Start Copilot again.
+
+Your work items, decisions, evidence and settings are kept.
+
+### Uninstall on macOS
+
+1. Close Copilot.
+2. Remove the framework:
+
+   ```sh
+   npx ai-sdlc-framework@latest uninstall
+   ```
+
+This keeps your records in the `runtime` folder, so that a later installation finds
+them. To delete them too, add `--purge`. That cannot be undone.
+
+### Start over on macOS
+
+Use this to replace a damaged or modified installation. **It deletes every work item,
+decision, result and setting of the framework and cannot be undone.** Your other
+Copilot files are kept.
+
+1. Close Copilot.
+2. Delete and reinstall in one step:
+
+   ```sh
+   npx ai-sdlc-framework@latest install --purge-existing
+   ```
+
+3. Start Copilot again.
+
+## Linux
+
+### Install on Linux
+
+1. Install Git with your package manager and Node.js 22 or later from
+   [nodejs.org](https://nodejs.org/en/download). Many distributions ship an older
+   Node.js, so check with `node --version`. Then install Copilot CLI if you do not
+   have it:
+
+   ```sh
+   npm install -g @github/copilot
+   ```
+
+2. Install the framework. When npx asks whether to proceed, answer `y`:
+
+   ```sh
+   npx ai-sdlc-framework@latest install
+   ```
+
+3. Restart Copilot, so that it loads the new instructions, skills and hooks.
+
+The files are now in `~/.copilot/sdlc`. Next, try the
+[first task](../getting-started/README.md#your-first-task).
+
+Do not use `sudo` for these commands. It would install into the home folder of `root`.
+
+### Check the installation on Linux
+
+```sh
+npx ai-sdlc-framework@latest doctor
+```
+
+`"installed": true` and an empty `findings` list mean that all files are complete and
+unchanged.
+
+### Update on Linux
+
+1. Finish your work in Copilot and close it. A running session keeps the old version.
+2. Install the latest version over the old one:
+
+   ```sh
+   npx ai-sdlc-framework@latest install
+   ```
+
+3. Start Copilot again.
+
+Your work items, decisions, evidence and settings are kept.
+
+### Uninstall on Linux
+
+1. Close Copilot.
+2. Remove the framework:
+
+   ```sh
+   npx ai-sdlc-framework@latest uninstall
+   ```
+
+This keeps your records in the `runtime` folder, so that a later installation finds
+them. To delete them too, add `--purge`. That cannot be undone.
+
+### Start over on Linux
+
+Use this to replace a damaged or modified installation. **It deletes every work item,
+decision, result and setting of the framework and cannot be undone.** Your other
+Copilot files are kept.
+
+1. Close Copilot.
+2. Delete and reinstall in one step:
+
+   ```sh
+   npx ai-sdlc-framework@latest install --purge-existing
+   ```
+
+3. Start Copilot again.
+
+## Use another home folder
+
+The framework installs into Copilot's home: the folder in `COPILOT_HOME` if that is
+set, and otherwise `.copilot` in your user folder. To choose another one, add `--home`
+with an absolute path to **every** command:
+
+```sh
+npx ai-sdlc-framework@latest install --home "/path/to/home"
+npx ai-sdlc-framework@latest doctor --home "/path/to/home"
+npx ai-sdlc-framework@latest unattended on --home "/path/to/home"
+```
+
+Each home has its own installation, records and settings. To run the framework from
+your own agent program, see
+[Use your own harness](../usage/unattended.md#use-your-own-harness).
+
+## Install a fixed version
+
+Replace `latest` with a version number from
+[Releases](https://github.com/urmich/ai-sdlc-framework/releases):
+
+```sh
+npx "ai-sdlc-framework@<version>" install
+```
+
+The same command also returns to an older version. Your records are kept.
+
+## Install offline
+
+Every release has the npm package as a file. On a computer with internet access,
+download `ai-sdlc-framework-<version>.tgz` and `SHA256SUMS` from
+[Releases](https://github.com/urmich/ai-sdlc-framework/releases) and compare the
+checksum:
+
+| System | Command |
+| --- | --- |
+| Windows PowerShell | `Get-FileHash .\ai-sdlc-framework-<version>.tgz` |
+| macOS | `shasum -a 256 ai-sdlc-framework-<version>.tgz` |
+| Linux | `sha256sum ai-sdlc-framework-<version>.tgz` |
+
+Then copy the file to the target computer and run it from there. It needs no other
+packages:
+
+```sh
+npx --yes --offline --package=./ai-sdlc-framework-<version>.tgz sdlc install
+```
+
+After that, the installed copy can do the rest without a download:
+
+```sh
+node ~/.copilot/sdlc/bin/sdlc.mjs doctor
+```
+
+In PowerShell, write `node "$HOME\.copilot\sdlc\bin\sdlc.mjs" doctor`.
+
+## Install without npm
+
+If npm is not allowed on your computer, use the archive for your system. You still
+need Node.js 22 or later. There is no such archive for Linux.
+
+1. Download the archive and `SHA256SUMS` from
+   [Releases](https://github.com/urmich/ai-sdlc-framework/releases), compare the
+   checksum as shown above, and unpack the archive.
+2. In the unpacked folder, run the installer:
+
+   | Task | Windows PowerShell | macOS |
+   | --- | --- | --- |
+   | Install | `.\install.ps1 install` | `sh ./install.sh install` |
+   | Check | `.\install.ps1 doctor` | `sh ./install.sh doctor` |
+   | Update, from the new archive | `.\install.ps1 update` | `sh ./install.sh update` |
+   | Uninstall | `.\install.ps1 uninstall` | `sh ./install.sh uninstall` |
+   | Start over | `.\install.ps1 install --purge-existing` | `sh ./install.sh install --purge-existing` |
+
+It uses the same home folder and records as the npm package. For any other command,
+use the installed copy, for example
+`node ~/.copilot/sdlc/bin/sdlc.mjs unattended on`.
+
+## What gets installed
+
+| In the home folder | Content |
+| --- | --- |
+| `copilot-instructions.md` | One marked block. Your own text in this file is kept. |
+| `hooks/sdlc.json` | The hooks that Copilot calls |
+| `skills/sdlc*` | One skill for the workflow and one for each phase |
+| `sdlc/` | The command-line tool, detailed instructions and templates |
+| `sdlc/runtime/` | Your work items, decisions, evidence and settings |
+
+Update and uninstall change only files that the framework installed and that you have
+not edited. An edited file stops an update with a message that names it.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| Copilot ignores the framework | Restart Copilot, then run `doctor`. If you use `--home` or `COPILOT_HOME`, check that Copilot uses the same folder. |
+| `INSTALL_CONFLICT` | You or another program changed an installed file. Restore the named file, or [start over](#start-over-on-windows). |
+| An installation was interrupted, and repeating it reports a conflict | Restore the framework files from a backup, or start over. Copy `sdlc/runtime/` first if you need your records. |
+| Hooks fail after you moved or removed Node.js | Run `install` again. The hooks use the Node.js that installed them, and `doctor` does not check it. |
+| npm cannot reach the registry, or your company blocks it | Ask your administrator, or [install offline](#install-offline). |
+| A command fails on a network path such as `\\server\share` | Use PowerShell instead of Command Prompt. |
+| PowerShell 5.1 loses quotes or empty arguments | Call the installed copy with `node`, as shown under [offline](#install-offline). |
+
+For more help see [Support](../../SUPPORT.md). Remove tokens, private paths and session
+logs from a report. Report a vulnerability through the
+[security policy](../../SECURITY.md).
+
+## Package facts
+
+For packagers. The repository checks this table against the package.
 
 | Contract | Value |
 | --- | --- |
@@ -16,264 +368,5 @@ check the selected release's notes for availability and compatibility.
 | Required validation hosts | linux-x64, windows-x64, macos-arm64, macos-x64 |
 | Candidate readiness | Unverified |
 
-Node >=22 remains an external prerequisite for every channel. npm is primary
-and supports Windows/macOS/Linux; standalone supports Windows x64 and macOS
-Apple Silicon/Intel, not Linux. See [release state](../releases/README.md)
-for publication and acceptance boundaries.
-For source-candidate validation, run the checkout's
-entry against a newly owned isolated home:
-
-```sh
-node bin/sdlc.mjs install --home "<owned-copilot-home>"
-```
-
-To install the latest published npm package into a deliberately selected home:
-
-```sh
-npx --yes --registry=https://registry.npmjs.org --package=ai-sdlc-framework@latest sdlc install --home "<owned-copilot-home>"
-```
-
-Replace the home placeholder with a deliberate absolute path; contributor tests
-must use a newly owned isolated home, never the real installation. Omitting
-`--home` selects `COPILOT_HOME`, otherwise the default `~/.copilot`.
-Then invoke that home's **installed entry**, without a second registry fetch.
-For PowerShell, replace both placeholders with the same absolute Windows path:
-
-```powershell
-node "<owned-copilot-home>\sdlc\bin\sdlc.mjs" doctor --home "<owned-copilot-home>"
-```
-
-On macOS/Linux use `node "<owned-copilot-home>/sdlc/bin/sdlc.mjs" doctor --home
-"<owned-copilot-home>"`. Inspect `installed`, version, findings and capabilities;
-missing installation files differ from unverified live host capabilities.
-Restart Copilot after install/update, then perform the
-[disposable first-use activation check](../getting-started/README.md#safe-first-use).
-Doctor is not proof that live hooks, built-in `/review`, every platform or tests
-passed. Record the actual Copilot/Node/OS versions for an observed walkthrough.
-
-### Clean migration from the private or an earlier installation
-
-Close every Copilot CLI process first. After backing up and reconciling any
-required history, this postpublication cross-platform command performs an **explicit,
-irreversible clean migration** into your deliberately selected home. Select an
-exact version from [Releases](https://github.com/urmich/ai-sdlc-framework/releases)
-and replace `<release-version>` before running it:
-
-```sh
-npx --yes --registry=https://registry.npmjs.org --package="ai-sdlc-framework@<release-version>" sdlc install --purge-existing --home "<owned-copilot-home>"
-```
-
-It removes modified framework-owned files and owned runtime work items,
-decisions, evidence, manifests and locks. It preserves unrelated Copilot files
-and unrelated content in `copilot-instructions.md`. The new package source must
-remain outside the destination home. Clean migration is never the default
-update or a suggested remedy for a failed test. Run doctor through the installed
-entry afterward, then restart Copilot.
-
-For a repository on a UNC share, use PowerShell or a direct argument-array tool.
-An unavailable cmd adapter does not prove execution in the requested directory.
-
-## Update the framework
-
-Close active Copilot processes and development work first. Ordinary update
-preserves runtime workflow state and unrelated files. Restart Copilot afterward:
-an active process retains the old hooks and instructions.
-
-Upgrade support depends on compatible installation ownership data, not a
-specific previous version. Recognized framework-owned schema-1 installations
-use recorded file hashes and the managed instructions block; their version
-labels are diagnostic, not a version whitelist or ordering gate. Modified
-owned files are preserved and reported as conflicts. Unknown owner/schema or
-malformed/unprovable ownership stops ordinary update without destructive
-fallback; `--purge-existing` remains a separate explicit irreversible choice.
-
-Select the target version from [Releases](https://github.com/urmich/ai-sdlc-framework/releases)
-and replace `<release-version>` in the examples below with its version number
-without the `v` prefix. Use version-specific download
-and package directories outside the selected Copilot home. `--clobber` replaces
-the named downloaded assets only; it is not permission to purge an installation.
-Before proceeding from download to installation, verify the archive's SHA-256
-against `SHA256SUMS` and its version/source against `release-descriptor.json`
-using the [release verification guidance](../releases/README.md).
-Stop on a mismatch or failed command; never substitute another registry/channel
-to bypass a download or OS-policy restriction.
-
-If an active legacy hook blocks maintenance, run the applicable commands in a
-normal host terminal outside that Copilot session, then restart Copilot.
-Run the updater from the separately extracted, verified **new package** outside
-the home. An arbitrary old installed updater need not understand future package
-layouts. After replacement, use the updated installed entry for doctor and
-subsequent same-version maintenance; see the
-[complete CLI contracts](../reference/cli.md).
-
-### Update on macOS or Linux
-
-```sh
-VERSION="<release-version>"
-DOWNLOAD_DIR="$HOME/Downloads/ai-sdlc-framework-$VERSION"
-PACKAGE_ROOT="$HOME/.local/share/ai-sdlc-framework/$VERSION"
-COPILOT_HOME="${COPILOT_HOME:-$HOME/.copilot}"
-PACKAGE="$DOWNLOAD_DIR/ai-sdlc-framework-$VERSION.tgz"
-
-mkdir -p "$DOWNLOAD_DIR" "$PACKAGE_ROOT"
-gh release download "v$VERSION" \
-  --repo urmich/ai-sdlc-framework \
-  --pattern "ai-sdlc-framework-$VERSION.tgz" \
-  --pattern SHA256SUMS --pattern release-descriptor.json \
-  --clobber --dir "$DOWNLOAD_DIR"
-```
-
-Verify the downloaded release before continuing in the same shell.
-
-```sh
-npm install --ignore-scripts --no-audit --no-fund --bin-links=false \
-  --prefix "$PACKAGE_ROOT" "$PACKAGE"
-SOURCE_ROOT="$PACKAGE_ROOT/node_modules/ai-sdlc-framework"
-
-node "$SOURCE_ROOT/bin/sdlc.mjs" \
-  update --home "$COPILOT_HOME" --source-root "$SOURCE_ROOT"
-node "$COPILOT_HOME/sdlc/bin/sdlc.mjs" \
-  doctor --home "$COPILOT_HOME"
-```
-
-### Update on Windows PowerShell
-
-```powershell
-$Version = "<release-version>"
-$DownloadDir = Join-Path $HOME "Downloads\ai-sdlc-framework-$Version"
-$PackageRoot = Join-Path $env:LOCALAPPDATA "ai-sdlc-framework\$Version"
-$CopilotHome = if ($env:COPILOT_HOME) {
-  $env:COPILOT_HOME
-} else {
-  Join-Path $HOME ".copilot"
-}
-$Package = Join-Path $DownloadDir "ai-sdlc-framework-$Version.tgz"
-$SourceRoot = Join-Path $PackageRoot "node_modules\ai-sdlc-framework"
-
-New-Item -ItemType Directory -Force -Path $DownloadDir, $PackageRoot | Out-Null
-gh release download "v$Version" `
-  --repo urmich/ai-sdlc-framework `
-  --pattern "ai-sdlc-framework-$Version.tgz" `
-  --pattern SHA256SUMS --pattern release-descriptor.json `
-  --clobber --dir "$DownloadDir"
-```
-
-Verify the downloaded release before continuing in the same PowerShell session.
-
-```powershell
-npm install --ignore-scripts --no-audit --no-fund --bin-links=false `
-  --prefix "$PackageRoot" "$Package"
-
-node (Join-Path $SourceRoot "bin\sdlc.mjs") `
-  update --home "$CopilotHome" --source-root "$SourceRoot"
-node (Join-Path $CopilotHome "sdlc\bin\sdlc.mjs") `
-  doctor --home "$CopilotHome"
-```
-
-### Update on Windows Command Prompt
-
-```bat
-set "VERSION=<release-version>"
-set "DOWNLOAD_DIR=%USERPROFILE%\Downloads\ai-sdlc-framework-%VERSION%"
-set "PACKAGE_ROOT=%LOCALAPPDATA%\ai-sdlc-framework\%VERSION%"
-if defined COPILOT_HOME (set "FRAMEWORK_HOME=%COPILOT_HOME%") else (set "FRAMEWORK_HOME=%USERPROFILE%\.copilot")
-set "PACKAGE=%DOWNLOAD_DIR%\ai-sdlc-framework-%VERSION%.tgz"
-set "SOURCE_ROOT=%PACKAGE_ROOT%\node_modules\ai-sdlc-framework"
-
-if not exist "%DOWNLOAD_DIR%" mkdir "%DOWNLOAD_DIR%"
-if not exist "%PACKAGE_ROOT%" mkdir "%PACKAGE_ROOT%"
-gh release download "v%VERSION%" --repo urmich/ai-sdlc-framework --pattern "ai-sdlc-framework-%VERSION%.tgz" --pattern SHA256SUMS --pattern release-descriptor.json --clobber --dir "%DOWNLOAD_DIR%"
-```
-
-Verify the downloaded release before continuing in the same Command Prompt.
-
-```bat
-npm install --ignore-scripts --no-audit --no-fund --bin-links=false --prefix "%PACKAGE_ROOT%" "%PACKAGE%"
-node "%SOURCE_ROOT%\bin\sdlc.mjs" update --home "%FRAMEWORK_HOME%" --source-root "%SOURCE_ROOT%"
-node "%FRAMEWORK_HOME%\sdlc\bin\sdlc.mjs" doctor --home "%FRAMEWORK_HOME%"
-```
-
-## Uninstall the framework
-
-Uninstall removes unchanged framework-owned instructions, skills, hooks and CLI
-files. It preserves modified/unowned content and always retains
-`<COPILOT_HOME>/sdlc/runtime/` so workflow evidence remains recoverable.
-Removing a package-manager channel is not the same as uninstalling its explicit
-Copilot-home installation. The separately selected package directory is not
-removed by these commands.
-
-### Uninstall on macOS or Linux
-
-```sh
-COPILOT_HOME="${COPILOT_HOME:-$HOME/.copilot}"
-node "$COPILOT_HOME/sdlc/bin/sdlc.mjs" \
-  uninstall --home "$COPILOT_HOME"
-```
-
-### Uninstall on Windows PowerShell
-
-```powershell
-$CopilotHome = if ($env:COPILOT_HOME) {
-  $env:COPILOT_HOME
-} else {
-  Join-Path $HOME ".copilot"
-}
-node (Join-Path $CopilotHome "sdlc\bin\sdlc.mjs") `
-  uninstall --home "$CopilotHome"
-```
-
-### Uninstall on Windows Command Prompt
-
-```bat
-if defined COPILOT_HOME (set "FRAMEWORK_HOME=%COPILOT_HOME%") else (set "FRAMEWORK_HOME=%USERPROFILE%\.copilot")
-node "%FRAMEWORK_HOME%\sdlc\bin\sdlc.mjs" uninstall --home "%FRAMEWORK_HOME%"
-```
-
-Inspect the result. `"uninstalled": true` means unchanged owned content was
-removed; a nonempty `preserved` array identifies modified files intentionally
-left in place. Do not delete runtime state merely to make a check pass.
-
-## What gets installed
-
-The selected home contains the managed instruction block, `hooks/sdlc.json`,
-the five `skills/sdlc*` phase skills, and `sdlc/` with the CLI, source, focused
-engineering instructions, templates and installation manifest.
-`sdlc/runtime/` holds local state and evidence references, not disposable package
-files. See [installation ownership and CLI details](../reference/cli.md).
-
-## Offline and native channels
-
-For an offline `.tgz`, verify exact release checksum/inventory before extraction,
-extract outside the destination home and run `node bin/sdlc.mjs install --home
-"<owned-copilot-home>"` from that package. Use release-specific standalone or
-Homebrew instructions only after verifying their asset/version/source identities.
-Windows remains a separate native PE; the single Mac archive contains
-one portable JavaScript/shell payload, no embedded npm tgz, no bundled Node and
-no Universal 2 binary. Both Mac architectures require their actual native Node.
-Published artifacts cannot be repacked or replaced.
-
-## Troubleshooting without weakening policy
-
-- Check the selected Node version, executable, architecture, source/version and
-  home before retrying. A native capability cannot be proven by cross-build.
-- Keep the exact Node executable referenced by installed hooks available.
-  Doctor does not detect every obsolete hook-bound runtime; after a runtime
-  change, use an ownership-safe update from the selected new package and
-  independently exercise the installed hooks.
-- Windows PowerShell 5.1 wrappers can lose empty arguments, embedded quotes
-  and space-containing paths ending in a backslash. Avoid those forwarded
-  forms; direct `node` plus the installed entry is the documented primary route.
-- If installation is abruptly interrupted, ordinary retry can report an
-  ownership conflict. Preserve runtime state and user files and restore the
-  exact owned files/manifest from a verified backup before retrying.
-  Never use `--purge-existing` as automatic recovery.
-- Inspect doctor findings and sanitized command diagnostics; preserve original
-  failures. An uncertain update/publication needs reconciliation, not blind retry.
-- A blocked registry, GitHub download, OS execution policy or corporate CFS
-  quarantine is an external prerequisite. Follow your organization's approved
-  wait/exception process; no alternate registry, channel or policy change is a
-  promised bypass. Project ownership is not institutional approval.
-- On UNC paths use PowerShell or direct argument arrays. An unavailable cmd
-  adapter cannot claim managed execution in the requested directory.
-- Do not expose tokens, private paths or raw work-item/session logs in issues.
-  Use [support](../../SUPPORT.md) or [security reporting](../../SECURITY.md).
+The last row applies to this source tree. Whether a release passed its checks is
+recorded with the [release](../releases/README.md).

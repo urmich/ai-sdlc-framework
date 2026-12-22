@@ -1,34 +1,27 @@
 # Support
 
-AI SDLC Framework is independently maintained third-party OSS,
-not Microsoft-owned, sponsored or approved software. Support is best effort:
-there is no guaranteed response time, SLA, enterprise entitlement or promise
-that a corporate environment permits the package.
+This is an independent open-source project, maintained in free time. It does not belong to
+Microsoft or GitHub. There is no guaranteed response time and no paid support.
 
-## Public questions and bugs
+## Get help
 
-Read the [documentation](docs/README.md) and
-[installation troubleshooting](docs/installation/README.md) first.
-Search existing reports at
-[GitHub Issues](https://github.com/urmich/ai-sdlc-framework/issues).
-If necessary, open an issue there with:
+1. Look in the [documentation](docs/README.md) and in
+   [Troubleshooting](docs/installation/README.md#troubleshooting).
+2. Search the [issues](https://github.com/urmich/ai-sdlc-framework/issues).
+3. Open a new issue with:
+   - what you expected and what happened, with the smallest example that shows it,
+   - the output of `npx ai-sdlc-framework@latest doctor`, your system, and your Node.js and Copilot
+     CLI versions,
+   - the exact command and error,
+   - how often it happens, if not always.
 
-- Expected/observed behavior and a minimal reproducible example.
-- Package/source version, OS/architecture and Node version.
-- Exact safe command/selector and sanitized error/exit.
-- Relevant failed/missing test cases and links to shareable reports.
+Remove passwords, tokens, signed links, private code, personal paths and session logs first. Nobody
+needs your conversations or approval records.
 
-Do not upload credentials, signed URLs, private source, personal paths or raw
-session/runtime logs. Private conversations, work-item ledgers and approval
-receipts are not required. For intermittent failures, include frequency and
-whether a minimal isolated retry reproduced the original failure; keep that
-failure distinct from later success. No separate discussion forum, private mailbox or paid
-support service is represented as available.
+## Other problems
 
-Suspected vulnerabilities follow [SECURITY.md](SECURITY.md), not public Issues.
-Use [GitHub's private report form](https://github.com/urmich/ai-sdlc-framework/security/advisories/new)
-(GitHub sign-in expected). The maintainer enabled private vulnerability reporting,
-with API readback confirming it on 2026-10-20. That setting observation does not
-claim a submitted report or completed end-to-end reporting walkthrough.
-External network, corporate approval and package/OS policy problems require the
-appropriate administrator; an alternate channel is not a policy bypass.
+| Problem | Where to go |
+| --- | --- |
+| A vulnerability | The [private report form](https://github.com/urmich/ai-sdlc-framework/security/advisories/new). See the [security policy](SECURITY.md). |
+| Your company blocks npm, Copilot or the package | Your administrator. Another installation channel is not a way around a company rule. |
+| Copilot itself | [GitHub Support](https://support.github.com/) |

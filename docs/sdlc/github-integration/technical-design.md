@@ -1,62 +1,14 @@
 # Technical Design: Thin GitHub product boundary
 
-## Binding and current design status
+How the framework uses evidence from GitHub.
 
-This maintains the existing `github-integration` Technical Design for
-`wi-github-integration` on `github-integration/trusted-adapters`. The
-[Requirements](requirements.md) and [one living Test Plan](test-plan.md) define
-the current release: 12 requirements, 50 ACs and 133 core execution cases.
-Historical approved snapshots and actual prior evidence stay in their ledger
-references; this maintenance grants no new approval, completed stage,
-case-level validation or receipt-bound Review completion. The living Test Plan
-records current canonical case statuses and exact evidence separately from
-historical local regression and review assessments.
+- [Requirements](requirements.md): FR-140 to FR-151
+- [Test Plan](test-plan.md): 133 cases
+- [Reader guide](../../integrations/github-adapters.md): how to use it
 
-The target is the whole framework product with a smaller provider boundary,
-not a repository/run parser detached from Requirements, tests, design,
-implementation, Review and delivery. Preserve all 24 Azure baseline obligations
-and nine existing result families. Native operation ownership may remain with
-Copilot's actual authorized tools. No exhaustive operation registry, parallel
-native-capability ledger or administration SDK is required for this release.
-
-The runtime cut is complete for its owned boundary: seven nested modules and
-28 public facade exports. The previous frozen cut milestone's Windows/Linux profiles, the
-453-test retained-boundary/all-nine-family selection, 33 Windows regressions,
-19 native Linux IAM/claim checks and reproducible isolated package gates passed.
-The final native-launcher Windows regression passed 1,180 tests with zero
-failures and 27 skips among 1,207 tests. Its frozen source/package identity was
-reverified unchanged, and built-in GPT-6.1 Sol/max re-review returned
-**NoBlockingFindings**.
-
-That assessment closes active-ID protection, cancellation including rejected
-IAM, ordinary-error/in-flight claim cleanup and bounded-reader/test-contract
-repairs. Exact evidence and historical outcomes remain in the
-[living Test Plan](test-plan.md). Complete canonical case acceptance,
-receipt-bound Review completion, user approval and external authority remain
-separate; neither the source cut nor the clean assessment grants them.
-
-## Instruction and evidence correction
-
-Apply the authorized correction to `assets/instructions.md` and the existing
-knowledge-retrieval, coding and testing guides. The persistent entry points
-require authoritative retrieval after resume/compaction; focused guides bound
-discovery, separate checkpoint gates, capture evidence from the first run and
-define comparison, invalidation, reset and replacement explicitly.
-Historical execution records stay immutable. Current case/checkpoint projections
-lose credit when required inputs change or applicability is unknown; exact
-whole-candidate and fresh full-checkpoint contracts remain controlling.
-
-Use existing reporting, storage and installation paths; no second evidence
-system or new runtime recovery subsystem is introduced. Existing hook-driven
-orientation invalidation and current-token checks detect stale orientation
-but do not attest guide reading, comprehension or reliable host reminder
-delivery. Instruction/installation regressions and the unchanged local
-checkpoint validate the current packaged guidance.
-
-The only coupled test-helper repair removes a shell-specific exit-code
-assumption from T-51. Prove allowed Node lookup first and check npm absence with
-portable shell control flow, while retaining the real OS-bound network and
-direct-npm negative controls. Preserve the original failing execution.
+The framework checks evidence. It does not replace GitHub's tools: Copilot or another
+authorized tool performs the action, and the framework verifies the result. Therefore
+the boundary is small, with seven modules and 28 public functions.
 
 ## Actual retained module ownership
 
@@ -324,50 +276,9 @@ without hiding the primary failure or deleting caller-selected directories.
 
 ## Acceptance and integrated package boundary
 
-The plan's denominator is 88 core P/N/G/D cases plus 36 local boundary/gates,
-one built-in Review, four CI and four authorized read-only cases. It maps every
-AC, all 24 Azure IDs and every existing result family. Removed administration
-surfaces do not count as omitted core tests; required baseline consumers do.
-Readiness, implementation mapping, execution status and evidence are separate.
-Every new candidate's results start `NotRun` until actual matching validation.
-
-The plan uses one existing-format canonical definition/status table with 133
-full IDs, explicit execution metadata and FR/AC traceability. Assertion tables
-are descriptive only, so the parser cannot count prefixes or duplicate rows.
-Read-only parser/catalog validation does not create a cycle or test evidence.
-The installed runtime's current 100-definition cycle cap remains a compatibility
-gap for this complete plan; the worktree's referenced-catalog path supports
-the full denominator. Do not truncate it, update the active install or mutate
-a cycle merely to obtain schema acceptance. Exact local selectors and separate
-gate procedures are now retained in `acceptance-bindings.json`. Native event
-reports and unchanged candidate/specification/configuration establish individual
-outcomes; existence, source inventory and broad totals do not award case credit.
-
-Preserve the fast **16-case**, not 16-file, profile. After every implementation/
-test/configuration fix, restart unit-first local validation: `test:unit`, complete
-retained `test:targeted` selection, full `npm test`, `check`, `package:artifact`
-and `verify:package`, plus applicable existing platform checks. Preserve original
-Azure/offline/storage/recovery regressions and exact discovery/skip accounting.
-
-The normal built-in `/review` uses current GPT-6.1 Sol/max after required current
-pre-review evidence. No additional compulsory per-stage review/fanout is added.
-Blocking findings return to Coding and fresh validation. Actual Review evidence
-and captured user confirmation remain distinct from publication/remote authority.
-CI and live evidence are separately source/run/attempt-bound and authorized.
-
 Packaging must expose the 28-export facade and include the exact seven nested
 runtime modules, then exercise both npm and isolated installed
 consumers on the selected canonical home. Missing required modules must fail
 preflight before replacing owned installed content; imports/constructors remain
 side-effect-free. Preserve existing update/ownership/purge/storage behavior,
 Node >=22 portability and no third-party runtime dependencies.
-
-Retained direct test surfaces are identity-foundation, transport,
-operation-results, existing-consumer-boundaries and packaging under `test/`.
-The living Test Plan names their exact existing paths; test/fixture adaptation
-must preserve six-callback, nine-family, selected-home, authority/cancellation,
-currentness and recovery assertions. Excluded native tests are removed, not
-skipped. Parent-owned wiring removes obsolete native backend exports/callers
-while preserving core validation catalog/evidence. The parent binds actual
-final selectors and integrated package results; all current plan outcomes stay
-`NotRun` until matching validation. Source inventory is not acceptance evidence.

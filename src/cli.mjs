@@ -26,8 +26,9 @@ import { runReadinessCommand } from './readiness-cli.mjs';
 import { latestRuntimeDraftReport, recordRuntimeDraftReport,
   runtimeDraftPreparationCurrent } from './runtime-validation.mjs';
 import { parseArguments, validateCommandOptions } from './cli-arguments.mjs';
+import { unattendedCommand } from './unattended.mjs';
 import { automaticReviewMode, candidateReviewStatus, docReviewStatus, finalizeDocReview,
-  inspectAutomaticCandidateReview, isAutonomousDocReviewActive, parseAutoDocReviewEnv, prepareDocReview,
+  inspectAutomaticCandidateReview, isAutonomousDocReviewActive, prepareDocReview,
   readDocReviewSession } from './doc-review.mjs';
 export { parseArguments };
 async function stdinJson(stream) {
@@ -47,12 +48,13 @@ export const HELP = `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]
 Commands:
   doctor | install [--purge-existing] | update | uninstall [--purge] | maintenance select
+  unattended on|off|status [--model ID] [--reasoning-effort LEVEL] (the user's permission for sessions that nobody watches)
   init | create | adopt | member bind | artifact register
   worktree list|release (unattended reservations of this repository)
   status [--offset N --limit N] | resume | context ack
   receipt latest|capture | decision prepare|apply [--delegated]
   doc-review prepare|finalize|status [--scope per-doc|final-3doc] [--role ROLE]
-  candidate-review prepare|finalize|status (automatic mode; current locally validated candidate)
+  candidate-review prepare|finalize|status (unattended mode; code that passed its local tests)
   op show|prepare|mark-dispatching|record|reconcile | conflict add|resolve
   cycle start | evidence test|tests|retain|show|artifact | handoff staging
   test run [--test ID ...] [--artifact PATH] [--timeout-minutes N] (planned local tests; records the outcome)
@@ -146,6 +148,11 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       human: flags.human };
   }
   await store.ready();
+  if (command === 'unattended') return {
+    result: await unattendedCommand(store, subcommand, { model: flags.model, reasoningEffort: flags['reasoning-effort'] }),
+    exitCode: 0,
+    human: flags.human,
+  };
   const cwd = path.resolve(flags.cwd ?? process.cwd());
   const sessionId = flags.session ?? process.env.SDLC_SESSION_ID;
   const needsInput = (command === 'worktree' && subcommand === 'release') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
@@ -178,9 +185,9 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     case 'worktree':
       if (subcommand === 'list') result = await store.listReservations(cwd);
       else if (subcommand === 'release') {
-        const actor = body.sessionId ?? sessionId;
-        requireThat(!body.abandon || !(parseAutoDocReviewEnv().enabled ||
-          (actor && isAutonomousDocReviewActive(await readDocReviewSession(store, actor)))), 'AUTHORITY',
+        const actors = [body.sessionId, sessionId, process.env.COPILOT_AGENT_SESSION_ID].filter(Boolean);
+        const sessions = await Promise.all(actors.map(actor => readDocReviewSession(store, actor)));
+        requireThat(!body.abandon || !sessions.some(isAutonomousDocReviewActive), 'AUTHORITY',
         'Only a person can abandon a work item; run this command outside unattended mode');
         const { sessionId: ignored, ...release } = body;
         result = await store.releaseReservation({ ...release, cwd: body.cwd ?? cwd });

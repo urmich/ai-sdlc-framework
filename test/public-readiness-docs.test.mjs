@@ -160,7 +160,8 @@ test('T-PRD046 migrated package sources preserve installed compatibility and usa
     }
   }
   for (const [, current] of documentationMigrations) {
-    assert.ok(files.has(`sdlc/${current}`), `Missing installed source copy ${current}`);
+    assert.equal(files.has(`sdlc/${current}`), !current.startsWith('docs/sdlc/'),
+      `Reader pages are installed and development records are not: ${current}`);
   }
   await assert.rejects(fs.stat(home), { code: 'ENOENT' });
   const store = new Store(home);
@@ -231,7 +232,7 @@ test('T-PRD047 reader topics reject raw operational evidence instead of publishi
   assert.match(errors, /session\.json: operational evidence is not reader content/u);
   assert.match(errors, /operational state is not a reader link/u);
   const records = await fs.readFile(path.join(root, 'docs/sdlc/README.md'), 'utf8');
-  assert.match(records, /historical implementation[\s\S]*not current passing evidence/u);
+  assert.match(records, /A status in a Test Plan is the last recorded one\. The result for a commit is in its CI run/u);
   const f = await frameworkFixture(t);
   const report = path.join(f.root, 'retained-execution.json');
   await fs.writeFile(report, '{"testId":"T-retention","status":"Failed","attempt":"original"}\n');

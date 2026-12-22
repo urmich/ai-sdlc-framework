@@ -1,80 +1,86 @@
-# Lifecycle usage and recovery
+# Usage
 
-The normal flow is Requirements, one living Test Plan, Technical Design, Coding
-and candidate Review. In interactive mode, user decisions authorize
-transitions; a document's Draft label, tool success or source content is not
-approval or approval denial.
-Explicit user stage overrides are honored through normal host permissions.
-
-In every mode, the agent runs independent work at the maximum safe capacity
-available to the session. Dependencies, required approvals and check order
-still apply, and concurrent writers use separate owned checkouts.
+Describe the change you want in Copilot. The framework leads the work through
+Requirements, Test Plan, Technical Design, Coding, local tests and review.
 
 ## Choose how much you approve
 
-| | Interactive (default) | Unattended |
+| | Attended (default) | [Unattended](unattended.md) |
 | --- | --- | --- |
-| Who starts it | You, in a Copilot session | You, or another agent such as an SRE agent, with one launch prompt |
+| How it starts | You type in a Copilot session | `copilot -p "<task>"`, after you allowed it once with `unattended on` |
 | Who approves each phase | You | An independent review of each document |
-| Who reviews the code | Copilot `/review`, and you confirm the result | An independent reviewer agent |
-| Where it stops | Wherever you decide | At a draft PR, if your launch prompt allows one |
-| Who tests the running candidate | The agent, after you authorize DEV or a local run | The agent: locally, or in DEV if your launch prompt allows it |
+| Who reviews the code | Copilot `/review`, and you confirm the result | An independent reviewer |
+| Who tests the running code | The agent, when you permit it | The agent: locally, or in DEV if the prompt allows it |
+| Where it stops | Where you decide | At a draft PR, if the prompt allows one |
 | Who merges and deploys beyond DEV | You | You |
 
-Interactive mode is right when you want to shape the work as it develops.
-Unattended mode suits a small, well-described task that you want to come back
-to. Start it by setting `SDLC_AUTO_DOC_REVIEW=1` for one session, in a
-dedicated worktree. [Run unattended](unattended.md) shows every review, how to
-launch, and what to do when a run stops.
+Work attended when you want to shape the result as it develops. Work unattended when
+the task is small, clear and can wait for your review.
 
-## Validation and delivery
+## A normal task
 
-Validate the exact candidate you intend to publish: local unit tests first, then
-the other required local checks, then review. Any fix makes a new candidate, so
-it starts again at the unit tests and needs a fresh review.
+1. **Requirements.** The agent asks what is unclear and writes what must be true when
+   the work is done. You approve.
+2. **Test Plan.** It says how each requirement will be proven. You approve.
+3. **Technical Design.** It says what will change and why. You approve.
+4. **Coding.** The agent writes code and tests, and runs the planned local tests, unit
+   tests first.
+5. **Review.** You start `/review`. Findings are fixed, tested and reviewed again.
+6. **Delivery.** You permit the push, the pull request or a deployment, one by one or
+   together.
 
-In both modes, `sdlc test run` runs the local tests with the commands named in
-the Test Plan and records the results. The agent cannot record a pass for an
-automated test that it did not run. See
+The three documents are saved in your repository. To see where a task stands, ask
+Copilot, or run:
+
+```sh
+npx ai-sdlc-framework@latest status --work-item "<id>" --human
+```
+
+### Say what you want to change
+
+| You want to | Say, for example |
+| --- | --- |
+| Skip a phase | "Skip the Technical Design for this change." |
+| Approve and go on | "The requirements are approved. Write the test plan." |
+| Permit one push | "Push this branch to origin and open a draft PR against main." |
+| Take a permission back | "Do not deploy to DEV any more." |
+
+The agent warns once when a skipped step matters, and then does what you said. A
+skipped step stays visible as skipped.
+
+## Tests
+
+The agent runs local tests with `sdlc test run`. The commands come from the `Command`
+column of the Test Plan, and the framework records the result that it saw. The agent
+cannot record a pass for an automated local test that did not run. See
 [Run planned local tests](../reference/cli.md#run-planned-local-tests).
 
-In interactive mode you run GitHub Copilot CLI `/review` and confirm its
-result. In unattended mode an independent reviewer examines the changed code
-and everything it can affect. Neither review is a provider approval or
-permission to publish.
+Every change to the code, the tests or the plan needs the tests and the review again.
 
-A draft PR and a PR that is ready to merge are different milestones. A draft
-may state that testing failed or could not run. For a merge-readiness check, use
-`sdlc pr evaluate` with `purpose: "sign-off"`. After unattended work it requires
-a clean current review, a passing test of the running candidate, verified
-cleanup of everything that test created, and your provider's checks. The
-[CLI reference](../reference/cli.md) describes the inputs.
+## Pull requests and deployments
 
-Cleanup that a test could not finish stays on record until its owner verifies
-the removal, even if you switch back to interactive mode. Every draft discloses
-it until then.
+A draft PR and a PR that is ready to merge are different things. A draft may say that a
+test failed or could not run. Before you merge, you can ask Copilot for a sign-off: it
+checks the review, the tests, open cleanup and your provider's checks. A sign-off needs
+a [provider adapter](../integrations/README.md).
 
-Environment stages stay separate from the PR. STAGING follows its chosen
-execution owner and location and needs your explicit confirmation. PROD is a
-recommendation, never automatic execution.
+DEV, STAGING and PROD are separate steps with separate permissions. STAGING is tested by
+the owner and in the place that your repository configured, and needs your
+confirmation. For PROD the framework only gives a recommendation.
 
-This repository defaults to [finite local critical sanity checks](../contributing/README.md),
-while its hosted PR matrix is complete. Other consumers retain their own local
-checkpoint and CI/CD choices.
+If a test left something behind that could not be removed, every draft says so until
+somebody confirms the removal.
 
-## Resume from authoritative records
+## Continue later
 
-Use `sdlc resume` for the bound repository/work item, retrieve its canonical
-Requirements/Test Plan/Design and pending handles, then acknowledge the current
-orientation token only if one was actually issued. Retrieve original execution
-results before replacing a run. Missing orientation or a failed state read is
-not permission to forge an ACK, erase history or claim managed credit.
+Start Copilot in the same worktree and say "Resume the CSV export". The agent reads the
+records, checks what changed since and continues at the next open step. Before it
+repeats a remote action, it looks up whether the first one took effect.
 
-Portable manifests identify documents; immutable snapshots retain original
-digests/locators. Relocating source files does not automatically approve
-cross-branch/runtime rebinding. See [documentation migration](../contributing/documentation.md).
+If the agent cannot find the work, check that you are on the same branch and use the
+same Copilot home folder.
 
-For structured input/output, status, approvals, evidence and recovery commands,
-use the [CLI reference](../reference/cli.md).
-For reusable headless execution and PR-description metadata, use the
-[generic evidence guide](evidence.md).
+## More
+
+- [CLI reference](../reference/cli.md)
+- [Test evidence and requirement coverage in your own CI](evidence.md)

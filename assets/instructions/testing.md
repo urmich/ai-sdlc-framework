@@ -22,59 +22,6 @@ reviewing tests.
   run. Use existing reporting and storage; do not add a second evidence system
   merely to reformat results.
 
-### Runtime attempt before automatic draft delivery
-
-- In the living Test Plan, mark representative actual-candidate cases with
-  Level `runtime`. Place them at the existing local `post-review` checkpoint or
-  at `DEV`/`STAGING` for a separately authorized live target. Use repository
-  instructions, work-item or agent context, or another authoritative work
-  source to select the runtime and scenario. Specify the target, access and
-  prerequisites, how to identify the actual artifact and running instance,
-  exact steps and expected behavior, and evidence and cleanup.
-- Choose the scenario steps. Verify capability and authority before execution.
-  Exercise the actual runnable candidate, such as an installed candidate CLI, a
-  locally running service or an isolated runtime when representative. Unit tests, mocks, static checks and CI status
-  alone cannot substitute for this evidence. A live environment accessed from
-  a local machine still follows its existing remote permissions. The draft
-  milestone does not authorize provisioning or deployment to obtain a target.
-  If the target cannot be accessed or authorized, do not start setup or
-  dispatch the test; record the exact blocker instead.
-- Capture the exact candidate/cycle, tested artifact digest, deployment or
-  running instance identity, runtime target, Test Plan scenario, run reference
-  and outcome. Locally, `sdlc test run --test ID --artifact PATH` runs the
-  planned command and records the SHA-256 of the file under test. For a live
-  target, use its current authorized deployment and artifact lineage.
-  An asserted label on a generic test result is not runtime proof.
-  Retain sanitized evidence, not secrets or raw logs.
-- Before setup can create resources, persist `sdlc pr runtime-report` with
-  `attempt.status: "Preparing"` and `cleanup.status: "Unverified"` and safe
-  reasons referencing the scenario and teardown plan. After interruption,
-  query with only `repositoryId` and reconcile the outstanding cleanup.
-  Track exact owned artifacts, resources and content as setup creates them.
-  Run `finally` or teardown on every path, including success, blocked or partial
-  setup, failure, cancellation and uncertainty. Clean only test-owned items
-  within existing authority; never delete or reset shared or pre-existing
-  state. Verify what was removed or restored; use `NotNeeded` only when it is
-  known that nothing needs cleanup. Report failure, uncertainty and any residue.
-  Set `cleanup.settles` to the preparation ID for the current attempt. It
-  leaves earlier unresolved cleanup visible; do not attest that it was removed
-  without verifying it separately. Only execution observed after the applicable
-  preparation can establish that attempt's pass.
-- After the attempt and teardown, use `sdlc pr runtime-report` to render a
-  visible draft PR section. Keep testing and cleanup outcomes separate. A
-  completed attempt may be unverified; only current admitted test evidence can
-  establish a pass. Give an exact, safe reason for failures, blockers or
-  uncertainties. A blocked test, or a failure that cannot be fixed in this run,
-  does not prevent an otherwise authorized draft.
-  Ready-to-merge sign-off is separate and needs current passing evidence and
-  resolved cleanup.
-- Retain failed runtime evidence. Diagnose the failure and update affected
-  code, Technical Design or architecture, and Test Plan as needed, before the
-  draft when the candidate is at fault. After a
-  candidate-changing fix, run the unit-first local checkpoint, fresh code
-  review and fresh runtime validation. Never carry a prior pass forward as
-  current evidence for a changed candidate.
-
 ## 2. Test selection
 
 For changed behavior, cover as applicable:

@@ -4222,7 +4222,7 @@ async function qualifiedIntelSourceFixture(protocol) {
   }));
   const inventory = compileValidationSourceInventory({ files,
     surfacePaths: [...new Set(actual.surfaces.map(surface => surface.path))]
-      .filter(file => !['src/doc-review.mjs', 'src/planned-tests.mjs', 'src/runtime-validation.mjs'].includes(file)) });
+      .filter(file => !['src/doc-review.mjs', 'src/planned-tests.mjs', 'src/runtime-validation.mjs', 'src/unattended.mjs'].includes(file)) });
   assert.equal(inventory.complete, true, JSON.stringify(inventory.unresolved));
   const binding = protocol === nativePass.nativeParallelReadyPoolFrameworkShardProtocol ?
     nativePass.nativePlacementCostsV11 : protocol === nativePass.nativeServiceBalanceFrameworkShardProtocol ?

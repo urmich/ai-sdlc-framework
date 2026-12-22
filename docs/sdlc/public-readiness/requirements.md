@@ -1,163 +1,41 @@
 # Requirements: Public repository readiness
 
-Status: 2026-10-20 testing-policy revision; Test Plan and implementation maintenance
-under explicit user direction. No current-candidate or public-readiness pass is
-claimed.
+What this repository must do so that people can trust it, contribute to it and use its releases:
+fast local feedback, complete validation of every pull request, a dependable release, and clear
+documentation.
 
-Earlier baseline: Requirements were approved for Test Design, followed by
-user-directed PR-metadata/repository-only guardrail revisions.
+- [Test Plan](test-plan.md): T-PRD001 to T-PRD089
+- [Technical Design](technical-design.md)
 
-**Current maintenance context:** The earlier-baseline paragraph records the earlier
-Requirements snapshot, not a denial of subsequent Coding authority. Coding was
-approved by receipt `38b280bf83f9997766de82107edc296611d7ac57`,
-decision `event-decision-e89f9f4423a12a693c156ce74a71f7bdc3a98fd8` (sequence 3).
-The approved baseline SHA-256 remains
-`8311068e1a75ba4e08fda5331f24baf99f47db06cd86743666aa0f49d985cdea`;
-current document/link maintenance does not rewrite that historical snapshot.
-The installed 0.4.0 resume capacity failure issued no ACK token; permitted source
-Coding is uncredited by that failed managed recovery, not fabricated as resumed.
-Current execution projections belong to the living Test Plan and retained
-evidence, not this header. Source implementation or document maintenance alone
-does not grant passing execution credit.
-
-**Historical primary PR #21 SDK integration:** The authorized integration consumes actual
-SDK main `09499701af20b05ff2415be616e296b016303199`, tree
-`58e8ffbecea35265e7598034f0eafb2f886480d4`, into primary source
-`470e1d8acf69258660c2423f32b83fab1f7c11f0`. The reconciled primary candidate is
-new and unvalidated; earlier SDK/main executions do not supply its current
-passing credit. Preserve primary's distinct authentic v11/v12/v15, 315-Git-blob
-historical fixture, rather than substitute the SDK branch's single-v15,
-105-blob fixture. Current native and trusted PR admission are correctness-only
-under AC-202.7's owner-directed timing deferral; actual missed timing targets,
-historical results and all mandatory watchdogs/assertions remain unchanged.
-
-**Local SDK14 bridge integration:** Incorporate reviewed Git source
-`de5a392ff372e47224699c36ad014f516b3fa79e`, tree
-`b55d4b19872ec427f82af742b92c14cef27fb0d4`, into primary
-`a37baa500a2d2e99c91c235413af85d5005e6fd8`. This bounded source integration adds
-Metadata-read effective-native-rule acquisition and its three PR-only controls,
-not F04 settings, SDK adoption or publication authority. Preserve primary's
-successful empty/noWork observer completion, version-neutral documentation,
-release preflight controls and both authentic 105/315 historical capsules.
-Prior whole-candidate passes and reviews stay historical; all 99 canonical
-acceptance projections remain NotRun.
-
-**Local SDK15 pagination integration:** Normally merge reviewed SDK source
-`6c4d23ed20131e2a798082a7786445b6066b8298`, tree
-`f661ed81b87987ac230aa5d3d9178662a3de0540`, into frozen primary
-`942f5d1df05b4c9f4e0d6e682ab998eed2246ec8`. The actual merge base is SDK14
-`de5a392ff372e47224699c36ad014f516b3fa79e`. Retain primary-specific behavior,
-both authentic historical capsules and the immutable source/qualification
-history while integrating proof-bound repository name/ID pagination. This is
-the same F01/F02/F03/F05/F06/F13 follow-up, not F04 administration or deferred
-F07-F12 work. Earlier SDK/primary passes and reviews do not validate this new
-candidate; publication, main integration and release remain separate.
-The first new-candidate local affected execution exposed primary's independent
-triple-capsule pre-alias reconstruction gap. Restore only those changed current
-inputs before its unchanged archived splices; preserve the failed original and
-restart the complete local checkpoint for the corrected candidate.
-
-**Economical-polling historical replay repair:** Preserve current 300-second
-monitor defaults and retained-record intervals. Both native historical fixture
-paths must restore the genuine archived monitor-test Git bytes before their
-unchanged capsule splices and complete inventory checks. Preserve failed
-originals, all historical qualification/digests and deferred F07-F12 scope;
-local reconstruction success grants no current native or release credit.
-
-**2026-10-20 revision:** The user rejected the broad, 18-minute local
-"critical" loop. The required replacement is a small explicit local sanity gate,
-repository-only instructions for classifying future tests, complete applicable
-PR coverage on appropriately provisioned runners, and dependency-aware parallel
-execution in both locations. The old Coding receipt and recorded C07 results
-remain historical evidence for their original scope, not approval or passing
-evidence for this revised policy. Public repository professionalism must be
-assessed separately from an unpublished working tree; no unverified launch-ready
-claim is permitted. The subsequent clarification explicitly requires at least
-five established public GitHub reference projects, adoption of their strongest
-applicable practices, and preservation of this repository's distinct identity.
-The user subsequently directed implementation without waiting for the remaining
-planning approvals, then explicitly requested continuation of the Test Plan.
-Those directions do not rewrite historical approval snapshots or grant hosted
-execution, publication or unrelated provider-setting authority. The later
-specific approval to enable this repository's private vulnerability reporting
-was applied and verified separately.
-
-The later explicit direction to resolve Mac bottle provisioning and select the
-newest suitable stable Node authorizes the current toolchain-baseline revision,
-not a local runtime installation or release. Select the complete compatible
-native dependency snapshot, preserve Node >=22 product support and all required
-native assertions, and resolve the owned-prefix incompatibility rather than
-silently forcing bottles or substituting system runtimes. Current versions and
-execution projections belong to the living Test Plan; prior approvals and
-failed executions remain unchanged.
-
-**Current SDK16 actual-main reconciliation:** Exact SDK source
-`a129d4b0399517b2c2f44c690ee17fd342f83eaa`, tree
-`13ddb9677b4fd06dad422a560e020b8e1c75a9d6`, was normally integrated into primary
-`e9dddc2332604a4d9a24126be5f50cea6772eeda` by prepared merge
-`30b97e6ccf513865ab1fd67a3b956da505780d82`, tree
-`988555338c1aab9035c857669c2299afe15fdc4d`. Reconcile that preserved source
-through a normal merge of actual accepted protected SDK main
-`d3305ef97e1a9d3f36895620f8aa8a3452026b90`, whose tree is
-`13ddb9677b4fd06dad422a560e020b8e1c75a9d6` and ordered parents are
-`a1f5654b78d1e40c5e4e22e9f7a3e396905ca850` and
-`a129d4b0399517b2c2f44c690ee17fd342f83eaa`. Its content is identical to the
-SDK source; the ancestry-only merge does not replace primary-specific source.
-Only the three public-readiness canonical documents receive this context update.
-
-This remains owner-directed, unmanaged work: recovery returned BINDING without
-an ACK token. Prior branch-bound Coding authority, local results, Review and
-native qualification do not transfer. The 248 passing early assertions and
-static check remain immutable history for the prepared source, not the final
-main-bound checkpoint. All 99 current canonical acceptance projections remain
-NotRun. Freeze the final candidate before its required unit-first local
-checkpoint; whole-candidate Review, primary native/trusted PR validation and
-release acceptance remain separate. Accepted SDK main and its hosted runs do
-not validate the primary candidate or authorize publication. Current retained
-scope is F01/F02/F03/F05/F06/F13 plus separately owner-authorized F04;
-F07-F12 remain excluded. No provider operation is part of this local work.
-Preserve all primary historical qualification capsules, authentic 105/315-blob
-archives and original cost/placement/resource vectors. Restore only later
-transport, observer and private-getter additions in historical replay inputs;
-live regressions remain intact. Deferred community-guardrail acceptance remains NotRun;
-correctness, credentials and provenance are not deferred.
+These are the current requirements. Results are not recorded here: look at the CI run of a commit or
+the evidence files of a release.
 
 ## Outcome
 
-Make this repository professional and safe for public contributors: fast,
-trustworthy feedback; complete pull-request validation across supported native
-platforms; an explicit, dependable automated release; and navigable documentation.
-Provide execution evidence and readiness as a reusable framework capability,
-with this repository's own development as a reference consumer of that same
-capability, not a separate repository-specific evidence implementation.
+- A contributor gets a useful answer on their own computer in a short time, without special tools.
+- Every pull request is tested completely on Linux, Windows, Apple silicon and Intel Mac.
+- One deliberate start by the maintainer builds, tests, publishes and verifies a release.
+- A reader finds the page for their task.
+- Execution evidence and readiness are functions of the framework that any project can use. This
+  repository is one user of them, not a special case.
 
-This is a new readiness increment, not a claim that the completed
-test-performance or GitHub-integration increments were never tested. Existing
-requirements and their evidence remain historical inputs. No test, supported
-behavior, security control, or release check may be removed merely to improve
-timing or obtain a green result.
+No test, supported behavior, security control or release check is removed to improve a time or to
+get a green result.
 
 ## Observed starting point
 
-Discovery uses source commit `749636e76ff4b5712857b82b7a85406d42eaee5c`.
+Observed on 2026-10-15, before this work. It explains why the requirements exist. It is not the
+current state.
 
-| Area | Verified observation | Reference |
-| --- | --- | --- |
-| Visibility | The repository is already public. This request concerns launch readiness, not a visibility change. | GitHub repository metadata, 2026-10-15 |
-| Test discovery | The full Node runner discovers 74 top-level test files. It defaults to up to 16 independent file processes, with a configurable limit of 1-32. Top-level cases inside a file are not thereby parallelized. | `scripts/test-runner.mjs`; `scripts/test-worker.mjs` |
-| Slow tail | Retained comparable-case reports identify `observation-retention-regression.test.mjs` as the dominant summed top-level-case time. The file includes genuine retention/exhaustion loops and process-global fixture instrumentation; increasing workers alone does not split it safely. | Retained 0.4.0 Linux/Windows full reports; `test/observation-retention-regression.test.mjs` |
-| Timing | Historical 0.4.0 local full runs took about 44.5 minutes on Linux and 113.6 minutes on Windows, under different recorded worker/runtime environments. The latest hosted main validation job took about 19.3 minutes. These are baselines, not interchangeable benchmarks. | Retained 0.4.0 reports; GitHub run `38721943164`, job `116378381166` |
-| PR coverage | Full tests and package verification run only on Ubuntu. Windows and macOS run the fast profile and runner-command smoke checks. | `.github/workflows/ci.yml` |
-| Coverage gaps | Platform/capability conditions skip Homebrew, Windows hooks, native launcher, standalone lifecycle and other cases. Node discovery alone does not prove that Go, Python, Ruby, shell, package-manager or native behavior executed. | `test/*.test.mjs`; `cmd/sdlc-launcher`; `packaging`; `scripts` |
-| Merge enforcement | `main` has no branch protection; the repository ruleset list is empty. Workflow jobs being present is not enforced merge protection. | GitHub branch protection/ruleset APIs, 2026-10-15 |
-| Workflow controls | Default workflow token permission is read-only. Actions are unrestricted. Existing release environments have no protection rules or branch policies. Several repository security features are disabled. | GitHub Actions, environment and repository metadata, 2026-10-15 |
-| Release sequencing | Tag validation, opt-in publication, public GitHub assets and postpublication acceptance are not one end-to-end automated operation. A tag validation failed because its explicit destination variable was absent. | `.github/workflows/release.yml`; `.github/workflows/release-acceptance.yml`; run `38700825126` |
-| Execution evidence | The framework records candidate-bound per-test outcomes and checks that every required checkpoint case has current passing evidence. This repository's runner has opt-in per-case JSON reporting, and release sealing enforces source-bound platform gate results; the workflows do not yet require a complete retained per-case evidence inventory covering every required test/platform before publication. | `src/validation.mjs`; `src/authority.mjs`; `scripts/test-worker.mjs`; `scripts/release-bundle.mjs`; `.github/workflows/release.yml` |
-| Actual 0.4.0 outcome | npm publication, package hashes and provenance metadata were verified. After the Homebrew prefix repair, public asset, native Apple Silicon, isolated npm and Homebrew consumer acceptance passed. The merged repair CI also passed. | Runs `38589183080`, `38722057530`, `38721943164`; merged PR #18 |
-| Documentation | Root-level SDLC documents are mixed with reader guides and feature folders. Standard contributor/governance documents are not tracked at the repository root. | Tracked `docs/` inventory; tracked root Markdown inventory |
-
-No new benchmark, live publication, ruleset mutation, credential change or
-installer operation is part of this discovery.
+| Area | Observation |
+| --- | --- |
+| Pull requests | Complete tests ran only on Linux. Windows and macOS ran a short profile. |
+| Skipped tests | Conditions for system and tools skipped Homebrew, Windows hooks, the launcher and others, and nothing reported it. |
+| Merging | `main` had no protection. A failed job did not prevent a merge. |
+| Speed | A complete local run took 44 minutes on Linux and 114 on Windows. One test file caused most of it. |
+| Release | Checks, publishing and acceptance were separate manual steps. |
+| Evidence | A release did not need a complete list of test results from every system. |
+| Documentation | Development records were mixed with guides for readers. There were no pages for contributors, support and security. |
 
 ## Requirements and requirement-specific definitions of done
 
@@ -261,24 +139,13 @@ counts.
   not execution proof and is not advertised as full optimization. Retain the
   performance targets for each complete logical native PR lane: Linux, Windows
   and Apple Silicon each at most 15 minutes (900 seconds), and Intel macOS
-  strictly under 25 minutes (1,500 seconds). The owner has deferred these
-  performance targets as gates for the current public-launch release candidate
-  and announcement, prioritizing correctness and early delivery. Report actual
-  spans and unmet targets without converting a timing failure into Passed.
-  This deferral applies to the current native admission and trusted PR
-  validation statuses, not only the eventual announcement decision: elapsed
-  time alone cannot block complete passing correctness evidence. The observer
-  retains unmet timing targets as diagnostics outside its correctness blockers.
-  Complete native correctness, regression checks, source-bound evidence, owned
-  cleanup and the requested reviews remain mandatory. This deferral does not
-  change command watchdogs, resource allowances or required assertions.
-  The owner's revised Intel target
-  replaces the earlier twenty-minute acceptance limit without rewriting its
-  historical execution records. Shorter recorded lane durations
-  are historical measurements, not acceptance limits.
+  strictly under 25 minutes (1,500 seconds). By owner decision these targets are
+  not gates: elapsed time alone cannot block complete passing correctness
+  evidence, in native admission and in the trusted PR validation status. Report
+  actual spans and unmet targets as diagnostics. This does not change command
+  watchdogs, resource allowances or required assertions.
   Include toolchain setup, required tests/procedures, evidence retention and
-  owned-resource cleanup. Intel's former 15-minute target remains a stretch
-  goal, not the current performance target.
+  owned-resource cleanup.
   If a lane has parallel required parts, measure from the earliest part's worker
   start to the latest part's completion; timing one part alone does not satisfy
   this target. Report provider queueing separately without hiding a queued part
@@ -429,28 +296,14 @@ Required tests must be real merge prerequisites, not advisory green decorations.
   name/ID route aliases only; preserve the exact resource, filters, proof scope,
   trusted origin/API prefix, cycle rejection and acquisition limits.
 
-The retained owner read on 2026-11-08 observed effective ruleset `26728403`:
-deletion/non-fast-forward restrictions and a PR rule with zero required approvals,
-`required_review_thread_resolution: false`, and no `required_status_checks` rule.
-This observation does not establish the required conversation or status-check
-enforcement, nor the workflow credential's access. The independent observer
-repair is read-only source compatibility, not F04 provider administration;
-remediating genuinely missing enforcement requires separate scoped authority.
-The trusted observer's imported native planner and workflow must understand
-the exact selected producer protocol and Windows body capacities. Under the
-2026-11-10 owner direction, normal reviewed PRs must not need a repository-wide
-`READINESS_PRODUCER_REVISION` update. Reuse unchanged protected-main producer
-definitions; adopt changed producer, non-test-helper, assertion and Go definitions
-through current-head maintainer approval recorded by GitHub. An owner-authored
-proposal needs no impossible self-approval. Unreviewed external changes must not
-self-adopt. Keep the privileged observer on protected-main code, read candidate
-definitions only as immutable data, and require complete exact-source native
-execution, archive integrity and provenance independently of approval.
-Authenticated selected GitHub job-log and immutable artifact download responses
-must authorize their own finite credential-free HTTPS storage hop, without
-recurring per-account repository-variable updates. Do not treat log storage as
-an artifact digest proof, follow arbitrary caller-supplied origins, forward
-credentials, disable TLS, or remove immutable ZIP digest and extraction checks.
+The observer adopts changed test machinery per pull request, not through a repository-wide setting:
+
+- Unchanged definitions are taken from the protected `main`. Changed ones count only after the
+  maintainer approved the current commit on GitHub. The owner's own proposal needs no
+  self-approval.
+- The observer runs only code from `main`. It reads the definitions of the candidate as data.
+- An authenticated GitHub download may redirect to its own storage address for this one download. No
+  credentials are forwarded, and the digest is still verified.
 
 ### FR-206: Provide one automated, authorized release flow
 
@@ -887,190 +740,46 @@ this project's actual size and purpose rather than copying a generic facade.
   practices does not imply universal certification, flawless software or
   equivalence to every process of a much larger organization.
 
-## Primary-source comparison and proposed adoption
+## Reference projects
 
-The five reference projects were examined in parallel on 2026-10-20. Their
-actual default branches and immutable research revisions are recorded below.
-These are recognized examples, not an objective ranking or proof that this
-project already matches them. Linked source establishes inspected practices,
-not the references' live CI outcomes or effective branch settings.
+Five established projects were compared in October 2026 as required by FR-215. The links show the
+inspected versions.
 
-| Reference | Resolved default branch | Inspected revision | Strongest relevant precedent |
-| --- | --- | --- | --- |
-| Node.js | `main` | [`531d28fc360bd40b427561b1f85fd18743138626`](https://github.com/nodejs/node/commit/531d28fc360bd40b427561b1f85fd18743138626) | Explicit parallel/sequential/capability suites; inspectable worker execution and build prerequisites. |
-| GitHub CLI | `trunk` | [`ed40e856ffecd31286733876c613a2d3745e12bd`](https://github.com/cli/cli/commit/ed40e856ffecd31286733876c613a2d3745e12bd) | Hermetic ordinary tests, cross-platform contributor commands and separately authorized live acceptance. |
-| VS Code | `main` | [`dd545faabb05739fd2f331619f467a1fbb81f727`](https://github.com/microsoft/vscode/commit/dd545faabb05739fd2f331619f467a1fbb81f727) | Capability-specific native runners and deterministic smoke partitioning that includes registered suites with unknown durations. |
-| Rust | `main` | [`8144389c895da997dbdecaa635e41d6a50be6ffd`](https://github.com/rust-lang/rust/commit/8144389c895da997dbdecaa635e41d6a50be6ffd) | Test-placement guidance, automatic discovery and validated typed CI job classification. |
-| Kubernetes | `master` | [`c3b1e97124b974a50411c6527d1c03199287b511`](https://github.com/kubernetes/kubernetes/commit/c3b1e97124b974a50411c6527d1c03199287b511) | Explicit quick-verification membership, separate required specialized jobs and resource-bounded execution. |
+| Project | Practice adopted here | Adaptation |
+| --- | --- | --- |
+| [Kubernetes](https://github.com/kubernetes/kubernetes/blob/c3b1e97124b974a50411c6527d1c03199287b511/hack/make-rules/verify.sh#L79-L103) | A named list of quick checks | The critical profile with its fixed budget. Pull requests still run everything. |
+| [Rust](https://github.com/rust-lang/rust/blob/8144389c895da997dbdecaa635e41d6a50be6ffd/src/ci/citool/src/jobs.rs#L98-L164) | Checked assignment of tests to jobs | The inventory finds missing, duplicate and unknown tests. |
+| [Visual Studio Code](https://github.com/microsoft/vscode/blob/dd545faabb05739fd2f331619f467a1fbb81f727/test/smoke/src/shard.ts#L38-L92) | Native runners per capability, tests divided among jobs | A test of unknown duration affects the balance, never whether it runs. |
+| [Node.js](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/test/README.md#L14-L47) | Separate parallel and sequential tests, short public navigation, a private way to report vulnerabilities | Groups declare dependencies and resources. |
+| [GitHub CLI](https://github.com/cli/cli/blob/ed40e856ffecd31286733876c613a2d3745e12bd/docs/testing.md#L60-L94) | Isolated ordinary tests, live acceptance only with separate permission | Own homes and folders per test. Public files are tested only after a release. |
 
-The following matrix records proposed delivery choices, not implementation
-approval. Every row's current acceptance outcome is **NotRun** for this revised
-scope. Existing candidate code or historical component passes are not evidence
-that these revised outcomes have been delivered. Update this same matrix with
-actual implementation and retrievable proof during the authorized later stages.
+**Not adopted:** fewer tests depending on the change, privileged containers, committees, contributor
+license agreements and additional signing services. They conflict with complete validation or do not
+fit the size of this project.
 
-| Practice and source | Decision and project-specific adaptation | Intended implementation location | Verification criterion |
-| --- | --- | --- | --- |
-| [Kubernetes explicit quick selection](https://github.com/kubernetes/kubernetes/blob/c3b1e97124b974a50411c6527d1c03199287b511/hack/make-rules/verify.sh#L79-L103); [CLI local versus CI checks](https://github.com/cli/cli/blob/ed40e856ffecd31286733876c613a2d3745e12bd/docs/testing.md#L8-L32) | Adopt a finite small local critical sanity selection; keep targeted/full local runs explicit and the complete applicable PR suite mandatory. | Existing test runner, repository contributor/agent guidance; FR-201. | Membership/count budget cannot grow silently; actual default-command timing and complete PR reconciliation remain distinct. |
-| [Rust job validation](https://github.com/rust-lang/rust/blob/8144389c895da997dbdecaa635e41d6a50be6ffd/src/ci/citool/src/jobs.rs#L98-L164); [VS Code smoke assignment](https://github.com/microsoft/vscode/blob/dd545faabb05739fd2f331619f467a1fbb81f727/test/smoke/src/shard.ts#L38-L92) | Adopt inventory-driven classification and complete disjoint assignment; unknown durations affect balancing, never inclusion. | Existing runner/inventory helpers and repository-only classification guidance; FR-200/202. | New tests enter required PR coverage; missing, duplicate, unknown and cyclic assignments fail admission. |
-| [Node worker queues](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/tools/test.py#L151-L199); [VS Code resource ordering](https://github.com/microsoft/vscode/blob/dd545faabb05739fd2f331619f467a1fbb81f727/.github/workflows/pr.yml#L121-L128) | Adapt explicit parallel eligibility into a bounded ready-work pool with dependencies and shared-resource exclusion; do not copy a queue as if it were a dependency barrier. | Existing runner/worker and native producer contracts; FR-202/213. | Original timelines prove independent overlap, prerequisite ordering, resource ceilings, released-capacity reuse and cancellation; full assertion identity is preserved. |
-| [VS Code platform/capability jobs](https://github.com/microsoft/vscode/blob/dd545faabb05739fd2f331619f467a1fbb81f727/.github/workflows/pr.yml#L180-L251); [Node suite distinctions](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/test/README.md#L14-L47) | Adopt required capable PR runners for native and specialized tests unavailable locally, including reproducible authentic verification fixtures and the independent calculator suite. | Existing native CI/collector/toolchain setup; FR-203/208. | Each applicable assertion has an actual result; unavailable required inputs, unexpected skips and missing producers prevent completeness. |
-| [CLI isolated tests](https://github.com/cli/cli/blob/ed40e856ffecd31286733876c613a2d3745e12bd/docs/testing.md#L60-L94); [CLI live acceptance boundary](https://github.com/cli/cli/blob/ed40e856ffecd31286733876c613a2d3745e12bd/acceptance/README.md#L7-L29) | Adopt isolated homes/configuration and safe fixtures; keep actual publication, provider administration and postpublication consumers separately authorized. | Existing test fixtures, unprivileged PR jobs and protected release flow; FR-204/206/208. | Ordinary PR execution has no publication/admin credentials or live-home mutations; fixture success cannot impersonate real public acceptance. |
-| [Node public navigation](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/README.md#L37-L111); [CLI contributor navigation](https://github.com/cli/cli/blob/ed40e856ffecd31286733876c613a2d3745e12bd/docs/README.md#L11-L27) | Adopt progressive disclosure, release-coherent examples and usable source/package/installed links; keep internal recovery and proposal status off the newcomer path. | README, reader docs, packaging/install documentation selection; FR-209/210. | Exact-revision links and distribution-layout navigation pass; a safe first-use walkthrough states observed compatibility and actual monitoring prerequisites. |
-| [Kubernetes reproducible bug intake](https://github.com/kubernetes/kubernetes/blob/c3b1e97124b974a50411c6527d1c03199287b511/.github/ISSUE_TEMPLATE/bug-report.yaml#L5-L27); [Node private security route](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/SECURITY.md#L3-L23) | Adopt concise bug/support/security routes with sanitized reproductions and an actually usable private destination, without corporate response promises. | Existing contribution/support/security documents and issue entry points; FR-210/215. | A newcomer can choose the right route; the private route is verified, not merely described by a file or badge. |
-| [Node ownership distinction](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/.github/CODEOWNERS#L1-L9); [Node independent review guidance](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/doc/contributing/collaborator-guide.md#L155-L170) | Adapt ownership/review expectations to a solo maintainer; require CI for every author and report actual provider enforcement separately. | Existing ownership/contribution docs and separately authorized GitHub controls; FR-205/210. | External-contribution and owner-PR rules are explicit; authorized negative probes demonstrate effective required checks rather than infer them from CODEOWNERS. |
-| [Node release artifact checks](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/doc/contributing/releases.md#L420-L439); [CLI archive contents](https://github.com/cli/cli/blob/ed40e856ffecd31286733876c613a2d3745e12bd/.goreleaser.yml#L18-L86) | Adopt exact source/version/artifact identity, user/legal documentation and pre/postpublication separation; reuse this framework's evidence mechanism. | Existing packaging, release, consumer and evidence interfaces; FR-206/207/208/213. | Frozen bytes and actual authorized channel/consumer outcomes reconcile; unchanged published 0.4.0 content remains immutable. |
-| Larger-project infrastructure and selective coverage | Do not adopt Rust's reduced ordinary-PR suite, VS Code's change-based omissions, Kubernetes' privileged containers/Prow, foundation committees, borrowed security addresses, CLA changes or new signing services. These conflict with full applicable PR coverage or are unnecessary for this project's size and trust model. | No new infrastructure or framework-consumer policy; FR-203/204/215. | Review verifies the selected practices preserve offline user authority, personal MIT identity, minimal runtime and consumer policy choice. |
+## Constraints
 
-The separate published-baseline walkthrough inspected
-[`749636e76ff4b5712857b82b7a85406d42eaee5c`](https://github.com/urmich/ai-sdlc-framework/commit/749636e76ff4b5712857b82b7a85406d42eaee5c),
-not the unpublished candidate. It found stale version examples, one broken
-design fragment, a stale source stamp, distribution-navigation gaps, internal
-status clutter and missing public contribution/support entry points. Read-only
-provider observations also found branch protection off and private vulnerability
-reporting disabled. These are starting discrepancies, not completed fixes;
-source changes alone cannot establish published readiness. In particular,
-runner capability cannot invent a confidential reporting destination or grant
-permission to enable one.
-After this observation, the owner specifically approved enabling private
-vulnerability reporting. The setting was enabled on 2026-10-20 and an API
-readback confirmed `enabled: true`. No vulnerability report was submitted and
-no other repository setting changed; the complete public-route walkthrough
-remains separate acceptance evidence.
+- A published version never changes.
+- The shipped framework has no runtime dependencies. Tools for build and test need a reason and a
+  pinned version.
+- Tests never weaken or work around a control of the operating system, a company or a package
+  registry.
+- The rules for tests, coverage and merging are for this repository. They are not installed for users
+  of the framework, who decide for themselves.
+- Coverage is part of the pull request description. No additional file is created in a project.
+- A Linux archive and publication through WinGet are not part of this work.
+- Changes of repository settings, npm trust or a release need the owner's explicit decision.
 
-## Constraints and approval boundaries
+## Decisions
 
-- Preserve the installed 0.4.0 framework and existing published releases.
-- No local npm registry request or alternate-host/proxy/policy workaround for the
-  corporate registry block. Authorized GitHub-hosted jobs execute in their own
-  environments; tests never weaken controls.
-- Requirements discovery authorizes neither implementation nor remote settings,
-  push/PR/merge, release publication, npm trust changes or deployment.
-- The requested comparative research permits read-only public GitHub source
-  inspection of the reference projects and this repository's published baseline.
-  It does not grant provider-setting, status, queue, publication or live-runtime
-  mutation authority.
-- Retain the existing dependency-free shipped runtime unless separately approved.
-  Test/build-only tooling requires its own justification and locked dependencies.
-- Repository test classification, critical membership, execution groups and
-  contributor/agent policy are development configuration for this repository,
-  not a new generic framework policy or an implicitly installed consumer rule.
-  Keep the reusable evidence API and consumers' choice of validation policy intact.
-- New Linux installer support, unrelated product features and WinGet community
-  submission are not implied by complete Linux developer testing. The reusable
-  framework evidence/readiness capability and its adoption/acceptance in this
-  repository are explicitly in scope under FR-213.
-- This document is the canonical requirement artifact for `wi-public-readiness`.
-  Existing registered specifications must be migrated with explicit path mapping,
-  not deleted or reinterpreted as newly approved work.
-- The current primary SDK integration is limited to F01/F02/F03/F05/F06/F13.
-  F07-F12 remain deferred; F04 and new provider-administration work are not
-  included. Historical provider-policy requirements and observations do not
-  authorize settings changes, administrative bypasses, publication or release.
-- The no-extra-files rule concerns coverage generation in consuming projects:
-  no generated coverage/index/binding/policy sidecars are added to their source
-  trees. Framework implementation code, user-authored specifications/tests and
-  ordinary retained test-execution reports remain distinct from the coverage
-  declaration stored in PR metadata.
-
-## Confirmed policy choices
-
-- **Local versus hosted validation:** a small explicit critical sanity gate is
-  the default local run; targeted/affected execution is an explicit additional
-  development choice, and full local execution is optional. PR runs the complete
-  applicable suite, including critical tests, on required appropriate runners.
-  Classification and instructions are repository-only, not framework defaults.
-- **Priority and timing:** criticality first, timing second. The 30-second local
-  fast loop, 2-minute typical affected loop and 15-minute hosted PR critical path
-  are general optimization guidance, not hard correctness gates. Retain critical
-  cases even when they exceed those goals; record actual comparable measurements.
-- **Release entry:** one explicit maintainer-authorized start, followed by the
-  complete automated approved sequence.
-- **Review policy:** solo maintainer, with maintainer review for external
-  contributions and no additional human approval for owner PRs. CI remains
-  mandatory for everyone. Actual repository-setting changes require separate
-  scoped authority.
-- **Native coverage:** retain the published Intel Mac distribution and require
-  actual native Intel PR/release testing, alongside native Windows x64 and Apple
-  Silicon macOS. Linux remains a required shared-code/tooling validation host,
-  not a new standalone distribution.
-- **macOS packaging:** future releases use one architecture-neutral macOS archive
-  for Apple Silicon and Intel, not a Universal 2 binary or bundled Node runtime.
-  The same artifact is tested natively on both architectures; Windows remains
-  separate and published 0.4.0 assets remain unchanged.
-- **Execution evidence:** a specification or green job is not sufficient proof.
-  Prepublication readiness requires current passing evidence for every required
-  case/platform; release completion additionally requires real passing
-  postpublication acceptance, with durable retrievable evidence. This is a
-  general framework capability for consumer SDLCs; this repository uses that same
-  capability for its own development rather than maintaining a special-case
-  implementation.
-- **Coverage location and scope:** retain the user-authored Markdown
-  specifications/tests and put the generated coverage section in the PR
-  description, not an additional repository file. Ship native framework
-  instructions/helpers to create it and identify uncovered areas. The required
-  `framework/coverage` guardrail belongs to this repository's CI/CD only;
-  consumers choose any enforcement themselves. Ordinary Actions reports still
-  show actual test outcomes. No pipeline LLM, new signing system or special
-  sandbox is implied.
-
-The policy choices above are confirmed requirement inputs, not permission to
-apply provider settings, publish a release or advance the lifecycle without the
-corresponding user decision.
-
-## Sources
-
-- User revision of 2026-10-20: explain outstanding testing issues one at a time;
-  route non-local code tests to required dedicated PR runners; keep the local
-  critical set limited to sanity/system-working checks; provide repository-only
-  future test-classification instructions; maximize safe parallel execution
-  through independent groups/pools while preserving sequential dependencies;
-  assess professional public-repository readiness honestly.
-- User clarification of 2026-10-20: put tests that cannot run locally on required
-  appropriate PR runners; examine at least five renowned professional GitHub
-  repositories and implement their strongest applicable practices while keeping
-  this repository unique. Parallelize independent work rather than serializing
-  the investigation or implementation unnecessarily.
-- Primary-source professional comparison, inspected 2026-10-20 (five established
-  examples, not an objective ranking or a claim that every practice is suitable):
-  [Node.js test classifications and worker execution](https://github.com/nodejs/node/blob/531d28fc360bd40b427561b1f85fd18743138626/test/README.md),
-  [GitHub CLI ordinary versus live acceptance testing](https://github.com/cli/cli/blob/ed40e856ffecd31286733876c613a2d3745e12bd/docs/testing.md),
-  [VS Code coverage-preserving smoke partitioning](https://github.com/microsoft/vscode/blob/dd545faabb05739fd2f331619f467a1fbb81f727/test/smoke/src/shard.ts),
-  [Rust typed CI job classification and validation](https://github.com/rust-lang/rust/blob/8144389c895da997dbdecaa635e41d6a50be6ffd/src/ci/citool/src/jobs.rs),
-  and [Kubernetes explicit quick-verification selection](https://github.com/kubernetes/kubernetes/blob/c3b1e97124b974a50411c6527d1c03199287b511/hack/make-rules/verify.sh).
-  Detailed evidence and applicability decisions are inputs to the revised Test
-  Plan and implementation under the user's subsequent explicit direction;
-  research alone is not passing execution or public-readiness evidence.
-- User request of 2026-10-15: test speed/parallelism, local-versus-GitHub split,
-  exhaustive PR guardrails, non-Windows utilities, automated reliable release,
-  and professional topic-based documentation with per-feature SDLC artifacts.
-- User clarification: timing numbers are general guidance; local sanity and
-  critical tests take priority over speed. Confirmed fast-local/complete-PR,
-  one maintainer release start, solo-maintainer review, and retained Intel
-  support with mandatory native tests.
-- User revision of 2026-10-15: add one shared macOS artifact for Apple Silicon
-  and Intel to the requirements, retaining native tests on both architectures
-  and leaving the Windows distribution and existing 0.4.0 release unchanged.
-- User addition of 2026-10-15: explicitly establish test-execution evidence and
-  determine whether recorded passing results actually gate release readiness;
-  distinguish specifications from proof of execution.
-- User clarification of 2026-10-15: execution evidence must be part of the
-  framework for other SDLCs generally, with framework development itself as one
-  consuming case. Self-use, independent-consumer proof and compatibility belong
-  to acceptance of the general evidence capability, not a separate feature.
-- User clarification of 2026-10-15: use the simplest well-defined coverage
-  format and make its creation part of the framework's shipped
-  skills/instructions/programs. CI has no LLM; ordinary test reporting and
-  machine-checkable coverage are distinct from reviewing test adequacy.
-- User revision of 2026-10-18 supersedes the proposed tracked coverage index:
-  do not create additional coverage files; keep coverage in PR metadata and
-  provide framework-native authoring/gap-detection/publication guidance.
-  The PR description was selected as the location. The mandatory failure
-  guardrail is explicitly this repository's CI/CD policy only, not enforcement
-  imposed on all framework consumers.
-- Existing `docs/test-performance/` requirements/design and current
-  `docs/requirements.md`, `docs/test-plan.md`, `docs/technical-design.md`.
-- Source/workflow files and provider observations named in the starting-point
-  table; retained 0.4.0 case reports and actual release/acceptance executions.
-- [GitHub-hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners):
-  native Intel and Apple Silicon macOS labels and standard public-runner terms.
+| Topic | Decision |
+| --- | --- |
+| Local and hosted tests | Locally a small fixed gate. Everything runs on the pull request. A complete local run is optional. |
+| Priority | Correctness before speed. Time targets are guidance and are measured. |
+| Release | One explicit start by the maintainer, then automatic |
+| Review | The maintainer reviews contributions of others. The owner's pull requests need no second person. The same tests apply to both. |
+| Intel Mac | Supported and tested on real hardware |
+| macOS package | One archive for both processors, without Node |
+| Evidence | A green job is not enough. Each required test needs a current result, before and after publishing. |
+| Coverage | Declared in the pull request description. No model in CI judges tests. |
+| Contribution of this repository | Its own identity: a personal MIT project, offline, with decisions left to the user |

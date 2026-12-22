@@ -11,13 +11,9 @@ import { activeEvents, candidateReviewIdentity, candidateReviewObservation, curr
 import { candidateReviewBase } from './repository-observations.mjs';
 import { validateRecord } from './schemas.mjs';
 
-export const AUTO_DOC_REVIEW_ENV = 'SDLC_AUTO_DOC_REVIEW';
-export const DOC_REVIEW_MODEL_ENV = 'SDLC_DOC_REVIEW_MODEL';
-export const DOC_REVIEW_REASONING_EFFORT_ENV = 'SDLC_DOC_REVIEW_REASONING_EFFORT';
 export const VALID_REASONING_EFFORTS = Object.freeze([
   'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
 ]);
-const TRUTHY_VALUES = new Set(['1', 'true', 'yes', 'on']);
 const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u;
 const SPEC_TRANSITION_ROLES = Object.freeze({
   'requirements->test-design': { scope: 'per-doc', roleKey: 'requirements', roles: ['requirements'] },
@@ -660,11 +656,8 @@ export async function invalidateStaleDocReviewScope(store, tx, {
   await archiveSupersededDocReviews(store, tx);
 }
 
-export function parseAutoDocReviewEnv(env = process.env) {
-  const rawEnabled = typeof env?.[AUTO_DOC_REVIEW_ENV] === 'string' ?
-    env[AUTO_DOC_REVIEW_ENV].trim().toLowerCase() : '';
-  const enabled = TRUTHY_VALUES.has(rawEnabled);
-  if (!enabled) {
+export function parseReviewerSettings({ unattended = false, model, reasoningEffort } = {}) {
+  if (unattended !== true) {
     return {
       enabled: false,
       requestedModel: null,
@@ -673,16 +666,14 @@ export function parseAutoDocReviewEnv(env = process.env) {
       effortState: 'omitted',
     };
   }
-  const rawModel = typeof env?.[DOC_REVIEW_MODEL_ENV] === 'string' ?
-    env[DOC_REVIEW_MODEL_ENV].trim() : '';
+  const rawModel = typeof model === 'string' ? model.trim() : '';
   let requestedModel = null;
   let modelState = 'omitted';
   if (rawModel.length > 0 && rawModel.toLowerCase() !== 'session-default') {
     modelState = !unsafeSummaryContent(rawModel) && MODEL_PATTERN.test(rawModel) ? 'valid' : 'invalid';
     requestedModel = modelState === 'valid' ? rawModel : boundRequestedValue(rawModel);
   }
-  const rawEffort = typeof env?.[DOC_REVIEW_REASONING_EFFORT_ENV] === 'string' ?
-    env[DOC_REVIEW_REASONING_EFFORT_ENV].trim().toLowerCase() : '';
+  const rawEffort = typeof reasoningEffort === 'string' ? reasoningEffort.trim().toLowerCase() : '';
   let requestedReasoningEffort = null;
   let effortState = 'omitted';
   if (rawEffort.length > 0) {
@@ -717,12 +708,12 @@ export function resolveDocReviewDispatch(config, runtime = {}) {
     if (modelState === 'invalid') {
       reasons.push(runtime.modelUnavailable ?
         'requested review model unavailable at runtime' :
-        'invalid SDLC_DOC_REVIEW_MODEL');
+        'invalid reviewer model');
     }
     if (effortState === 'invalid') {
       reasons.push(runtime.effortUnsupported ?
         'requested reasoning effort unsupported at runtime' :
-        'invalid SDLC_DOC_REVIEW_REASONING_EFFORT');
+        'invalid reviewer reasoning effort');
     }
     const fallbackCategory = runtime.modelUnavailable ? 'model-unavailable' :
       (runtime.effortUnsupported && config?.modelState !== 'invalid') ? 'effort-unavailable' :
@@ -822,17 +813,15 @@ export function summarizeAutoDocReview(session) {
   });
 }
 
-export function autonomousSessionStartContext(session) {
+export function autonomousSessionStartContext(session, guide) {
   const active = activeStartupGeneration(session);
   if (!active?.enabled) return '';
-  const modelText = active.resolvedDispatch.effectiveModel;
-  const effortText = active.resolvedDispatch.effectiveReasoningEffort;
-  const fallbackNote = active.resolvedDispatch.fallbackUsed ?
-    ` (fallback: ${active.resolvedDispatch.fallbackReason})` : '';
-  return ` Autonomous document review mode is active (effective reviewer: model=${modelText}, reasoning_effort=${effortText}${fallbackNote}). Before writing, give each task its own linked Git worktree and feature branch; initialize or resume there, never switch another task's checkout. Select an available independent reviewer by artifact fit, unattended invocation, read access and observable verdict. Run sdlc doc-review prepare/finalize for each spec and the final-3doc holistic review, then advance via delegated decisions. After unit-first local tests, use sdlc candidate-review prepare/finalize for the frozen diff and specifications. Test the running candidate locally, or in DEV if the launch prompt authorizes that target, and always clean up test-owned resources. If any test finds a candidate defect, fix it before the draft and repeat local tests, candidate review and that test. Report testing and cleanup in the authorized draft even if runtime testing is blocked or its failure cannot be fixed in this run. The launch prompt is the only user authority: commit, push, deploy to DEV and open the draft PR only as far as it says so. Commit before starting validation, because a later commit needs a new candidate review. Stop after the draft PR and report; never merge or go beyond DEV. No external permission is granted.`;
+  const { effectiveModel, effectiveReasoningEffort, fallbackUsed, fallbackReason } = active.resolvedDispatch;
+  const fallbackNote = fallbackUsed ? `, fallback: ${fallbackReason}` : '';
+  return ` Unattended mode is on: the user configured it and nobody is at the terminal (reviewer: model=${effectiveModel}, reasoning_effort=${effectiveReasoningEffort}${fallbackNote}). Before any other step read ${guide} and follow it for the whole session, also after compaction. The launch prompt is the only user authority. Stop at the draft PR; never merge or go beyond DEV.`;
 }
 
-export function applySessionStartupConfig(session, env, { source = 'startup', clock = Date, credited = true } = {}) {
+export function applySessionStartupConfig(session, settings, { source = 'startup', clock = Date, credited = true } = {}) {
   const normalizedSource = ['startup', 'resume', 'new'].includes(source) ? source : 'startup';
   if (!credited) {
     if (session?.autoDocReview) {
@@ -840,7 +829,7 @@ export function applySessionStartupConfig(session, env, { source = 'startup', cl
     }
     return { credited: false, rejected: true, activeGeneration: null };
   }
-  const parsed = parseAutoDocReviewEnv(env);
+  const parsed = parseReviewerSettings(settings);
   const resolvedDispatch = parsed.enabled ? resolveDocReviewDispatch(parsed, { planned: true }) : {
     dispatchModel: null,
     dispatchReasoningEffort: null,
@@ -1284,7 +1273,7 @@ export async function prepareDocReview(store, input) {
       'Document review session is not bound to this work item');
     const initialGen = activeStartupGeneration(initialSession);
     requireThat(initialGen?.enabled === true, 'PROVENANCE',
-      'Autonomous document review mode is not enabled in the credited startup session');
+      'Unattended mode is not on in the credited startup session');
 
     return store.transaction(input.workItemId, async tx => {
       const session = await readDocReviewSession(store, input.sessionId);
@@ -1292,7 +1281,7 @@ export async function prepareDocReview(store, input) {
         'Document review session is not bound to this work item');
       const activeGen = activeStartupGeneration(session);
       requireThat(activeGen?.enabled === true, 'PROVENANCE',
-        'Autonomous document review mode is not enabled in the credited startup session');
+        'Unattended mode is not on in the credited startup session');
       requireThat(activeGen.generationId === initialGen.generationId &&
         activeGen.configDigest === initialGen.configDigest,
       'STALE', 'Session startup configuration changed while preparing document review; retry prepare');
@@ -1962,7 +1951,7 @@ export async function finalizeDocReview(store, input, { requireObservedVerdict =
         'Document review session is not bound to this work item');
       const activeGen = activeStartupGeneration(session);
       requireThat(activeGen?.enabled === true, 'PROVENANCE',
-        'Autonomous document review mode is not enabled in the credited startup session');
+        'Unattended mode is not on in the credited startup session');
 
       const attempt = tx.get(input.attemptId);
       requireThat(attempt && attempt.type === 'doc-review' && attempt.workItemId === input.workItemId,
@@ -2917,7 +2906,7 @@ export async function resolveDelegatedDecisionBinding(store, tx, sessionId, kind
     'Decision session is not bound to this work item');
   const approvingGen = activeStartupGeneration(session);
   requireThat(approvingGen?.enabled === true, 'PROVENANCE',
-    'Autonomous document review mode is not enabled in the credited startup session');
+    'Unattended mode is not on in the credited startup session');
 
   const currentPhaseGen = phaseGeneration(tx.all(), tx.checkpoint);
   const sequences = await readDocReviewSequences(store, tx.checkpoint.workItemId);

@@ -69,6 +69,7 @@ test('isolated installation preserves seven modules, core validation, doctor and
   const expected = [
     'sdlc/src/github.mjs', 'sdlc/src/doc-review.mjs', 'sdlc/src/runtime-validation.mjs',
     'sdlc/src/validation-catalog.mjs', 'sdlc/src/validation-evidence.mjs',
+    'sdlc/src/unattended.mjs', 'sdlc/instructions/unattended.md',
     'sdlc/github-adapters.md', ...retainedModules.map(name => `sdlc/src/github/${name}.mjs`),
   ];
   for (const file of expected) assert.equal(files.has(file), true, file);

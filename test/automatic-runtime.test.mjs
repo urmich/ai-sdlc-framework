@@ -55,7 +55,7 @@ import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle } from '../src/authority.mjs';
 import { runCli } from '../src/cli.mjs';
 import { digest } from '../src/core.mjs';
-import { AUTO_DOC_REVIEW_ENV, finalizeDocReview, pendingSpecificationReview, prepareDocReview,
+import { finalizeDocReview, pendingSpecificationReview, prepareDocReview,
   readDocReviewSequences } from '../src/doc-review.mjs';
 import { gate } from '../src/gate.mjs';
 import { handleHook } from '../src/hooks.mjs';
@@ -283,7 +283,7 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
     await f.store.observeRepository({ ...secondarySource, workItemId: f.workItemId,
       selectedRemoteName: 'origin', pushURL: true });
     await handleHook(f.store, 'sessionStart', { sessionId: f.sessionId, cwd: f.repo, source: 'startup' },
-      { env: { [AUTO_DOC_REVIEW_ENV]: '1' } });
+      { startup: { unattended: true } });
     await resume(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, cwd: f.repo });
     await setPlan(f, unitRow);
     assert.equal(evaluateRuntimeValidation(null, [], f.clock).gaps[0].code, 'RUNTIME_CYCLE_MISSING');
@@ -839,7 +839,7 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
       const beforeOptOut = await persistReport(completed, uncertain);
       const cleanupResolution = resolve(beforeOptOut.unresolvedCleanupReportId);
       await handleHook(f.store, 'sessionStart', { cwd: f.repo, sessionId: f.sessionId, source: 'resume' },
-        { env: { [AUTO_DOC_REVIEW_ENV]: '0' } });
+        { startup: { unattended: false } });
       const interactiveCycle = await start(f, 'Resume interactively with earlier runtime cleanup pending');
       assert.notEqual(interactiveCycle.automaticReview, true);
       const peerSignOff = await signOffSecondary();

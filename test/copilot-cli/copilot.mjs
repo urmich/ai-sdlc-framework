@@ -106,26 +106,21 @@ export async function createWorkspace(tools) {
   NODE_OPTIONS: ownedReservationPreload.join('=') };
   const git = async (cwd, ...args) => (await execute('git', args, { cwd, env })).stdout.trim();
   await git(repository, 'init', '-q', '-b', 'main');
-  await fs.mkdir(path.join(repository, '.sdlc'));
-  await fs.writeFile(path.join(repository, '.sdlc', 'config.json'),
-    '{"schemaVersion":1,"defaultBranch":"refs/heads/main"}\n');
   await fs.writeFile(path.join(repository, 'package.json'), '{"type":"module"}\n');
   await git(repository, 'add', '.');
   await git(repository, 'commit', '-qm', 'Start the project');
   await git(root, 'init', '-q', '--bare', '-b', 'main', hosting.remote);
   await git(repository, 'remote', 'add', 'origin', 'git@github.com:example/core.git');
   await git(repository, 'push', '-q', '-u', 'origin', 'main');
-  await git(repository, 'worktree', 'add', '-qb', 'feature/core', worktree);
-  // Not every Copilot version creates the missing parent folders of a new file.
-  for (const directory of ['docs', 'test']) await fs.mkdir(path.join(worktree, directory));
-  const sdlc = async (entry, ...args) => JSON.parse((await execute(process.execPath, [entry, ...args], { cwd: worktree, env })).stdout);
+  const entry = path.join(copilotHome, 'sdlc', 'bin', 'sdlc.mjs');
+  const sdlc = async (...args) => JSON.parse((await execute(process.execPath, [entry, ...args], { cwd: repository, env })).stdout);
   return {
-    root, copilotHome, temporary, worktree, entry: path.join(copilotHome, 'sdlc', 'bin', 'sdlc.mjs'),
+    root, copilotHome, temporary, repository, worktree, entry,
     git: (...args) => git(worktree, ...args),
     pushed: branch => git(hosting.remote, 'rev-parse', '--verify', `refs/heads/${branch}`),
     pullRequest: async () => JSON.parse(await fs.readFile(hosting.pullRequest, 'utf8')),
-    install: () => execute(process.execPath, [tools.sdlc, 'install'], { cwd: worktree, env }),
-    doctor: () => sdlc(path.join(copilotHome, 'sdlc', 'bin', 'sdlc.mjs'), 'doctor'),
+    install: () => execute(process.execPath, [tools.sdlc, 'install'], { cwd: repository, env }),
+    sdlc,
     remove: () => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
     // What Copilot logged about running the framework's hooks.
     async hookLog() {
@@ -135,15 +130,12 @@ export async function createWorkspace(tools) {
       return lines.filter(line => /^\d{4}-.*hook/iu.test(line) && !/ \[rust:(?:events_engine|copilot_sdk)::/u.test(line))
         .map(line => line.length > 600 ? `${line.slice(0, 200)} ... ${line.slice(-400)}` : line);
     },
-    // The options are those of docs/usage/unattended.md.
-    copilot({ modelUrl, prompt, unattended, timeoutMs }) {
-      const options = ['-C', worktree, '--autopilot', '--max-autopilot-continues', '3', '--no-ask-user',
-        '--allow-all-tools', '--add-dir', path.join(copilotHome, 'sdlc'), '--max-ai-credits', '500',
-        '--log-level', 'debug', '--log-dir', path.join(root, 'logs'), '-p', prompt];
-      return run(process.execPath, [tools.loader, ...options], { cwd: root, timeoutMs, env: { ...env,
+    // The command of docs/usage/unattended.md, from an ordinary checkout.
+    copilot({ modelUrl, prompt, timeoutMs }) {
+      const options = ['--autopilot', '--yolo', '--log-level', 'debug', '--log-dir', path.join(root, 'logs'), '-p', prompt];
+      return run(process.execPath, [tools.loader, ...options], { cwd: repository, timeoutMs, env: { ...env,
         COPILOT_OFFLINE: 'true', COPILOT_PROVIDER_BASE_URL: modelUrl, COPILOT_MODEL: 'scripted',
-        COPILOT_PROVIDER_MAX_PROMPT_TOKENS: '120000', COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: '8000',
-        ...(unattended ? { SDLC_AUTO_DOC_REVIEW: '1' } : {}) } });
+        COPILOT_PROVIDER_MAX_PROMPT_TOKENS: '120000', COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: '8000' } });
     },
   };
 }

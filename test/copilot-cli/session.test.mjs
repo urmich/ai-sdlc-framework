@@ -57,7 +57,7 @@ assert.equal(execFileSync(process.execPath, ['core.mjs', 'hello'], { encoding: '
 const PASSED = { verdict: 'Passed', findingsCount: 0, findings: [] };
 const CHANGES_REQUIRED = { verdict: 'ChangesRequired', findingsCount: 1,
   findings: ['docs/requirements.md:7: define empty input'] };
-const UNATTENDED_CONTEXT = 'Autonomous document review mode is active';
+const UNATTENDED_CONTEXT = 'Unattended mode is on';
 
 let tools;
 before(async () => { tools = await prepareTools(); }, { timeout: TIMEOUT_MS });
@@ -91,9 +91,22 @@ function agent(conversation, workspace) {
       actor = { workItemId: WORK_ITEM, sessionId };
       return actor;
     },
+    git: (command, description) => run(`git -C "${workspace.worktree}" ${command}`, description),
+    // Copilot starts in the user's checkout. The agent makes its own worktree from it.
+    async* prepareWorktree() {
+      yield run(`git worktree add -q -b feature/core "${workspace.worktree}" origin/main`, 'Create the worktree');
+      for (const directory of ['.sdlc', 'docs', 'test']) {
+        yield run(`mkdir "${path.join(workspace.worktree, directory)}"`, 'Create a folder');
+      }
+      assert.match(yield run('git ls-remote --symref origin HEAD', 'Read the default branch'), /ref: refs\/heads\/main\s+HEAD/u);
+      yield* self.create(path.join('.sdlc', 'config.json'), '{"schemaVersion":1,"defaultBranch":"refs/heads/main"}\n');
+      const { warning } = yield* self.must('init', { ...actor, repositoryId: 'primary' }, { stdin: true });
+      assert.equal(warning, undefined);
+      yield* self.recover();
+    },
     // Returns the framework's answer, which may be a refusal.
     async* sdlc(command, input, { stdin = false } = {}) {
-      const call = `node "${workspace.entry}" ${command} --work-item ${WORK_ITEM} --session ${actor.sessionId}`;
+      const call = `node "${workspace.entry}" ${command} --cwd "${workspace.worktree}" --work-item ${WORK_ITEM} --session ${actor.sessionId}`;
       return readJson(yield run(input === undefined ? call :
         stdin ? `echo ${literal(input)} | ${call}` : `${call} --input-json ${literal(input)}`, `Run sdlc ${command}`));
     },
@@ -155,11 +168,12 @@ async function session(t, { main, reviewer, unattended }) {
   const workspace = await createWorkspace(tools);
   t.after(() => workspace.remove());
   await workspace.install();
+  if (unattended) assert.deepEqual(await workspace.sdlc('unattended', 'on'), { unattended: true });
   const model = await startScriptedModel({ launchPrompt: PROMPT, reviewer,
     main: conversation => main(agent(conversation, workspace), conversation, workspace) });
   let result;
   try {
-    result = await workspace.copilot({ modelUrl: model.url, prompt: PROMPT, unattended, timeoutMs: TIMEOUT_MS });
+    result = await workspace.copilot({ modelUrl: model.url, prompt: PROMPT, timeoutMs: TIMEOUT_MS });
   } finally { await model.close(); }
   if (model.failure || result.code !== 0 || !model.finished) {
     const steps = model.transcript.slice(-6).map(({ agent: who, step, last, messages }) =>
@@ -170,7 +184,7 @@ async function session(t, { main, reviewer, unattended }) {
   if (model.failure) throw model.failure;
   assert.equal(result.code, 0, 'Copilot must finish successfully');
   assert.ok(model.finished, 'Copilot must play the whole script');
-  const health = await workspace.doctor();
+  const health = await workspace.sdlc('doctor');
   assert.deepEqual(health.findings, []);
   return { workspace, transcript: model.transcript };
 }
@@ -198,8 +212,14 @@ test('T-240 an unattended Copilot session takes a task through all five reviews 
       assert.ok(conversation.context.includes('COPILOT_AGENT_SESSION_ID'), 'Copilot must load the installed instructions');
       assert.ok(conversation.context.includes('sdlc-coding'), 'Copilot must list the installed skills');
       const actor = yield* self.start();
-      yield* self.must('init', { ...actor, repositoryId: 'primary' }, { stdin: true });
-      yield* self.recover();
+      const inCheckout = { ...actor, repositoryId: 'primary', cwd: workspace.repository };
+      assert.equal((yield* self.sdlc('init', inCheckout, { stdin: true })).error?.code, 'BINDING', 'The user checkout stays untouched');
+      yield* self.prepareWorktree();
+      // Copilot answers for the absent person. The launch prompt stays the only user input.
+      const receipt = yield* self.must('receipt latest', {}, { stdin: true });
+      assert.match(yield { tool: 'ask_user', args: { question: 'Which case?' } }, /not available to respond/u);
+      assert.deepEqual(yield* self.must('receipt latest', {}, { stdin: true }), receipt);
+      assert.equal((yield* self.sdlc('unattended off')).error?.code, 'AUTHORITY');
 
       // R1: a finding, a focused review of the fix, then the full review.
       const requirements = { scope: 'per-doc', role: 'requirements' };
@@ -237,7 +257,8 @@ test('T-240 an unattended Copilot session takes a task through all five reviews 
       yield* self.create('core.mjs', CORE);
       yield* self.create(path.join('test', 'core.test.mjs'), CORE_TEST);
       yield* self.create(path.join('test', 'run.mjs'), RUNTIME_TEST);
-      yield self.run('git add -A && git commit -qm "Add the core component"', 'Commit the candidate');
+      yield self.git('add -A', 'Stage the candidate');
+      yield self.git('commit -qm "Add the core component"', 'Commit the candidate');
       yield* self.must('cycle start', { cause: 'First candidate' }, { stdin: true });
 
       // A failed test sends the agent back to the code and keeps the review closed.
@@ -249,7 +270,7 @@ test('T-240 an unattended Copilot session takes a task through all five reviews 
       assert.ok(refused.error, 'The code review must wait for the local tests');
       yield { tool: 'edit', args: { path: path.join(workspace.worktree, 'core.mjs'),
         old_str: '  return input', new_str: `${FIX}  return input` } };
-      yield self.run('git commit -qam "Reject empty input"', 'Commit the fix');
+      yield self.git('commit -qam "Reject empty input"', 'Commit the fix');
       yield* self.must('cycle start', { cause: 'Fixed candidate' }, { stdin: true });
       const passed = yield* self.sdlc('test run');
       assert.deepEqual(passed.runs.map(run => [run.testIds, run.status]), [[['T-01'], 'Passed']], JSON.stringify(passed));
@@ -272,7 +293,7 @@ test('T-240 an unattended Copilot session takes a task through all five reviews 
         body: 'Adds the core component.' }, { stdin: true });
       const bodyFile = path.join(workspace.temporary, 'description.md');
       yield { tool: 'create', args: { path: bodyFile, file_text: description.body } };
-      yield self.run('git push -u origin feature/core', 'Push the branch');
+      yield self.git('push -u origin feature/core', 'Push the branch');
       const opened = yield self.run(`gh pr create --draft --base main --head feature/core --title "Add the core component" --body-file "${bodyFile}"`,
         'Open the draft pull request');
       assert.match(opened, /https:\/\/github\.com\/example\/core\/pull\/1/u);
@@ -296,8 +317,7 @@ test('T-240 an ordinary Copilot session leaves every approval to the user', { ti
       assert.ok(conversation.context.includes('COPILOT_AGENT_SESSION_ID'), 'Copilot must load the installed instructions');
       assert.ok(!conversation.context.includes(UNATTENDED_CONTEXT), 'Unattended mode must stay off by default');
       const actor = yield* self.start();
-      yield* self.must('init', { ...actor, repositoryId: 'primary' }, { stdin: true });
-      yield* self.recover();
+      yield* self.prepareWorktree();
       yield* self.write('requirements', REQUIREMENTS);
       const review = yield* self.sdlc('doc-review prepare', { ...actor, scope: 'per-doc', role: 'requirements',
         reviewer: { agentType: 'code-review', rationale: 'Reads the frozen snapshots' } });

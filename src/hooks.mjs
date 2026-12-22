@@ -9,16 +9,18 @@ import { invalidateCycleAssurance, invalidateEnvironmentAssurance, startCycle } 
 import { loadConfig } from './artifacts.mjs';
 import { resolveActionEnvironment } from './policy.mjs';
 import { matchHostInvocation } from './host-invocations.mjs';
-import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionStartContext,
+import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionStartContext, isAutonomousDocReviewActive,
   docReviewStartupIsCurrent, extractDocReviewAttemptId, failOpenDocReviewAttempt,
   markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, persistSessionGeneration,
   readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, withSessionStartupLock } from './doc-review.mjs';
+import { unattendedStartup } from './unattended.mjs';
 
 // Copilot runs the session-start and first-prompt hooks together, and both update
 // the session record. If either gave up, the session would silently start without
 // unattended mode or without the user's instruction. Wait for most of the hooks'
 // five-second limit, because a busy disk can hold the lock for a while.
 const SESSION_LOCK = { waitMs: 3000 };
+const HOST_ANSWER = /^\s*(?:User responded: )?The user is not available to respond\b/u;
 
 async function persistReceipt(store, input, captureProvenance) {
   object(input, ['sessionId', 'source', 'input', 'timestamp', 'pendingDecisionId', 'sourceRef'],
@@ -111,7 +113,8 @@ export async function handleHook(store, event, payload, options = {}) {
     await store.invalidateSession(sessionId, event, startupToken ?
       () => docReviewStartupIsCurrent(store, sessionId, startupToken) : undefined, SESSION_LOCK);
     if (event === 'sessionStart') {
-      const hookEnv = options.env ?? process.env;
+      const { settings, undetermined } = options.startup ? { settings: options.startup } :
+        await unattendedStartup(store, payload);
       let autoContext = '';
       await withSessionStartupLock(store, sessionId, async () => {
         await updateJson(store.sessionPath(sessionId), {
@@ -125,7 +128,7 @@ export async function handleHook(store, event, payload, options = {}) {
           const credited = !(session.unmanagedInputHookRequests?.length ||
             session.unmanagedInputHookOverflow);
           const rawSource = typeof payload?.source === 'string' ? payload.source : undefined;
-          const result = applySessionStartupConfig(session, hookEnv, {
+          const result = applySessionStartupConfig(session, settings, {
             source: rawSource ?? 'startup',
             clock: store.clock,
             credited,
@@ -134,13 +137,14 @@ export async function handleHook(store, event, payload, options = {}) {
             await persistSessionGeneration(store, sessionId, result.activeGeneration);
             session.docReviewStartupToken = startupToken;
           }
-          autoContext = autonomousSessionStartContext(session);
+          autoContext = autonomousSessionStartContext(session, path.join(store.home, 'sdlc', 'instructions', 'unattended.md'));
           return session;
         }, SESSION_LOCK);
       }, { waitMs: 1000 });
       if (autoContext && !await docReviewStartupIsCurrent(store, sessionId, startupToken)) autoContext = '';
       const baseContext = 'AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with Copilot and host/external controls. Reported pipeline monitoring alone needs no development work item.';
-      return { additionalContext: autoContext ? `${baseContext}${autoContext}` : baseContext };
+      const undeterminedContext = undetermined ? ' The user switched unattended mode on, but the framework could not tell whether a person is at the terminal, so it is off in this session and every approval stays with the user.' : '';
+      return { additionalContext: `${baseContext}${autoContext || undeterminedContext}` };
     }
     return {};
   }
@@ -157,6 +161,8 @@ export async function handleHook(store, event, payload, options = {}) {
   if (event === 'postToolUse' && normalized.toolName === 'ask_user') {
     const result = normalized.toolResult?.textResultForLlm ?? normalized.toolResult?.text_result_for_llm;
     requireThat(typeof result === 'string', 'HOOK', 'Unsupported ask_user response payload; use a plain user prompt instead');
+    // Without a person, Copilot answers the question itself. That is not user input.
+    if (HOST_ANSWER.test(result) || isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId))) return {};
     await persistReceipt(store, { sessionId, source: 'ask_user', input: result },
       'supported-input-hook');
     return {};
@@ -458,7 +464,7 @@ export async function handleHook(store, event, payload, options = {}) {
     await store.clearAssurancePending(session.workItemId, assuranceToken);
     const model = failed.fallbackModel ? `model=${failed.fallbackModel}` : 'no model override';
     return {
-      additionalContext: `Autonomous document review ${failed.attemptId} encountered ${failed.fallbackCategory}. Retry this attempt once with ${model}, no reasoning_effort override, and the same complete prompt. Finalize with fallbackUsed=true, fallbackCategory=${failed.fallbackCategory}, and fallbackReason. A failed retry is Blocked.`,
+      additionalContext: `Automatic document review ${failed.attemptId} encountered ${failed.fallbackCategory}. Retry this attempt once with ${model}, no reasoning_effort override, and the same complete prompt. Finalize with fallbackUsed=true, fallbackCategory=${failed.fallbackCategory}, and fallbackReason. A failed retry is Blocked.`,
     };
   };
   const settleReviewRuntimeFailure = async (error, correlation) => {
@@ -467,12 +473,12 @@ export async function handleHook(store, event, payload, options = {}) {
     if (failed?.blocked) {
       await store.clearAssurancePending(session.workItemId, assuranceToken);
       return {
-        additionalContext: `Autonomous document review attempt ${failed.attemptId} failed at runtime and was recorded as Blocked; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
+        additionalContext: `Automatic document review attempt ${failed.attemptId} failed at runtime and was recorded as Blocked; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
       };
     }
     if (failed?.queuedForRecovery) {
       return {
-        additionalContext: `Autonomous document review attempt ${failed.attemptId} failed while recovery was in progress; the failure was durably queued and will be settled during sdlc resume before delegated advancement is permitted.`,
+        additionalContext: `Automatic document review attempt ${failed.attemptId} failed while recovery was in progress; the failure was durably queued and will be settled during sdlc resume before delegated advancement is permitted.`,
       };
     }
     return null;
@@ -771,12 +777,12 @@ export async function handleHook(store, event, payload, options = {}) {
       if (failed?.blocked) {
         await store.clearAssurancePending(session.workItemId, assuranceToken);
         return {
-          additionalContext: `Autonomous document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch and was recorded as Blocked; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
+          additionalContext: `Automatic document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch and was recorded as Blocked; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
         };
       }
       if (failed?.queuedForRecovery) {
         return {
-          additionalContext: `Autonomous document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch while recovery was in progress; the failure was durably queued and will be settled during sdlc resume before delegated advancement is permitted.`,
+          additionalContext: `Automatic document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch while recovery was in progress; the failure was durably queued and will be settled during sdlc resume before delegated advancement is permitted.`,
         };
       }
     }

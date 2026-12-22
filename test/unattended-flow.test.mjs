@@ -77,11 +77,11 @@ import { artifact, captureUserInput, coding, completeReview, finishFixtureOperat
   recordFixtureTests, testDefinitions } from './helpers.mjs';
 
 const LAUNCH = 'Implement the core component. Commit your work, push feature/fixture to origin and open a draft PR against main.';
-const unattended = { SDLC_AUTO_DOC_REVIEW: '1' };
-const start = (f, env = unattended) => handleHook(f.store, 'sessionStart',
-  { sessionId: f.sessionId, cwd: f.repo, source: 'startup' }, { env });
-const launch = async (f, env) => {
-  await start(f, env);
+const unattended = { unattended: true };
+const start = (f, startup = unattended) => handleHook(f.store, 'sessionStart',
+  { sessionId: f.sessionId, cwd: f.repo, source: 'startup' }, { startup });
+const launch = async (f, startup) => {
+  await start(f, startup);
   return captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
 };
 const init = f => f.store.init({ workItemId: f.workItemId, sessionId: f.sessionId, repositoryId: 'primary', cwd: f.repo });
@@ -580,7 +580,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   assert.match(await next(), /^Address the current test-plan findings/u);
   await plan('Core passes and rejects empty input with E1');
   await prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'test-plan' });
-  assert.match(await next(), /^Complete the prepared autonomous test-plan review/u);
+  assert.match(await next(), /^Complete the prepared automatic test-plan review/u);
   await review('per-doc', 'test-plan');
   assert.match(await next(), /--role test-plan to confirm a clean focused verdict/u);
   await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role test-plan/u);

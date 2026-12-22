@@ -1,80 +1,52 @@
-# Releases and recovery
+# Releases
 
-## Current versus candidate
+For maintainers. Users find versions, notes and files under
+[Releases](https://github.com/urmich/ai-sdlc-framework/releases), and the changes of each
+version in the [change history](../../CHANGELOG.md).
 
-Use [Releases](https://github.com/urmich/ai-sdlc-framework/releases) for published
-versions, release notes, and assets, and [change history](../../CHANGELOG.md) for
-changes by release. The framework requires Node >=22 and has an offline,
-runtime-dependency-free core. Source documentation may include changes beyond a
-published release. Publication does not establish current-source readiness or
-completion of the acceptance gates below.
-Published assets/tags and historical release/repair evidence remain immutable.
+## What is published
 
-The distribution layout uses one **shared macOS archive** containing one portable
-JavaScript payload and shell launcher. It is **not Universal 2**, bundles
-**no Node runtime**, and requires native arm64 and x64 execution.
-Windows retains a separate x64 PE archive; npm remains primary and Linux
-standalone remains excluded.
-
-## Separate gates
-
-1. Finite local critical sanity and static checks, unit-first, then candidate `/review`.
-   Targeted/affected debugging is optional; it does not redefine the default gate.
-2. Complete applicable hosted PR matrix, plus independent declared coverage.
-3. Separately authorized **R-PRE**: exact release preflight and fresh complete
-   native cases against one frozen candidate.
-4. Authorized publication of identical source-bound bytes to approved channels.
-5. **R-POST**: anonymous downloads and clean native consumers verify those same
-   published bytes and required provenance. Only then can release completion
-   be reported.
-
-No application DEV/STAGING deployment is introduced by this readiness increment.
-Release permission, merge, protected environments, registry trust and public
-acceptance are distinct. PR execution never receives publication credentials.
-Required unavailable capabilities, unexpected skips, missing/stale reports and
-partial completion remain non-passing.
-
-## Maintainer prerequisites and recovery
-
-Resolve exact source/version/destination, `RELEASE_REPOSITORY`, toolchain/image
-identities, frozen manifest/checksums, native producer identities and the
-declared npm OIDC caller/environment before publication. Verify actual provider
-permissions/settings separately; do not infer enforcement from source YAML.
-Do not use token fallback, registry redirection or OS-policy workarounds.
-
-Reconcile a timed-out/partial publish read-only before retrying. Retain every
-channel/attempt's original outcome. Identical saved artifacts may resume only
-under the plan's exact reuse/currentness conditions; never overwrite an
-immutable version/tag/asset or invent rollback.
-
-[Release CI details](release-ci.md) describe the source-configured future
-maintainer-dispatch flow, exact repository prerequisites, four native R-PRE
-lanes, automatic same-byte publication/three-host R-POST and the two immutable
-saved-artifact recovery modes. This is not an executed/live-readiness claim.
-Historical release procedures and outcomes do not validate a new candidate. The
-[living Test Plan](../sdlc/public-readiness/test-plan.md#11-authorized-end-to-end-release-procedure)
-defines current required R-PRE/R-POST evidence. Neither document authorizes a run.
-See [root maintainer policy](../../RELEASING.md).
-
-## Deferred launch limitations
-
-The selected correction scope is F01/F02/F03/F05/F06/F13 from the launch
-handoff. The following known issues are deferred, not resolved by local checks:
-
-| Issue | Limitation and safe boundary |
+| Channel | File |
 | --- | --- |
-| F04 | Independent merge gates were not provider-enforced at the reviewed state. FR-205/214 remain incomplete; use explicit maintainer review and actual current check inspection, not a claim of enforced gates. The intended publisher preflight still requires effective protected-main policy, so publication needs separately authorized policy reconciliation. |
-| F07 | An explicitly selected zero-root test file can be omitted alongside a passing sibling. Do not claim exhaustive targeted execution; inspect the actual selected inventory/results. |
-| F08 | Doctor does not validate every hook-bound Node executable after runtime removal. Retain that exact runtime and verify hooks independently after an ownership-safe update. |
-| F09 | Windows PowerShell 5.1 wrapper argument forwarding loses some empty/quoted/trailing-backslash forms. Do not claim seamless wrapper fidelity; use the documented direct Node entry route for ordinary arguments. |
-| F10 | Abrupt installation termination can make ordinary retry conflict. Preserve runtime/user files and restore exact owned files and manifest from a verified backup; purge is not automatic recovery. |
-| F11 | Markdown/YAML delimiters can make approved dummy credential URLs fail exact-source admission. This fails closed; do not relax value checks or claim those forms are admitted. |
-| F12 | WinGet smoke can report an executed launcher failure as NotRun/Blocked. Its nonzero outcome is not release success; retain and inspect the actual operation and exit. |
+| npm | `ai-sdlc-framework`, the main channel for all systems |
+| GitHub Release | The npm package, a macOS archive for Apple silicon and Intel, a Windows x64 archive, checksums, and evidence |
+| Homebrew and WinGet | Metadata that points to the files of the GitHub Release |
 
-Release acceptance must use independently verified descriptor/checksum pins
-from the selected supported previous release for an actual upgrade on every
-required native consumer host. Representative fixtures do not replace it.
-An announcement's readiness claims require the release's actual R-PRE and
-R-POST integrity/provenance and clean-consumer evidence, plus verification of
-the public default branch and release page. Publication metadata alone does
-not establish those outcomes or validate later source changes.
+All channels get the same bytes, built once. No archive contains Node. A published version is
+never changed. A mistake is fixed with a new version.
+
+## From change to release
+
+1. **Merge** the change after its review and a green pull request.
+2. **Prepare** the version in `package.json` and the change history, in a pull request.
+3. **Start** the *Release* workflow by hand. This is the only way to publish.
+4. **Before publishing,** the workflow builds the files and tests them on Linux, Windows and
+   both Macs.
+5. **Publish** to npm and GitHub.
+6. **After publishing,** Windows and both Macs download the public files like a user, and
+   install, upgrade and remove them.
+7. **Complete:** the release gets a `release-completion-…` file as proof.
+
+A release without that file was published, but its last check did not finish successfully. Do
+not announce it as fully verified.
+
+[Release workflow](release-ci.md) explains the inputs, the settings and how to recover from a
+failure.
+
+## Rules
+
+- Only a maintainer starts a release. A merge, a green check or an agent does not.
+- If publishing stops halfway, look first at what exists on npm and GitHub. Never overwrite a
+  version, tag or file, and never build a replacement with the same version.
+- Do not work around a failed login, a blocked registry or a missing permission.
+
+See also the [release policy](../../RELEASING.md).
+
+## Known limitations
+
+| Limitation | What to do |
+| --- | --- |
+| The workflow reads the branch rules of the repository only in part. It cannot prove that all merge rules are active. | Check the rules on GitHub before a release |
+| If you select a test file without tests together with others, the runner does not report it | Compare the list of selected files with the report |
+| The WinGet check can report a failed start of the program as `NotRun` | Read the exit code in its log. It does not count as success. |
+| A dummy password in an example address can be mistaken for a real one, if Markdown or YAML characters follow it | Use a different example. Do not relax the check. |
