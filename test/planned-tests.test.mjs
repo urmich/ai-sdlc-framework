@@ -206,9 +206,11 @@ async function eventually(condition) {
 test('T-241 a run stops its processes on a timeout or interrupt and does not wait for leftovers', async t => {
   const f = await project(t, [row('T-hang', 'node checks/helper.mjs hang'), row('T-leave', 'node checks/helper.mjs leave')], { helper: `
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 const leave = process.argv[2] === 'leave';
+// Windows cannot remove the project while the leftover process has its working directory there.
 const helper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120_000)'],
-  { stdio: 'inherit', detached: leave, windowsHide: true });
+  { stdio: 'inherit', detached: leave, windowsHide: true, ...(leave ? { cwd: os.tmpdir() } : {}) });
 fs.writeFileSync('../helper.pid', String(helper.pid));
 if (leave) helper.unref();` });
   const pidFile = path.join(f.root, 'helper.pid');
@@ -230,6 +232,7 @@ if (leave) helper.unref();` });
     assert.ok(left.durationMs < 60_000, 'A leftover process that holds the output must not hold the run');
     assert.ok(running(leftover));
   } finally { process.kill(leftover); }
+  assert.ok(await eventually(() => !running(leftover)), 'The leftover process must end before its project is removed');
 
   // Windows cannot deliver a termination signal to another process.
   if (process.platform === 'win32') return;
