@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1804" viewBox="0 0 1800 1804" role="img" aria-labelledby="title desc">
   <title id="title">AI SDLC Framework unattended mode</title>
-  <desc id="desc">A person, or another agent such as an SRE agent, launches Copilot with a prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. The code is implemented, committed, tested locally with unit tests first, and independently reviewed. The running candidate is then tested locally, or in DEV if the launch prompt allows it, and whatever the test created is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys beyond DEV. Every document review repeats fixes and focused reviews until a final full review passes. In the code path, a failed local test, a code review finding or a failed test of the running candidate each lead back to a fix, a commit, local tests and a new code review. If the work changes one of the three documents, that document is reviewed on its own and then all three are reviewed together before the code review can start.</desc>
+  <desc id="desc">An agent runs in unattended mode from a launch prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. The code is implemented, committed, tested locally with unit tests first, and independently reviewed. The running candidate is then tested locally, or in DEV if the launch prompt allows it, and whatever the test created is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys beyond DEV. Every document review repeats fixes and focused reviews until a final full review passes. In the code path, a failed local test, a code review finding or a failed test of the running candidate each lead back to a fix, a commit, local tests and a new code review. If the work changes one of the three documents, that document is reviewed on its own and then all three are reviewed together before the code review can start.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#f8f9fa"/>
@@ -90,8 +90,8 @@
   <text x="900" y="66" class="title">Unattended mode: from requirement to draft PR</text>
   <text x="900" y="101" class="subtitle">Which reviews run, when they run, and where a person decides</text>
   <rect x="70" y="124" width="1660" height="98" rx="20" class="person"/>
-  <text x="900" y="158" class="box-title">The run is launched</text>
-  <text x="900" y="186" class="box-copy">A person, or another agent such as an SRE agent, starts Copilot in unattended mode in a dedicated worktree. Copilot then runs the framework.</text>
+  <text x="900" y="158" class="box-title">Agent runs in unattended mode</text>
+  <text x="900" y="186" class="box-copy">It works in its own worktree and follows the framework from requirement to draft PR.</text>
   <text x="900" y="209" class="box-copy">The launch prompt states the outcome. It alone can allow a commit, a push, a DEV deployment and a draft PR.</text>
   <text x="70" y="260" class="section">1  SPECIFY</text>
   <text x="940" y="260" class="section">2  IMPLEMENT AND VERIFY</text>
