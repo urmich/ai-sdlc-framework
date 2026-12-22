@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { canonical } from './archive.mjs';
 import { extractEntries, verifyTree } from './protocol.mjs';
 import { canonicalPath, resolveCopilotHome, within } from '../../src/files.mjs';
-import { parseArguments, validateReviewOptions } from '../../src/cli-arguments.mjs';
+import { parseArguments, validateCommandOptions } from '../../src/cli-arguments.mjs';
 import { withinNativePath } from '../../src/platform.mjs';
 import { installPhase, observeInstallOperation, observeInstallPhase } from '../../src/install-progress.mjs';
 
@@ -294,7 +294,7 @@ async function runtimeMain(argv) {
   if (args[0] !== 'install' && args.includes('--purge-existing') ||
       args[0] !== 'uninstall' && args.includes('--purge')) throw new Error('Invalid purge operation');
   const parsed = parseArguments(args);
-  validateReviewOptions(parsed);
+  validateCommandOptions(parsed);
   const { flags } = parsed;
   const layout = await validateChannelHome({ channelRoot, home: flags.home });
   bindHome(args, layout.home);

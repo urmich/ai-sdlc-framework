@@ -172,7 +172,7 @@ test('T-46 every missing GitHub or referenced-validation module rejects replacem
     'src/github.mjs', ...retainedModules.map(name => `src/github/${name}.mjs`),
     'src/validation-catalog.mjs', 'src/validation-evidence.mjs',
     ...['coverage', 'coverage-cli', 'evidence', 'readiness-cli', 'validation-readiness',
-      'validation-report', 'documentation-links', 'pr-description', 'runtime-validation'].map(name => `src/${name}.mjs`),
+      'validation-report', 'documentation-links', 'pr-description', 'planned-tests', 'runtime-validation'].map(name => `src/${name}.mjs`),
   ];
   for (const relativeModule of modulePaths) {
     const module = path.join(source, ...relativeModule.split('/'));

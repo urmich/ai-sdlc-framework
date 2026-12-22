@@ -137,6 +137,8 @@ expected `context`, and either `reports` or one `bundle`. Report entries may be
 provider acquisition/verifier and therefore does **not** authenticate arbitrary
 producer files merely because their status says Passed. Use a trusted host
 adapter for authenticated readiness; input/verification gaps remain explicit.
+For planned local tests, [`sdlc test run`](../reference/cli.md#run-planned-local-tests)
+needs no adapter, because it runs the test itself.
 
 Detached CI requires no invented Copilot receipt, work-item approval, ACK or
 validation cycle. A detached evaluation is not managed lifecycle credit.

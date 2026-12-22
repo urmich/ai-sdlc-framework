@@ -163,8 +163,9 @@ export function validateTests(tests) {
   validateTestDefinitions(tests, { inline: true });
 }
 export async function startCycle(store, input, transactionOptions = {}) {
-  object(input, ['workItemId', 'tests', 'configDigest', 'cause', 'assuranceToken', 'sessionId'], ['workItemId', 'configDigest', 'cause']);
-  text(input.configDigest, 'configuration digest'); text(input.cause, 'restart cause', 300);
+  object(input, ['workItemId', 'tests', 'configDigest', 'cause', 'assuranceToken', 'sessionId'], ['workItemId', 'cause']);
+  if (input.configDigest !== undefined) text(input.configDigest, 'configuration digest');
+  text(input.cause, 'restart cause', 300);
   if (input.assuranceToken) text(input.assuranceToken, 'assurance token');
   let assuranceTokens = [];
   const result = await store.transaction(input.workItemId, async tx => {
@@ -177,6 +178,8 @@ export async function startCycle(store, input, transactionOptions = {}) {
     const sources = await candidateSnapshot(tx.metadata, tx.manifest);
     const candidateDigest = candidateContentDigest(sources);
     const testSpecDigest = specification.digest;
+    const configDigest = input.configDigest ?? digest(await Promise.all(tx.metadata.members.map(async member =>
+      [member.repositoryId, await loadConfig(tx.metadata, member.repositoryId)])));
     const previous = currentCycle(tx.all(), tx.checkpoint);
     const session = input.sessionId ? await readDocReviewSession(store, input.sessionId) : null;
     const delegatedProvenance = await computeDelegatedProvenanceMap(store, tx.all(), tx.all());
@@ -191,7 +194,7 @@ export async function startCycle(store, input, transactionOptions = {}) {
         !assuranceForceNewCycle &&
         previous.candidateDigest === candidateDigest &&
         previous.testSpecDigest === testSpecDigest &&
-        previous.configDigest === input.configDigest &&
+        previous.configDigest === configDigest &&
         Boolean(previous.automaticReview) === automaticReview &&
         (previous.reviewSpecDigest ?? null) === reviewSpecDigest);
     requireThat(phaseAuthority(tx.all(), tx.checkpoint, null, {
@@ -228,7 +231,7 @@ export async function startCycle(store, input, transactionOptions = {}) {
       return { cycle: previous, reset: false, assuranceRechecked: assuranceMarkerPending };
     }
     const cycle = { type: 'cycle', id: newId('cycle'), workItemId: input.workItemId,
-      generation: (previous?.generation ?? 0) + 1, candidateDigest, sources, configDigest: input.configDigest,
+      generation: (previous?.generation ?? 0) + 1, candidateDigest, sources, configDigest,
       testSpecDigest, tests: specification.tests, results: {}, artifacts: {}, deployments: {}, reviewRef: null,
       step: 'local-testing', pendingPlanSync: true, cause: input.cause, createdAt: now(store.clock),
       lastDeploymentSequence: 0 };
@@ -238,7 +241,7 @@ export async function startCycle(store, input, transactionOptions = {}) {
     if (specification.tests.length > 100) initializeReferencedCycle(tx, cycle, specification);
     tx.put(cycle);
     tx.checkpoint.artifactGeneration++;
-    return { cycle, reset: true, nextAction: 'Run the full local unit suite, then all remaining required local tests. No DEV action is authorized.' };
+    return { cycle, reset: true, nextAction: 'Run the full local unit suite, then all remaining required local tests: `sdlc test run` does both and records the results. No DEV action is authorized.' };
   }, transactionOptions);
   for (const assuranceToken of assuranceTokens) {
     requireThat(await store.clearAssurancePending(input.workItemId, assuranceToken),

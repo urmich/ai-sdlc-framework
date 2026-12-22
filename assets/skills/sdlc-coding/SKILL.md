@@ -31,7 +31,8 @@ or impose this repository's mandatory coverage check on consumer CI.
 
 After every implementation/test/configuration fix, create a current candidate
 validation cycle and reset current test projections to NotRun. Run the full local
-unit suite first, then every other required local check. Preserve prior results as
+unit suite first, then every other required local check: `sdlc test run` runs the
+planned commands in that order and records the results. Preserve prior results as
 historical. No automatic DEV-specific build, deployment or test after a fix.
 Multiple locally validated fixes may precede one authorized DEV attempt.
 
@@ -73,9 +74,10 @@ In automatic mode, select a relevant runtime target and representative behavior
 from repository instructions, the work item or agent context, or another
 authoritative work source. Keep this scenario in the living Test Plan at Level
 `runtime` and checkpoint local `post-review` or authorized `DEV`/`STAGING`.
-Choose the steps and evidence adapter, verify access and authority, and attempt
-the actual candidate (for example a local service, candidate CLI or isolated
-runtime). If access or authority cannot be verified, do not start setup or
+Choose the steps, verify access and authority, and attempt the actual candidate
+(for example a local service, candidate CLI or isolated runtime). For a local
+case, use `sdlc test run --test ID --artifact PATH`, where PATH is the file under
+test. If access or authority cannot be verified, do not start setup or
 dispatch the test. Record a blocked attempt with the specific reason. Capture
 the candidate, artifact digest, running instance, target,
 scenario, run and outcome with supported evidence. Mocks, unit tests and green
@@ -103,10 +105,14 @@ belongs to the current qualifying candidate Review. State a verified
 pass explicitly; give exact safe reasons for failed, blocked or unverified
 testing and cleanup issues. Create/reuse/update the authorized draft even
 when testing fails, cannot start or is unverified. Preserve unrelated PR
-description content. If exact repository, source, target or draft consent is
-missing, stop publication and report the blocker; do not bypass the existing
-local/Review gates or host/provider permissions. Do not provision or deploy
-merely to obtain a runtime for draft delivery.
+description content. The installed CLI cannot contact a Git host, so
+`pr prepare` refuses there. That does not block the draft: take the body from
+`sdlc pr description-prepare`, look for an open PR from the branch,
+then push and open the draft with your own authorized Git and provider tools.
+If exact repository, source, target or draft consent is missing, stop
+publication and report the blocker; do not bypass the existing local/Review
+gates or host/provider permissions. Do not provision or deploy merely to obtain
+a runtime for draft delivery.
 
 Before each remote operation check external access, push authority, implicit
 pipeline stages and conditional PR requirements. PR publication itself needs

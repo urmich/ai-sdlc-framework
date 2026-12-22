@@ -121,6 +121,9 @@ content but is not one of the listed artifacts.
   over-mocking, hidden network/user-state access, and unverified cleanup.
 - Mutate or reason about alternate paths when a test could pass without the
   behavior it claims to prove.
+- Check that each planned `Command` runs the test it is planned for and exits
+  with a failure when that test fails. `sdlc test run` takes its exit code as the
+  result.
 - Ensure new bugs receive focused regression coverage and every fix restarts the
   required local validation sequence.
 

@@ -33,6 +33,11 @@ Validate the exact candidate you intend to publish: local unit tests first, then
 the other required local checks, then review. Any fix makes a new candidate, so
 it starts again at the unit tests and needs a fresh review.
 
+In both modes, `sdlc test run` runs the local tests with the commands named in
+the Test Plan and records the results. The agent cannot record a pass for an
+automated test that it did not run. See
+[Run planned local tests](../reference/cli.md#run-planned-local-tests).
+
 In interactive mode you run GitHub Copilot CLI `/review` and confirm its
 result. In unattended mode an independent reviewer examines the changed code
 and everything it can affect. Neither review is a provider approval or

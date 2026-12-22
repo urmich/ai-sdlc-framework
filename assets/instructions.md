@@ -277,6 +277,15 @@ statuses exactly NotRun, Passed or Failed;
 implementation readiness, activity, blockers and evidence are separate. Prior
 cycle results stay historical. Never weaken or skip a test to hide failure.
 
+`sdlc test run` runs planned local tests and records what happened. Give each
+automated, agent-owned local test a `Command` in the Test Plan at Test Design:
+the exact shell command that runs it from the repository root and exits with 0
+only if it passes. After `sdlc cycle start`, `sdlc test run` runs the
+`pre-review` commands that have not passed, unit tests first. Typed-in results
+of automated tests are refused. If a test fails, use the returned output to find
+the cause. Test output must go to paths that Git ignores, because a run that
+changes the candidate is not recorded.
+
 In automatic mode, commit the finished candidate before `sdlc cycle start` if the
 user authorized commits. A commit changes the candidate revision, so committing
 after Review requires a new cycle and a new Review.
@@ -326,8 +335,10 @@ In automatic mode, the Test Plan must include a representative `runtime` case
 against the actual runnable candidate at the applicable existing checkpoint:
 local `post-review` or authorized `DEV`/`STAGING`. Select the target and scenario
 from repository instructions or other authoritative work context. Choose the
-steps and supported evidence adapter; verify access and authority before
-attempting the actual candidate. Record the candidate, tested artifact, running
+steps and verify access and authority before attempting the actual candidate.
+Run a local case with `sdlc test run --test ID --artifact PATH` after the
+`Preparing` report below; PATH is the file under test, such as the built package
+or entry file. A `DEV` or `STAGING` case needs a supported evidence adapter. Record the candidate, tested artifact, running
 instance, target, scenario and outcome without secrets. Unit tests, mocks and
 CI status alone do not qualify. Before setup can create resources, persist
 `pr runtime-report` with `attempt.status: "Preparing"` and
@@ -369,6 +380,13 @@ give the specific safe reason, and disclose cleanup issues. Create, reuse or
 update the draft despite these gaps if the exact repository, source, target and
 draft publication are authorized and the usual local and Review gates are met.
 The helper does not publish or grant push or update authority.
+The installed CLI cannot contact a Git host, so `pr prepare` refuses there. That
+does not block the draft. Render its body with `sdlc pr description-prepare`:
+`class: "pr-create"`, `draft: true`, the committed `sourceRevision` and the
+`runtimeReportId`. If the launch prompt authorizes the push and the draft, push
+the named branch, look for an open PR from it, and if there is none open the
+draft with that exact body, using your own authorized Git and provider tools.
+The framework does not track that push or PR, so report both yourself.
 When a local or runtime test finds a candidate defect, fix it before the draft:
 diagnose it, revisit the affected code, Technical Design and Test Plan, then
 repeat unit-first validation, candidate Review and the runtime test on the changed

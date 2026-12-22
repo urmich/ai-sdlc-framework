@@ -53,6 +53,35 @@ export async function prepareTools() {
 const INHERITED = ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles',
   'ProgramData', 'PSModulePath', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'LANG'];
 
+// Stands in for GitHub: Git reaches a local repository through its normal SSH
+// transport, and `gh pr create` only writes down what it was asked to open.
+const SERVER = `import { spawn } from 'node:child_process';
+const service = /^git-(receive|upload)-pack /u.exec(process.argv.at(-1))[1];
+spawn('git', [service + '-pack', process.env.FIXTURE_REMOTE], { stdio: 'inherit' })
+  .on('exit', code => { process.exitCode = code ?? 1; });
+`;
+const GH = `import fs from 'node:fs';
+const args = process.argv.slice(2);
+const option = name => args[args.indexOf(name) + 1];
+if (args[0] !== 'pr' || args[1] !== 'create') throw new Error('This fixture only creates pull requests: ' + args.join(' '));
+fs.writeFileSync(process.env.FIXTURE_PULL_REQUEST, JSON.stringify({ draft: args.includes('--draft'),
+  base: option('--base'), head: option('--head'), title: option('--title'), body: fs.readFileSync(option('--body-file'), 'utf8') }),
+  { flag: 'wx' });
+console.log('https://github.com/example/core/pull/1');
+`;
+async function createHosting(root) {
+  const [remote, commands, pullRequest] = ['remote.git', 'commands', 'pull-request.json'].map(name => path.join(root, name));
+  await fs.mkdir(commands);
+  await fs.writeFile(path.join(commands, 'server.mjs'), SERVER);
+  await fs.writeFile(path.join(commands, 'gh.mjs'), GH);
+  await fs.writeFile(path.join(commands, 'gh'), '#!/bin/sh\nexec node "$(dirname "$0")/gh.mjs" "$@"\n', { mode: 0o755 });
+  await fs.writeFile(path.join(commands, 'gh.cmd'), '@node "%~dp0gh.mjs" %*\r\n');
+  const PATH = process.env.PATH === undefined ? 'Path' : 'PATH';
+  return { remote, pullRequest, env: { [PATH]: `${commands}${path.delimiter}${process.env[PATH]}`,
+    FIXTURE_REMOTE: remote, FIXTURE_PULL_REQUEST: pullRequest, GIT_SSH_VARIANT: 'simple',
+    GIT_SSH_COMMAND: `node '${path.join(commands, 'server.mjs').replaceAll('\\', '/')}'` } };
+}
+
 export async function createWorkspace(tools) {
   const root = await fs.mkdtemp(path.join(ROOT, 's-'));
   const home = path.join(root, 'user home');
@@ -61,11 +90,12 @@ export async function createWorkspace(tools) {
   const repository = path.join(root, 'main checkout');
   const worktree = path.join(root, 'work tree');
   for (const directory of [copilotHome, temporary, repository]) await fs.mkdir(directory, { recursive: true });
+  const hosting = await createHosting(root);
   const gitConfig = path.join(root, 'gitconfig');
   await fs.writeFile(gitConfig, '[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n' +
     '[core]\n\tlongpaths = true\n\tautocrlf = false\n');
   const env = { ...Object.fromEntries(INHERITED.filter(name => process.env[name] !== undefined)
-    .map(name => [name, process.env[name]])),
+    .map(name => [name, process.env[name]])), ...hosting.env,
   HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'),
   LOCALAPPDATA: path.join(home, 'AppData', 'Local'), COPILOT_HOME: copilotHome,
   TMPDIR: temporary, TEMP: temporary, TMP: temporary, TERM: 'dumb', NO_COLOR: '1',
@@ -82,15 +112,18 @@ export async function createWorkspace(tools) {
   await fs.writeFile(path.join(repository, 'package.json'), '{"type":"module"}\n');
   await git(repository, 'add', '.');
   await git(repository, 'commit', '-qm', 'Start the project');
-  await git(repository, 'remote', 'add', 'origin', 'https://example.invalid/repository.git');
-  await git(repository, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  await git(root, 'init', '-q', '--bare', '-b', 'main', hosting.remote);
+  await git(repository, 'remote', 'add', 'origin', 'git@github.com:example/core.git');
+  await git(repository, 'push', '-q', '-u', 'origin', 'main');
   await git(repository, 'worktree', 'add', '-qb', 'feature/core', worktree);
   // Not every Copilot version creates the missing parent folders of a new file.
   for (const directory of ['docs', 'test']) await fs.mkdir(path.join(worktree, directory));
   const sdlc = async (entry, ...args) => JSON.parse((await execute(process.execPath, [entry, ...args], { cwd: worktree, env })).stdout);
   return {
-    root, copilotHome, worktree, entry: path.join(copilotHome, 'sdlc', 'bin', 'sdlc.mjs'),
+    root, copilotHome, temporary, worktree, entry: path.join(copilotHome, 'sdlc', 'bin', 'sdlc.mjs'),
     git: (...args) => git(worktree, ...args),
+    pushed: branch => git(hosting.remote, 'rev-parse', '--verify', `refs/heads/${branch}`),
+    pullRequest: async () => JSON.parse(await fs.readFile(hosting.pullRequest, 'utf8')),
     install: () => execute(process.execPath, [tools.sdlc, 'install'], { cwd: worktree, env }),
     doctor: () => sdlc(path.join(copilotHome, 'sdlc', 'bin', 'sdlc.mjs'), 'doctor'),
     remove: () => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),

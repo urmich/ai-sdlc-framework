@@ -17,6 +17,13 @@
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
   reviews. `sdlc decision prepare|apply --delegated` moves between the
   specification phases on the strength of a passing review.
+- `sdlc test run` runs the planned local tests on the frozen candidate, unit tests
+  first, and records the results. It takes the commands from a new `Command`
+  column in the Test Plan. Until now the installed CLI could not record an
+  automated test, so an unattended run could not pass its local tests. Existing
+  Test Plans need the new column to use the command, and `sdlc cycle start` no
+  longer needs a `configDigest`. See
+  [Run planned local tests](docs/reference/cli.md#run-planned-local-tests).
 - `sdlc pr runtime-report` records how the running candidate was tested, locally
   or in DEV, and whether everything that test created was removed.
   `sdlc pr evaluate` accepts `purpose: "sign-off"` for a merge-readiness check.

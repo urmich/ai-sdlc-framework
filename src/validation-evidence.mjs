@@ -1067,7 +1067,7 @@ export async function bindExecutionEvidence(store, tx, cycle, test, evidence,
       original.status === evidence.status && original.expectedMet === evidence.expectedMet &&
       original.owner === evidence.owner && original.host === evidence.host &&
       observationAfterReset(cycle, tx.all(), original), 'EVIDENCE',
-    'Automated credit requires an independently verified producer import or execution result, not caller-authored assertions');
+    'Automated credit requires an independently verified producer import or execution result, not caller-authored assertions. Run a planned local test with `sdlc test run`');
     Object.assign(evidence, original);
   }
   safeRecord(evidence, LIMITS.record);

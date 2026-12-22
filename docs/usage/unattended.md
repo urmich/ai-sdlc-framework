@@ -73,6 +73,8 @@ shown below.
   be there to answer questions.
 - If you want a pull request, Git can push and your GitHub or Azure DevOps tool
   is signed in.
+- Your tests run from the repository root with one command each, such as
+  `npm test`, and write only to paths that Git ignores.
 - The target branch is protected, or the credentials in use cannot merge to it.
   The framework tells the agent never to merge, but its hooks advise and do not
   block. [Your host and provider enforce permissions](../architecture/README.md#boundaries).
@@ -109,7 +111,7 @@ draft pull request against main.
 
 | If the prompt allows | The run can end with |
 | --- | --- |
-| Commit, push, a DEV deployment and a draft PR | A draft PR that states how the candidate behaved in DEV |
+| Commit, push, a DEV deployment and a draft PR | A draft PR that states how the candidate behaved in DEV, with [a limit on proof](#test-the-running-candidate) |
 | Commit, push and a draft PR | A draft PR that states how the candidate behaved locally, or that it could not be tested |
 | Commit only | A committed, tested and reviewed branch on your machine |
 | None of these | A tested and reviewed working tree that you commit yourself |
@@ -207,6 +209,23 @@ node $Sdlc status --work-item "<work-item-id>" --session "<session-id>" --human
 for the full record as JSON: tests, operations, and every review with the
 reason if it is `Blocked`.
 
+## How tests are run and recorded
+
+The Test Plan names the exact command for each local test, so the reviewer sees
+it before any code exists. During Coding, `sdlc test run` runs those commands on
+the frozen candidate, unit tests first, and records the exit codes. The agent
+cannot type in a result. A test without a command, or one that changes the
+candidate's files, is not recorded.
+See [Run planned local tests](../reference/cli.md#run-planned-local-tests).
+
+## How the draft PR is opened
+
+The framework works offline and never contacts your Git host. It writes the PR
+description with the test and cleanup results. The agent pushes the branch and
+opens the draft with the tools your account already uses, such as `git` and
+`gh`, and only if your launch prompt allows both. The framework does not track
+that PR afterwards. The agent reports its link.
+
 ## Where a run stops
 
 | It stops when | What you do |
@@ -225,6 +244,9 @@ unit tests. The Test Plan says what to check and where:
 
 - **Locally:** a local service, an installed CLI or another isolated runtime.
 - **In DEV:** only if your launch prompt allows deploying to that environment.
+  The framework can confirm a deployment only through a
+  [provider adapter](../integrations/provider-adapters.md). Without one, the draft
+  PR gives the agent's account and marks the DEV test as `Unverified`.
 
 The agent then removes what the test created. If the test fails because of the
 change, the agent [fixes it and tests again](#what-is-reviewed-and-when) before
@@ -255,7 +277,8 @@ Findings stay open in both cases. Restarting a session does not clear them.
    provider approval.
 3. If you want the framework to check merge readiness, ask Copilot for a
    sign-off. It requires a current code review, a passing test of the running
-   candidate, verified cleanup and your provider's checks.
+   candidate, verified cleanup and your provider's checks, so it needs a
+   [provider adapter](../integrations/provider-adapters.md).
 4. Merge, and deploy beyond DEV, when you are satisfied. Neither happens
    automatically.
 

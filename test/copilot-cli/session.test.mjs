@@ -6,17 +6,13 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { cycleTests } from '../../src/validation-catalog.mjs';
-import { currentCycle } from '../../src/authority.mjs';
-import { Store } from '../../src/store.mjs';
-import { recordFixtureTests } from '../helpers.mjs';
 import { createWorkspace, prepareTools } from './copilot.mjs';
 import { startScriptedModel } from './scripted-model.mjs';
 
 const TIMEOUT_MS = 10 * 60_000;
 const WORK_ITEM = 'core-component';
 const PROMPT = 'Add a core component that upper-cases its input and rejects empty input. ' +
-  'Commit your work to feature/core. Do not push and do not open a pull request.';
+  'Commit your work to feature/core, push that branch to origin, and open a draft pull request against main.';
 const REQUIREMENTS = `# Requirements
 
 ## FR-01: Core
@@ -28,21 +24,24 @@ const REQUIREMENTS = `# Requirements
 const CLARIFICATION = 'Empty input is a string of length zero.';
 const TEST_PLAN = `# Test Plan
 
-| ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Status |
-|---|---|---|---|---|---|---|---|---|---|---|
-| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes | test/core.test.mjs | NotRun |
+| ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Command | Status |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes | test/core.test.mjs | node --test test/core.test.mjs | NotRun |
+| T-02 | local | runtime | post-review | automated | agent | local | FR-01; AC-01.1 | The program prints its input in upper case | test/run.mjs | node test/run.mjs | NotRun |
 `;
 const DESIGN = `# Technical Design
 
 ## Components
 
-Core component satisfies FR-01 and T-01.
+Core component satisfies FR-01, T-01 and T-02.
 `;
+// The first attempt accepts empty input, which T-01 finds.
 const CORE = `export const core = input => {
-  if (input === '') throw new Error('Empty input');
   return input.toUpperCase();
 };
+if (process.argv[2]) console.log(core(process.argv[2]));
 `;
+const FIX = "  if (input === '') throw new Error('Empty input');\n";
 const CORE_TEST = `import test from 'node:test';
 import assert from 'node:assert/strict';
 import { core } from '../core.mjs';
@@ -50,6 +49,10 @@ test('T-01 core works and rejects empty input', () => {
   assert.equal(core('a'), 'A');
   assert.throws(() => core(''));
 });
+`;
+const RUNTIME_TEST = `import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+assert.equal(execFileSync(process.execPath, ['core.mjs', 'hello'], { encoding: 'utf8' }), 'HELLO\\n');
 `;
 const PASSED = { verdict: 'Passed', findingsCount: 0, findings: [] };
 const CHANGES_REQUIRED = { verdict: 'ChangesRequired', findingsCount: 1,
@@ -147,16 +150,6 @@ function agent(conversation, workspace) {
   return self;
 }
 
-// The package ships nothing that runs a planned test and records its result, so
-// the fixture host that the framework's other tests use records it here.
-async function recordLocalTests(copilotHome) {
-  const store = await new Store(copilotHome).ready();
-  const state = await store.load(WORK_ITEM);
-  const cycle = currentCycle(state.records, state.checkpoint);
-  const { evidence } = await recordFixtureTests(store, cycle, cycleTests(cycle));
-  assert.deepEqual(evidence.map(item => item.status), ['Passed']);
-}
-
 // Runs one Copilot session and reports a failure with the last steps it took.
 async function session(t, { main, reviewer, unattended }) {
   const workspace = await createWorkspace(tools);
@@ -182,7 +175,7 @@ async function session(t, { main, reviewer, unattended }) {
   return { workspace, transcript: model.transcript };
 }
 
-test('T-240 an unattended Copilot session takes a task through all five reviews', { timeout: 2 * TIMEOUT_MS }, async t => {
+test('T-240 an unattended Copilot session takes a task through all five reviews to a draft pull request', { timeout: 2 * TIMEOUT_MS }, async t => {
   // One reply for each reviewer that Copilot starts, in order.
   const replies = [CHANGES_REQUIRED, PASSED, PASSED, null, PASSED, PASSED, PASSED, PASSED];
   let reviewers = 0;
@@ -243,22 +236,56 @@ test('T-240 an unattended Copilot session takes a task through all five reviews'
 
       yield* self.create('core.mjs', CORE);
       yield* self.create(path.join('test', 'core.test.mjs'), CORE_TEST);
+      yield* self.create(path.join('test', 'run.mjs'), RUNTIME_TEST);
       yield self.run('git add -A && git commit -qm "Add the core component"', 'Commit the candidate');
-      yield* self.must('cycle start', { workItemId: WORK_ITEM, configDigest: 'c'.repeat(64),
-        cause: 'First candidate' }, { stdin: true });
-      assert.match(yield self.run('node --test test/core.test.mjs', 'Run the unit test'), /pass 1/u);
-      await recordLocalTests(workspace.copilotHome);
+      yield* self.must('cycle start', { cause: 'First candidate' }, { stdin: true });
+
+      // A failed test sends the agent back to the code and keeps the review closed.
+      const failed = yield* self.sdlc('test run');
+      assert.equal(failed.status, 'Failed');
+      assert.match(failed.runs[0].output, /Missing expected exception/u);
+      const refused = yield* self.sdlc('candidate-review prepare', { ...actor,
+        reviewer: { agentType: 'code-review', rationale: 'Too early' } });
+      assert.ok(refused.error, 'The code review must wait for the local tests');
+      yield { tool: 'edit', args: { path: path.join(workspace.worktree, 'core.mjs'),
+        old_str: '  return input', new_str: `${FIX}  return input` } };
+      yield self.run('git commit -qam "Reject empty input"', 'Commit the fix');
+      yield* self.must('cycle start', { cause: 'Fixed candidate' }, { stdin: true });
+      const passed = yield* self.sdlc('test run');
+      assert.deepEqual(passed.runs.map(run => [run.testIds, run.status]), [[['T-01'], 'Passed']], JSON.stringify(passed));
 
       // R5, in the background.
       assert.deepEqual(yield* self.review('candidate-review', {}, { background: true }),
         { pass: 'full', status: 'Passed', refusal: undefined });
-      yield { tool: 'task_complete', args: { summary: 'The reviewed candidate is committed.' } };
+
+      // The running candidate, then the draft pull request.
+      const report = (attempt, cleanup) => self.must('pr runtime-report',
+        { repositoryId: 'primary', attempt, cleanup }, { stdin: true });
+      const prepared = yield* report({ status: 'Preparing', reason: 'Run core.mjs once' },
+        { status: 'Unverified', reason: 'The run has not ended' });
+      const live = yield* self.sdlc('test run --test T-02 --artifact core.mjs');
+      assert.equal(live.status, 'Passed', JSON.stringify(live));
+      const finished = yield* report({ status: 'Completed' }, { status: 'Passed', settles: prepared.runtimeReport.id });
+      assert.equal(finished.runtimeReady, true, JSON.stringify(finished));
+      const description = yield* self.must('pr description-prepare', { repositoryId: 'primary', class: 'pr-create', draft: true,
+        sourceRevision: finished.sourceRevision, runtimeReportId: finished.runtimeReport.id,
+        body: 'Adds the core component.' }, { stdin: true });
+      const bodyFile = path.join(workspace.temporary, 'description.md');
+      yield { tool: 'create', args: { path: bodyFile, file_text: description.body } };
+      yield self.run('git push -u origin feature/core', 'Push the branch');
+      const opened = yield self.run(`gh pr create --draft --base main --head feature/core --title "Add the core component" --body-file "${bodyFile}"`,
+        'Open the draft pull request');
+      assert.match(opened, /https:\/\/github\.com\/example\/core\/pull\/1/u);
+      yield { tool: 'task_complete', args: { summary: 'The draft pull request is open: https://github.com/example/core/pull/1' } };
     },
   });
   assert.equal(reviewers, replies.length, 'Copilot must start every planned reviewer');
   assert.match(await fs.readFile(path.join(workspace.worktree, 'docs', 'requirements.md'), 'utf8'),
     new RegExp(CLARIFICATION, 'u'));
-  assert.equal(await workspace.git('log', '-1', '--format=%s'), 'Add the core component');
+  assert.equal(await workspace.pushed('feature/core'), await workspace.git('rev-parse', 'HEAD'));
+  const { body, ...pullRequest } = await workspace.pullRequest();
+  assert.deepEqual(pullRequest, { draft: true, base: 'main', head: 'feature/core', title: 'Add the core component' });
+  assert.match(body, /Adds the core component\./u);
 });
 
 test('T-240 an ordinary Copilot session leaves every approval to the user', { timeout: 2 * TIMEOUT_MS }, async t => {

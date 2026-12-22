@@ -53,7 +53,7 @@ const FRAMEWORK_ENTRY = fileURLToPath(new URL('../bin/sdlc.mjs', import.meta.url
 const FRAMEWORK_LAUNCHERS = new Set(['sdlc', 'sdlc.cmd', 'sdlc.ps1', 'sdlc.exe']);
 const FRAMEWORK_COMMANDS = new Set(['status', 'resume', 'context', 'decision',
   'doc-review', 'candidate-review', 'op', 'conflict', 'pr', 'monitor', 'audit', 'check', 'artifact',
-  'cycle', 'evidence', 'handoff', 'prune', 'init', 'create', 'adopt', 'member',
+  'cycle', 'evidence', 'test', 'handoff', 'prune', 'init', 'create', 'adopt', 'member',
   'maintenance', 'worktree']);
 async function frameworkCommandIndex(hook, words) {
   if (!words?.length) return -1;

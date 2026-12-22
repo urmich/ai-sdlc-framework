@@ -2,12 +2,16 @@ import { requireThat } from './core.mjs';
 
 export function parseArguments(argv) {
   const flags = {}, words = [];
-  const valued = new Set(['home', 'cwd', 'session', 'work-item', 'repository', 'token', 'operation', 'commit', 'input-file', 'input-json', 'evidence-file', 'source-root', 'offset', 'limit', 'finding', 'scope', 'role']);
+  const valued = new Set(['home', 'cwd', 'session', 'work-item', 'repository', 'token', 'operation', 'commit', 'input-file', 'input-json', 'evidence-file', 'source-root', 'offset', 'limit', 'finding', 'scope', 'role', 'artifact', 'timeout-minutes']);
   const boolean = new Set(['json', 'human', 'help', 'adopt', 'purge', 'purge-existing', 'delegated']);
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
     if (!argument.startsWith('--')) { words.push(argument); continue; }
     const name = argument.slice(2);
+    if (name === 'test' && argv[index + 1] && !argv[index + 1].startsWith('--')) {
+      (flags.test ??= []).push(argv[++index]);
+      continue;
+    }
     requireThat(!Object.hasOwn(flags, name), 'INPUT', `Duplicate option --${name}`);
     if (boolean.has(name)) flags[name] = true;
     else {
@@ -18,7 +22,9 @@ export function parseArguments(argv) {
   return { flags, words };
 }
 
-export function validateReviewOptions({ flags, words: [command, subcommand] }) {
+export function validateCommandOptions({ flags, words: [command, subcommand] }) {
+  requireThat(command === 'test' || ['test', 'artifact', 'timeout-minutes'].every(name => flags[name] === undefined),
+    'INPUT', '--test, --artifact and --timeout-minutes are supported only with test run');
   requireThat(!flags.delegated || command === 'decision', 'INPUT',
     '--delegated is supported only with decision');
   requireThat((flags.scope === undefined && flags.role === undefined) || command === 'doc-review', 'INPUT',

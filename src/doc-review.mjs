@@ -2405,7 +2405,7 @@ function specificationCriteria(scope, role) {
     return 'Check completeness, scope, constraints, edge cases and whether each acceptance criterion is observable and measurable.';
   }
   if (role === 'test-plan') {
-    return 'Check requirement traceability, positive and negative cases, realistic prerequisites, and whether expected outcomes and evidence are verifiable.';
+    return 'Check requirement traceability, positive and negative cases, realistic prerequisites, and whether expected outcomes and evidence are verifiable. The framework records a planned local test as Passed when its Command exits with 0, so check that each Command runs the test it is planned for and fails when that test fails.';
   }
   return 'Check design feasibility, constraints, failure and recovery behavior, and requirement and test traceability.';
 }

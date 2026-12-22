@@ -21,10 +21,11 @@ import { requireCurrentSourceRevision } from './current-evidence.mjs';
 import { selectedFetchRemote } from './git.mjs';
 import { sameNativePath } from './platform.mjs';
 import { runCoverageCommand } from './coverage-cli.mjs';
+import { runPlannedTests } from './planned-tests.mjs';
 import { runReadinessCommand } from './readiness-cli.mjs';
 import { latestRuntimeDraftReport, recordRuntimeDraftReport,
   runtimeDraftPreparationCurrent } from './runtime-validation.mjs';
-import { parseArguments, validateReviewOptions } from './cli-arguments.mjs';
+import { parseArguments, validateCommandOptions } from './cli-arguments.mjs';
 import { automaticReviewMode, candidateReviewStatus, docReviewStatus, finalizeDocReview,
   inspectAutomaticCandidateReview, isAutonomousDocReviewActive, parseAutoDocReviewEnv, prepareDocReview,
   readDocReviewSession } from './doc-review.mjs';
@@ -54,6 +55,7 @@ Commands:
   candidate-review prepare|finalize|status (automatic mode; current locally validated candidate)
   op show|prepare|mark-dispatching|record|reconcile | conflict add|resolve
   cycle start | evidence test|tests|retain|show|artifact | handoff staging
+  test run [--test ID ...] [--artifact PATH] [--timeout-minutes N] (planned local tests; records the outcome)
   coverage prepare|inspect (in-memory PR-description metadata; no provider write)
   readiness evaluate|report (offline; origin gaps remain NotRun without a trusted host)
   pr description-prepare|prepare|create-result|adopt|update|evaluate|runtime-report
@@ -85,7 +87,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     '--offset and --limit are supported only with status and check');
   requireThat(flags.finding === undefined || command === 'check', 'INPUT',
     '--finding is supported only with check');
-  validateReviewOptions(parsed);
+  validateCommandOptions(parsed);
   const inlineInput = flags['input-json'];
   const pageNumber = (name, fallback, maximum, minimum) => {
     const value = flags[name];
@@ -255,6 +257,13 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
           detail: 'Use evidence show with each required testId; batch recording does not grant lifecycle completion.' };
       }
       break;
+    case 'test': {
+      requireThat(subcommand === 'run', 'INPUT', 'Use test run');
+      const execution = await runPlannedTests(store, { workItemId,
+        ...(flags.test ? { testIds: flags.test } : {}), ...(flags.artifact ? { artifact: flags.artifact } : {}),
+        ...(flags['timeout-minutes'] ? { timeoutMinutes: Number(flags['timeout-minutes']) } : {}) });
+      return { ...execution, human: flags.human };
+    }
     case 'handoff': requireThat(subcommand === 'staging', 'INPUT', 'Use handoff staging'); result = await stagingHandoff(store, workItemId); break;
     case 'pr':
       if (subcommand === 'description-prepare') result = await preparePrDescription(store, work);

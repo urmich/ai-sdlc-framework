@@ -30,6 +30,12 @@ authorized DEV and STAGING checkpoints. Review and later workflow observations
 do not become prerequisites for invoking candidate Review.
 Every test visibly has exactly NotRun, Passed or Failed. Keep implementation
 references, activity, blockers, result provenance and readiness separate.
+Give every automated local test that you own a `Command`: the exact shell command
+that runs it from the repository root and exits with 0 only if it passes. Tests
+may share a command. `sdlc test run` uses it during Coding, and a test without
+one cannot be recorded. In automatic mode, name the `Implementation` and
+`Command` now, before the code exists, because changing them during Coding
+requires new document reviews.
 Add necessary new scenarios whenever discovered, without writing their code yet.
 
 In automatic mode, include representative tests against the actual runnable

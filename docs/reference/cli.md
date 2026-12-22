@@ -148,8 +148,9 @@ The CLI exposes `coverage prepare|inspect` and
 These are offline data operations: PR-description coverage is generated in
 memory from existing canonical definitions, not an extra coverage/index/policy
 file. Execution readiness requires independently verified producer facts;
-serialized `Passed`/`verified` fields and the offline CLI alone cannot establish
-trusted origin. Detached CI does not fabricate phase receipts or managed credit.
+serialized `Passed`/`verified` fields and these commands alone cannot establish
+trusted origin. For planned local tests, [`test run`](#run-planned-local-tests)
+runs the test itself and records what it observed. Detached CI does not fabricate phase receipts or managed credit.
 See the [consumer integration guide](../usage/evidence.md) for exact inputs,
 retention/replay and the separate provider/lifecycle authority boundaries.
 
@@ -205,6 +206,9 @@ Common options:
 | `--delegated` | Explicit delegated document-phase approval mode for `decision prepare` / `decision apply` (requires `SDLC_AUTO_DOC_REVIEW` active at `sessionStart` and passing `doc-review` records) |
 | `--scope SCOPE` | Document review scope for `doc-review prepare` (`per-doc` or `final-3doc`) |
 | `--role ROLE` | Document role for `doc-review prepare --scope per-doc` (`requirements`, `test-plan`, `technical-design`) |
+| `--test ID` | Planned test for `test run`. Repeat it to select several |
+| `--artifact PATH` | File under test for a post-review `runtime` test, for `test run` |
+| `--timeout-minutes N` | Time limit for each command of `test run`, 1–1440 (default 30) |
 
 In JSON commands, the equivalent context fields are `workItemId`, `sessionId`,
 `repositoryId` and (where relevant) `cwd`. Do not reuse a session identifier
@@ -631,8 +635,11 @@ permission is captured.
 
 ### Local validation and environment records
 
-`cycle start` takes `{workItemId,configDigest,cause,sessionId?}` and derives every in-scope
-test from the canonical Test Plan. An optional `tests` array is accepted only
+`cycle start` takes `{workItemId,cause,configDigest?,sessionId?}` and derives every in-scope
+test from the canonical Test Plan. `configDigest` identifies the configuration
+under test. Without it, the framework uses the digest of its own effective
+configuration for each member repository. `test run` needs a SHA-256 digest or the
+default. An optional `tests` array is accepted only
 when it exactly matches the complete canonical definitions; callers cannot omit
 or redefine required tests. Each required test has this execution shape:
 
@@ -664,6 +671,50 @@ pages and retained evidence are stored below the selected work item's
 misbound or incomplete referenced content is an evidence gap, never an empty
 test list or a passing aggregate. Historical execution source identity remains
 distinct from the cycle's current source selection.
+
+#### Run planned local tests
+
+```sh
+sdlc test run --work-item wi-example
+```
+
+`test run` runs planned local tests in the current validation cycle and records
+what happened. It takes no result from its caller. The commands come from the
+`Command` column of the registered Test Plan:
+
+| ID | Level | Checkpoint | Mode | Owner | Location | Implementation | Command |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T-01 | unit | pre-review | automated | agent | local | test/csv.test.mjs | `node --test test/csv.test.mjs` |
+
+- **Selection.** By default it runs the `pre-review` tests that have not passed
+  in this cycle. `--test ID` selects exact tests, including `post-review` tests,
+  and runs them again if needed. It runs only automated tests at Location `local`
+  that the agent owns.
+- **Order.** Unit tests come first. Other `pre-review` tests wait until all unit
+  tests have passed. Tests with the same command share one run.
+- **Execution.** The command runs in `/bin/sh`, or in `cmd.exe` on Windows, from
+  the root of the repository that holds the Test Plan. Exit code 0 is `Passed`.
+  Any other exit code is `Failed`, and so is a test stopped by the time limit.
+  Write `|` as `\|` in the table.
+- **Frozen candidate.** The run is refused with `STALE` if the candidate or the
+  Test Plan changed since `cycle start`. If a test changes files of the
+  candidate, its result is not recorded. Let tests write to paths that Git
+  ignores.
+- **Runtime tests.** A `post-review` test at Level `runtime` needs
+  `--test ID --artifact PATH` in unattended mode. PATH is the file under test,
+  relative to the repository root. Its SHA-256 is recorded and must be the same
+  after the run.
+
+It returns `runs` with the exit code, the duration and the end of the output,
+which is checked for secrets, and `remaining` with the reason for each test that
+did not run. The CLI exits with 0 if every selected test passed, 1 if one failed,
+2 if some did not run, and 4 if the run was refused or interrupted. An
+interrupted run records nothing for the test that was running.
+
+A pass proves that the command exited with 0 on this candidate, not that the test
+is a good one. Reviewers check that.
+
+#### Record other test evidence
 
 `evidence test` takes `{workItemId,cycleId,testId,status}` plus conclusive-result
 fields `evidenceRef,expectedMet,owner,host`; optional
@@ -867,6 +918,12 @@ version. Omitting it reads the first archived compatibility snapshot, never
 the active facts. The result includes exact bytes, parsed facts and
 `historicalOnly:true`; retrieving history grants no current readiness.
 
+The installed CLI has no provider verifiers, so `pr prepare`, `pr adopt`,
+`pr create-result` and `pr update` need a [trusted host](#identity-artifacts-and-recovery).
+Without one, use `pr runtime-report` and `pr description-prepare`, which work
+offline. The agent then pushes and opens the PR with its own authorized Git and
+provider tools, and the framework does not track that PR.
+
 - `pr prepare`: provider, connection, repositoryId, sourceRef, targetRef,
   sourceRevision, targetRevision, remoteSourceRevision, draft, and `matches`
   containing actual provider search facts (empty if no appropriate PR exists).
@@ -1001,8 +1058,9 @@ the active facts. The result includes exact bytes, parsed facts and
   authorized draft publication. Set Test Plan Level to `runtime`; an
   authorized local runtime uses `post-review`, while DEV/STAGING retains
   deployment-bound evidence and environment authorization. For local runtime
-  evidence use an existing trusted execution import binding the verified
-  artifact SHA-256 and opaque runtime instance and target. Missing or failed
+  evidence use [`test run`](#run-planned-local-tests) with `--artifact`, or a
+  trusted execution import that binds the verified artifact SHA-256, runtime
+  instance and target. Missing or failed
   evidence gives an explicit gap, not permission to merge.
 
 Readiness is not authority to publish, merge or deploy, and CI success is not an

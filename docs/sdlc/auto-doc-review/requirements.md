@@ -329,6 +329,12 @@ mode.
   candidate only. The candidate must pass Review first, and the remote, refs, DEV
   target, configuration, scope and lifetime must be those already granted. Any
   other reuse of a receipt, and every reuse in an interactive session, is refused.
+- AC-225.7: The installed package is sufficient to reach the authorized draft. It
+  prepares the exact PR description offline. Without a trusted host that verifies
+  provider facts, `pr prepare` refuses, and its message, the next action, the
+  installed guidance and the guide direct the agent to push and open the draft
+  with its own authorized Git and provider tools. The framework claims no credit
+  for that push or PR, and the agent reports both.
 
 ## FR-226: Select the reviewer that fits the artifact
 
@@ -650,6 +656,37 @@ interactively or unattended.
   separate owned worktrees and branches where they would otherwise share
   a checkout. Parallel execution does not expand scope or permissions.
 
+## FR-232: Run planned local tests and record what happened
+
+Let the installed CLI produce the evidence for a planned local test, so that a run
+needs no separate trusted host and no result comes from the agent.
+
+**Definition of Done**
+
+- AC-232.1: `sdlc test run` runs automated, agent-owned tests at Location `local`
+  in the current validation cycle, with the exact commands of the registered Test
+  Plan. The caller selects tests, a time limit and the runtime file under test. It
+  cannot supply a command, a result or an evidence reference. Tests that share a
+  command share one run. Works in interactive and unattended mode, and on all
+  supported platforms.
+- AC-232.2: Unit tests run first. Other `pre-review` tests wait until every unit
+  test has passed. Each test that does not run is returned with the reason.
+- AC-232.3: Exit code 0 is `Passed`. Any other exit code, a crash and an expired
+  time limit are `Failed`. The result returns the end of the output, checked for
+  secrets. A time limit or an interrupt stops the whole process tree. An
+  interrupted test records nothing, and a process that a finished test leaves
+  behind does not hold the run open.
+- AC-232.4: The run is refused if there is no current cycle, or if the Test Plan
+  or the candidate changed since it started. A result is not recorded if its test
+  changed the candidate. Results entered through `evidence test` stay refused for
+  automated tests.
+- AC-232.5: A local `post-review` runtime test binds the SHA-256 of the file under
+  test, which must be unchanged after the run. That evidence satisfies the runtime
+  report of FR-228.
+- AC-232.6: The Test Plan names each command at Test Design. Its independent
+  reviewer is told to check that the command runs the planned test and fails when
+  that test fails. A changed command is a specification change (FR-229).
+
 ## Constraints and boundaries
 
 - **Runtime:** Node.js >= 22, zero third-party runtime dependencies, cross-platform
@@ -675,6 +712,9 @@ interactively or unattended.
 - User scope expansion: review code as well as specs in automatic mode,
   choose a reviewer appropriate to the artifact, and require runtime tests
   in an accessible work-context environment before automatic PR sign-off.
+- User request (2026-12-22): add a command that runs a planned test and records
+  its result, and close the gaps that stop an unattended run between its task and
+  its draft PR.
 - Verified GitHub Copilot CLI 1.0.129-2 documentation: `sessionStart` hook
   `additionalContext`, `task` subagent `model` and `reasoning_effort`
   parameters, supported reasoning effort levels

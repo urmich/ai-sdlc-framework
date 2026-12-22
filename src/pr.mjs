@@ -356,7 +356,8 @@ export async function preparePr(store, input) {
       member.root, selected.remoteRepositoryURL);
     requireThat(hostedObservation && hostedObservation.provider === input.provider &&
       hostedObservation.connection === input.connection, 'EVIDENCE',
-      'PR preparation requires a trusted observation of its hosted repository');
+      'PR preparation requires a trusted observation of its hosted repository. The installed CLI has none: ' +
+      'use the body from `sdlc pr description-prepare`, and push and open the PR with your own authorized Git and provider tools');
     const sourceObservation = await requirePublicationSourceObservation(tx.metadata, tx.all(),
       hostedObservation, input.sourceRepositoryURL);
     const verifiedRepositories = {

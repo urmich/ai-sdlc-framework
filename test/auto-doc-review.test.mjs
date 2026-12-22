@@ -2062,6 +2062,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
     ['assets/instructions/reviewing.md', [
       /candidate-review/u, /read.*access/su,
       /For `per-doc`, critique the applicable role: Requirements scope and measurable\s+acceptance, Test Plan coverage and realistic evidence, or Technical Design\s+feasibility and failure handling/u,
+      /Check that each planned `Command` runs the test it is planned for and exits\s+with a failure when that test fails/u,
       /For `final-3doc`, check traceability and consistency across\s+all three roles and bound repositories\. For candidate Review, assess the\s+implementation diff and tests/u,
       /Inspect the current session's enabled tools, configured subagents and exposed\s+capabilities of installed plugins\. Choose by verified function and independence\s+from authorship, not a fixed command, agent, plugin, or vendor name/u,
     ]],
@@ -2070,6 +2071,11 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       /select a relevant runtime target and representative behavior\s+from repository instructions, the work item or agent context, or another\s+authoritative work source/u,
       /verify access and authority, and attempt/u,
       /cannot be verified, do not start setup or\s+dispatch the test/u,
+      /`sdlc test run` runs the\s+planned commands in that order and records the results/u,
+      /then push and open the draft with your own authorized Git\s+and provider tools/u,
+    ]],
+    ['assets/skills/sdlc-test-design/SKILL.md', [
+      /`Command`: the exact shell command\s+that runs it from the repository root and exits with 0 only if it passes/u,
     ]],
     ['assets/instructions/testing.md', [
       /sign-off/u, /draft/u, /teardown/u,
@@ -2105,7 +2111,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       `The installed guidance contract must cover ${condition}`);
   }
   const allConditions = new Set(parsedReq.flatMap(item => item.conditions));
-  assert.equal(allConditions.size, 47);
+  assert.equal(allConditions.size, 54);
   const coveredWithoutReview = new Set(
     parsedTp
       .filter(row => row.id !== 'T-228' && row.id !== 'T-229')

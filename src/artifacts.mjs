@@ -341,7 +341,8 @@ export function parseTestPlan(contents) {
       checkpoint: fields.checkpoint ?? '',
       mode: fields.mode ?? '', status: fields.status, implementation: fields.implementation ?? '',
       owner: fields.owner ?? '', location: fields.location ?? '',
-      expected: fields['expected outcome'] ?? fields['observe or assert'] ?? '', outOfScope: fields.classification === 'out-of-scope' });
+      expected: fields['expected outcome'] ?? fields['observe or assert'] ?? '', outOfScope: fields.classification === 'out-of-scope',
+      ...(fields.command ? { command: fields.command } : {}) });
   }
   return tests;
 }
@@ -438,6 +439,11 @@ export async function resolveTestSpecification(store, workItemId, suppliedTests)
     traceability: documents.flatMap(document => parseTestPlan(document.contents)
       .filter(test => !test.outOfScope).map(test => ({
         testId: test.id, requirements: test.requirements ?? [], conditions: test.conditions ?? [],
+      }))),
+    // A command is part of the reviewed document, not of the test identity that older cycles store.
+    commands: documents.flatMap(document => parseTestPlan(document.contents)
+      .filter(test => !test.outOfScope && test.command !== undefined).map(test => ({
+        testId: test.id, command: test.command, repositoryId: artifactRepositoryId(document.locator, manifest),
       }))),
     plans: documents.map(document => ({
       locator: document.locatorKey,

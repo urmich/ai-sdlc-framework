@@ -20,7 +20,7 @@ const REQUIRED_INSTALLED_FILES = [
     'coverage', 'coverage-cli', 'current-evidence', 'doc-review', 'evidence', 'external-results', 'files', 'gate', 'git', 'hooks',
     'documentation-links', 'host-invocations', 'install', 'install-progress', 'monitor-evidence', 'monitors',
     'observation-retention', 'operations',
-    'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
+    'planned-tests', 'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
     'validation', 'validation-catalog', 'validation-evidence', 'validation-readiness',
     'validation-report', 'runtime-validation'].map(name => `sdlc/src/${name}.mjs`),

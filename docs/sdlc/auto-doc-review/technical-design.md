@@ -621,6 +621,8 @@ interactive defaults:
 - `assets/skills/sdlc/SKILL.md`, `sdlc-requirements/SKILL.md`,
   `sdlc-test-design/SKILL.md`, `sdlc-technical-design/SKILL.md` — phase-aware
   autonomous loop instructions (including post-compaction/`sdlc resume`).
+- `assets/templates/test-plan.md`, `sdlc-test-design/SKILL.md` and
+  `assets/instructions/reviewing.md` — the `Command` column and its review.
 - `assets/skills/sdlc-coding/SKILL.md` and `assets/instructions/testing.md` —
   select a representative runtime scenario from authoritative work context,
   confirm capability and permission before setup or test dispatch, and record
@@ -641,13 +643,14 @@ interactive defaults:
 | FR-222 (AC-222.1..4) | `src/doc-review.mjs`, `src/decisions.mjs`, `src/store.mjs`, `assets/skills/*` | `T-223`, `T-226`, `T-229`, `T-240` |
 | FR-223 (AC-223.1..4) | `src/doc-review.mjs`, `src/hooks.mjs` | `T-221` (`*.unit.test.mjs`), `T-229` |
 | FR-224 (AC-224.1..4) | `src/doc-review.mjs`, `src/schemas.mjs`, `src/decisions.mjs`, `src/authority.mjs`, `src/validation.mjs`, `src/checks.mjs`, `src/audit.mjs` | `T-222`, `T-223`, `T-224`, `T-225`, `T-228`, `T-229`, `T-240` |
-| FR-225 (AC-225.1..6) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/decisions.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229`, `T-237`, `T-238` |
+| FR-225 (AC-225.1..7) | `assets/*`, `docs/*`, `src/recovery.mjs`, `src/decisions.mjs`, `src/store.mjs`, `src/install.mjs`, `test/github-packaging.test.mjs` | `T-226`, `T-227`, `T-228`, `T-229`, `T-237`, `T-238`, `T-240` |
 | FR-226 (AC-226.1..2) | Installed reviewing guidance, observed dispatch adapter | `T-226`, `T-230` |
 | FR-227 (AC-227.1..3) | `candidate-review`, validation cycle identity, approved specification snapshots, mode-aware Review authority | `T-228`, `T-230`, `T-233`, `T-237`, `T-239`, `T-240` |
 | FR-228 (AC-228.1..5) | Installed runtime selection/preflight guidance, `src/runtime-validation.mjs`, current test evidence, `pr runtime-report` and `pr evaluate` sign-off | `T-226`, `T-230`, `T-231`, `T-232` |
 | FR-229 (AC-229.1..5) | Scoped review attempts, dispatch breadth, current snapshot/candidate identity and qualifying-pass checks, `pendingSpecificationReview()`, specification review criteria | `T-233`, `T-237`, `T-239` |
 | FR-230 (AC-230.1..5) | Git worktree topology, work-item admission and current managed binding, `worktree list` and `worktree release`, installed workflow guidance | `T-234`, `T-235`, `T-236` |
 | FR-231 (AC-231.1) | Mode-independent orchestration in `assets/instructions.md` | `T-226` |
+| FR-232 (AC-232.1..6) | `src/planned-tests.mjs`, `src/artifacts.mjs`, `src/cli.mjs`, `src/validation.mjs`, Test Design guidance, Test Plan review criteria | `T-226`, `T-240`, `T-241` |
 
 ### Mode-independent parallel work
 
@@ -907,6 +910,47 @@ neither a result nor a new cycle makes the review stale.
 Rejected alternatives: returning to an earlier phase would revoke Coding
 authority and its evidence for each correction, and relying on candidate Review
 alone would check a changed document only where the code touches it.
+
+### Planned local tests
+
+Automated evidence is credited only when a trusted producer observed the
+execution (`recordReadiness` in `src/validation.mjs`). The installed CLI had no
+such producer, so no local test could pass without a separate host.
+`src/planned-tests.mjs` is that producer for local tests.
+
+1. **Command.** `parseTestPlan` reads the optional `Command` column.
+   `resolveTestSpecification` returns it beside the canonical tests, not inside
+   them, so the identity of existing tests and cycles does not change. The
+   specification digest already covers the whole document, so a changed command
+   needs a new cycle and, in unattended mode, new document reviews.
+2. **Selection.** `runPlannedTests` resolves the current cycle, plan and candidate,
+   and returns `STALE` for any mismatch. It groups tests that share a command,
+   then orders unit tests first.
+3. **Execution.** The platform shell runs the command from the root of the member
+   that owns the Test Plan. On POSIX it starts its own process group, and on
+   Windows `taskkill /t` ends the tree. Output goes to a temporary file, so a
+   leftover process that keeps it open cannot hold the run.
+4. **Evidence.** The candidate, and the runtime file if there is one, are compared
+   again after the command ends. The observed exit code becomes a normalized
+   execution report, which passes through the same evaluation and admission as an
+   imported one. The caller has no input for a result.
+
+The command proves only its exit code. An agent that controls the machine could
+still write a command that always succeeds, so the Test Plan reviewer and the code
+reviewer check the commands and tests themselves.
+
+Rejected alternatives: accepting a result from the agent would remove the
+evidence rule, and deriving a command from `Implementation` would guess at each
+project's test runner.
+
+### Draft publication without a trusted host
+
+`pr prepare` depends on repository facts that only a host with provider access can
+verify. The offline CLI does not gain that access. `pr runtime-report` and
+`pr description-prepare` need no provider facts, so they prepare the draft's exact
+description. The agent's own Git and provider tools publish it under the
+permission in the launch prompt, outside the framework's ledger. Host permissions
+and branch protection apply, and the framework claims no publication credit.
 
 ### Automatic candidate Review and PR sign-off
 

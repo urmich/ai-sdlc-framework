@@ -31,10 +31,9 @@ reviewing tests.
   source to select the runtime and scenario. Specify the target, access and
   prerequisites, how to identify the actual artifact and running instance,
   exact steps and expected behavior, and evidence and cleanup.
-- Choose the scenario steps and supported evidence adapter. Verify capability
-  and authority before execution. Exercise the actual runnable candidate,
-  such as an installed candidate CLI, a locally running service or an isolated
-  runtime when representative. Unit tests, mocks, static checks and CI status
+- Choose the scenario steps. Verify capability and authority before execution.
+  Exercise the actual runnable candidate, such as an installed candidate CLI, a
+  locally running service or an isolated runtime when representative. Unit tests, mocks, static checks and CI status
   alone cannot substitute for this evidence. A live environment accessed from
   a local machine still follows its existing remote permissions. The draft
   milestone does not authorize provisioning or deployment to obtain a target.
@@ -42,9 +41,9 @@ reviewing tests.
   dispatch the test; record the exact blocker instead.
 - Capture the exact candidate/cycle, tested artifact digest, deployment or
   running instance identity, runtime target, Test Plan scenario, run reference
-  and outcome. Use supported evidence capture: locally, verify the artifact
-  SHA-256 and bind the evidence producer to the instance and target; for a
-  live target, use its current authorized deployment and artifact lineage.
+  and outcome. Locally, `sdlc test run --test ID --artifact PATH` runs the
+  planned command and records the SHA-256 of the file under test. For a live
+  target, use its current authorized deployment and artifact lineage.
   An asserted label on a generic test result is not runtime proof.
   Retain sanitized evidence, not secrets or raw logs.
 - Before setup can create resources, persist `sdlc pr runtime-report` with
