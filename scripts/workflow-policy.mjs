@@ -27,6 +27,7 @@ export const workflowPermissionPolicies = Object.freeze({
       'mac-admission': actionsRead, 'intel-admission': actionsRead,
       'intel-homebrew-admission': actionsRead, 'intel-retained-admission': actionsRead,
       'arm-refresh-admission': actionsRead, 'producer-summary': {} } },
+  '.github/workflows/copilot-cli.yml': { role: 'producer', workflow: read, jobs: { session: read } },
   '.github/workflows/pr-policy-refresh.yml': { role: 'refresh', workflow: {},
     jobs: { refresh: {}, probe: statusWriter }, jobRoles: { probe: 'observer' } },
   '.github/workflows/pr-readiness.yml': { role: 'observer', workflow: statusWriter, jobs: { observe: statusWriter } },
@@ -47,6 +48,7 @@ const scopes = new Set(['actions', 'attestations', 'checks', 'contents', 'deploy
 const levels = { none: 0, read: 1, write: 2 };
 const workflowEvents = {
   '.github/workflows/ci.yml': ['pull_request', 'push', 'workflow_dispatch'],
+  '.github/workflows/copilot-cli.yml': ['pull_request', 'push', 'workflow_dispatch'],
   '.github/workflows/pr-policy-refresh.yml': ['pull_request_review', 'workflow_dispatch'],
   '.github/workflows/pr-readiness.yml': ['workflow_run', 'workflow_dispatch'],
   '.github/workflows/coverage-metadata.yml': ['pull_request_target', 'workflow_dispatch'],

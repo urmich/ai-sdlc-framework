@@ -116,6 +116,37 @@ npm run verify:package
 Packaging/verification uses owned isolated fixtures, not the installed home.
 Never use `--purge-existing` on a contributor's real home for testing.
 
+### Copilot CLI sessions
+
+`test/copilot-cli` runs the packaged framework inside the real GitHub Copilot CLI:
+
+```sh
+cd test/copilot-cli
+node --test session.test.mjs
+```
+
+It takes about a minute and needs Git and access to the npm registry. The first
+run downloads the Copilot CLI version pinned in that folder. Everything is
+installed under `.test-data/copilot-cli`, never in your own Copilot home.
+
+No Copilot subscription, sign-in or AI model is involved. A script plays the
+model: it answers Copilot over a local connection and says which tool to use
+next. Copilot itself loads the installed instructions and skills, runs the hooks
+and starts the reviewer sub-agents.
+
+| The sessions show | They do not show |
+| --- | --- |
+| The hooks, instructions, skills and commands work in this Copilot version, on Linux, Windows and both Macs | Whether a real model follows the instructions |
+| Each review runs as a Copilot sub-agent, and its verdict is recorded correctly | Whether a real reviewer finds a defect |
+| The [documented launch options](../usage/unattended.md#3-launch-copilot) are still valid | Pushing, deploying or opening a pull request |
+
+The `Copilot CLI` workflow runs them for every pull request, with the same Copilot
+CLI version in every lane. To move to a newer version, change it in
+`test/copilot-cli/package.json`, run `npm install --package-lock-only` in that
+folder and commit both files. First check that
+[Copilot CLI starts on Intel Macs again](https://github.com/github/copilot-cli/issues/5782):
+versions 1.0.128 and 1.0.129 do not.
+
 ## Complete hosted PR gate
 
 Every PR, including docs-only PRs and contributors who ran nothing locally,

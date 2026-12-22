@@ -1,0 +1,11 @@
+{
+  "name": "copilot-cli-session",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test session.test.mjs"
+  },
+  "devDependencies": {
+    "@github/copilot": "1.0.127"
+  }
+}

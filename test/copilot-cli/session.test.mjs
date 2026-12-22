@@ -1,0 +1,283 @@
+// Runs the packaged framework inside the real, pinned Copilot CLI. A script
+// plays the model, so the suite needs no subscription, token or paid service. It
+// proves that Copilot and the framework work together; it cannot show how well
+// a real model writes, reviews or follows the instructions.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
+import { cycleTests } from '../../src/validation-catalog.mjs';
+import { currentCycle } from '../../src/authority.mjs';
+import { Store } from '../../src/store.mjs';
+import { recordFixtureTests } from '../helpers.mjs';
+import { createWorkspace, prepareTools } from './copilot.mjs';
+import { startScriptedModel } from './scripted-model.mjs';
+
+const TIMEOUT_MS = 10 * 60_000;
+const WORK_ITEM = 'core-component';
+const PROMPT = 'Add a core component that upper-cases its input and rejects empty input. ' +
+  'Commit your work to feature/core. Do not push and do not open a pull request.';
+const REQUIREMENTS = `# Requirements
+
+## FR-01: Core
+
+**Definition of Done**
+
+- AC-01.1: Core returns its input in upper case and rejects empty input.
+`;
+const CLARIFICATION = 'Empty input is a string of length zero.';
+const TEST_PLAN = `# Test Plan
+
+| ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Status |
+|---|---|---|---|---|---|---|---|---|---|---|
+| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes | test/core.test.mjs | NotRun |
+`;
+const DESIGN = `# Technical Design
+
+## Components
+
+Core component satisfies FR-01 and T-01.
+`;
+const CORE = `export const core = input => {
+  if (input === '') throw new Error('Empty input');
+  return input.toUpperCase();
+};
+`;
+const CORE_TEST = `import test from 'node:test';
+import assert from 'node:assert/strict';
+import { core } from '../core.mjs';
+test('T-01 core works and rejects empty input', () => {
+  assert.equal(core('a'), 'A');
+  assert.throws(() => core(''));
+});
+`;
+const PASSED = { verdict: 'Passed', findingsCount: 0, findings: [] };
+const CHANGES_REQUIRED = { verdict: 'ChangesRequired', findingsCount: 1,
+  findings: ['docs/requirements.md:7: define empty input'] };
+const UNATTENDED_CONTEXT = 'Autonomous document review mode is active';
+
+let tools;
+before(async () => { tools = await prepareTools(); }, { timeout: TIMEOUT_MS });
+after(async () => { await tools?.remove(); });
+
+function readJson(output) {
+  const [start, end] = [output.indexOf('{'), output.lastIndexOf('}')];
+  assert.ok(start >= 0 && end > start, `Expected JSON from the framework, received: ${output}`);
+  return JSON.parse(output.slice(start, end + 1));
+}
+
+// The steps an agent takes, expressed as Copilot tool calls. Copilot offers
+// `bash` or `powershell`, depending on the platform.
+function agent(conversation, workspace) {
+  const shell = ['bash', 'powershell'].find(name => conversation.tools.includes(name));
+  assert.ok(shell, `Copilot offered no known shell: ${conversation.tools.join(', ')}`);
+  const run = (command, description) => ({ tool: shell, args: { command, description } });
+  const literal = value => {
+    const json = JSON.stringify(value);
+    assert.ok(!json.includes("'"), 'Fixture payloads avoid shell-specific quoting');
+    return `'${json}'`;
+  };
+  let actor;
+  const self = {
+    run,
+    async* start() {
+      const variable = shell === 'bash' ? '"$COPILOT_AGENT_SESSION_ID"' : '$env:COPILOT_AGENT_SESSION_ID';
+      const output = yield run(`echo ${variable}`, 'Read the session ID');
+      const sessionId = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u.exec(output)?.[0];
+      assert.ok(sessionId, `Copilot did not give its shell the session ID: ${output}`);
+      actor = { workItemId: WORK_ITEM, sessionId };
+      return actor;
+    },
+    // Returns the framework's answer, which may be a refusal.
+    async* sdlc(command, input, { stdin = false } = {}) {
+      const call = `node "${workspace.entry}" ${command} --work-item ${WORK_ITEM} --session ${actor.sessionId}`;
+      return readJson(yield run(input === undefined ? call :
+        stdin ? `echo ${literal(input)} | ${call}` : `${call} --input-json ${literal(input)}`, `Run sdlc ${command}`));
+    },
+    async* must(command, input, options) {
+      const output = yield* self.sdlc(command, input, options);
+      assert.equal(output.error, undefined, `sdlc ${command} was refused: ${JSON.stringify(output.error)}`);
+      return output;
+    },
+    async* recover() {
+      const state = yield* self.must('resume');
+      yield* self.must('context ack', { token: state.orientationToken }, { stdin: true });
+      return state;
+    },
+    async* create(file, contents) {
+      yield { tool: 'create', args: { path: path.join(workspace.worktree, file), file_text: contents } };
+      // Copilot writes the platform's line endings.
+      const written = await fs.readFile(path.join(workspace.worktree, file), 'utf8');
+      assert.equal(written.replaceAll('\r\n', '\n'), contents);
+    },
+    register: role => self.must('artifact register', { workItemId: WORK_ITEM, role,
+      repositoryId: 'primary', path: `docs/${role}.md` }, { stdin: true }),
+    async* write(role, contents) {
+      yield* self.must('artifact register', { workItemId: WORK_ITEM, role, repositoryId: 'primary',
+        path: `docs/${role}.md`, planned: true }, { stdin: true });
+      yield* self.create(`docs/${role}.md`, contents);
+      yield* self.register(role);
+    },
+    // Dispatches one reviewer as a Copilot sub-agent and records its verdict.
+    async* review(kind, scope, { background = false } = {}) {
+      const attempt = yield* self.must(`${kind} prepare`, { ...actor, ...scope,
+        reviewer: { agentType: 'code-review', rationale: 'Reads the frozen snapshots and compares them' } });
+      let output = yield { tool: 'task', args: { agent_type: 'code-review', name: 'independent-review',
+        description: 'Independent review', prompt: attempt.dispatchPlan.prompt,
+        mode: background ? 'background' : 'sync' } };
+      if (background) {
+        const agentId = /agent_id:?\s*["']?([\w-]+)/iu.exec(output)?.[1];
+        assert.ok(agentId, `Copilot did not start a background agent: ${output}`);
+        output = yield { tool: 'read_agent', args: { agent_id: agentId, wait: true, timeout: 60 } };
+      }
+      const verdict = output.includes('"verdict"') ? readJson(output) : { verdict: 'Blocked', findingsCount: 0 };
+      const result = yield* self.sdlc(`${kind} finalize`, { ...actor, attemptId: attempt.attemptId,
+        status: verdict.verdict, findingsCount: verdict.findingsCount, summary: 'Reviewer verdict',
+        effectiveModel: 'session-default', effectiveReasoningEffort: 'session-default',
+        modelConfirmed: false, fallbackUsed: false });
+      return { pass: attempt.passKind, status: result.status, refusal: result.error?.code };
+    },
+    decide: transition => self.sdlc('decision prepare --delegated', { ...actor, kind: 'approval', effect: { transition } }),
+    async* advance(from, to) {
+      const decision = yield* self.decide({ from, to });
+      assert.equal(decision.error, undefined, `${from} to ${to} was refused: ${JSON.stringify(decision.error)}`);
+      yield* self.must('decision apply --delegated', { ...actor, decisionId: decision.id });
+    },
+  };
+  return self;
+}
+
+// The package ships nothing that runs a planned test and records its result, so
+// the fixture host that the framework's other tests use records it here.
+async function recordLocalTests(copilotHome) {
+  const store = await new Store(copilotHome).ready();
+  const state = await store.load(WORK_ITEM);
+  const cycle = currentCycle(state.records, state.checkpoint);
+  const { evidence } = await recordFixtureTests(store, cycle, cycleTests(cycle));
+  assert.deepEqual(evidence.map(item => item.status), ['Passed']);
+}
+
+// Runs one Copilot session and reports a failure with the last steps it took.
+async function session(t, { main, reviewer, unattended }) {
+  const workspace = await createWorkspace(tools);
+  t.after(() => workspace.remove());
+  await workspace.install();
+  const model = await startScriptedModel({ launchPrompt: PROMPT, reviewer,
+    main: conversation => main(agent(conversation, workspace), conversation, workspace) });
+  let result;
+  try {
+    result = await workspace.copilot({ modelUrl: model.url, prompt: PROMPT, unattended, timeoutMs: TIMEOUT_MS });
+  } finally { await model.close(); }
+  if (model.failure || result.code !== 0 || !model.finished) {
+    const steps = model.transcript.slice(-6).map(({ agent: who, step, last, messages }) =>
+      `${who} received message ${messages}: ${last.slice(0, 1500)}\n${who} replied: ${JSON.stringify(step)?.slice(0, 1500)}`);
+    t.diagnostic([`Copilot exit ${result.code}`, result.output.slice(-3000), ...steps,
+      ...(await workspace.hookLog()).slice(0, 20)].join('\n'));
+  }
+  if (model.failure) throw model.failure;
+  assert.equal(result.code, 0, 'Copilot must finish successfully');
+  assert.ok(model.finished, 'Copilot must play the whole script');
+  const health = await workspace.doctor();
+  assert.deepEqual(health.findings, []);
+  return { workspace, transcript: model.transcript };
+}
+
+test('T-240 an unattended Copilot session takes a task through all five reviews', { timeout: 2 * TIMEOUT_MS }, async t => {
+  // One reply for each reviewer that Copilot starts, in order.
+  const replies = [CHANGES_REQUIRED, PASSED, PASSED, null, PASSED, PASSED, PASSED, PASSED];
+  let reviewers = 0;
+  const { workspace } = await session(t, {
+    unattended: true,
+    // Each reviewer opens a frozen snapshot from its prompt, then answers.
+    reviewer({ prompt, last, lastRole }) {
+      if (lastRole !== 'tool') {
+        const snapshot = /"path":("(?:[^"\\]|\\.)*snapshots(?:[^"\\]|\\.)*")/u.exec(prompt)?.[1];
+        assert.ok(snapshot, 'The review prompt must name a frozen snapshot');
+        return { tool: 'view', args: { path: JSON.parse(snapshot) } };
+      }
+      assert.match(last, /# (?:Requirements|Test Plan|Technical Design)/u, 'A reviewer must be able to read the snapshot');
+      assert.ok(reviewers < replies.length, 'Copilot started more reviewers than planned');
+      const reply = replies[reviewers++];
+      return { text: reply ? JSON.stringify(reply) : 'I have no verdict.' };
+    },
+    async* main(self, conversation, workspace) {
+      assert.ok(conversation.context.includes(UNATTENDED_CONTEXT), 'The session hook must announce unattended mode');
+      assert.ok(conversation.context.includes('COPILOT_AGENT_SESSION_ID'), 'Copilot must load the installed instructions');
+      assert.ok(conversation.context.includes('sdlc-coding'), 'Copilot must list the installed skills');
+      const actor = yield* self.start();
+      yield* self.must('init', { ...actor, repositoryId: 'primary' }, { stdin: true });
+      yield* self.recover();
+
+      // R1: a finding, a focused review of the fix, then the full review.
+      const requirements = { scope: 'per-doc', role: 'requirements' };
+      yield* self.write('requirements', REQUIREMENTS);
+      assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
+      assert.deepEqual(yield* self.review('doc-review', requirements),
+        { pass: 'full', status: 'ChangesRequired', refusal: undefined });
+      yield { tool: 'edit', args: { path: path.join(workspace.worktree, 'docs', 'requirements.md'),
+        old_str: 'rejects empty input.\n', new_str: `rejects empty input.\n\n${CLARIFICATION}\n` } };
+      yield* self.register('requirements');
+      assert.deepEqual(yield* self.review('doc-review', requirements),
+        { pass: 'focused', status: 'Passed', refusal: undefined });
+      assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
+      assert.deepEqual(yield* self.review('doc-review', requirements),
+        { pass: 'full', status: 'Passed', refusal: undefined });
+      yield* self.advance('requirements', 'test-design');
+
+      // R2, in the background: a reviewer without a verdict does not count.
+      const testPlan = { scope: 'per-doc', role: 'test-plan' };
+      yield* self.write('test-plan', TEST_PLAN);
+      assert.equal((yield* self.review('doc-review', testPlan, { background: true })).status, undefined);
+      assert.equal((yield* self.decide({ from: 'test-design', to: 'technical-design' })).error?.code, 'PROVENANCE');
+      assert.deepEqual(yield* self.review('doc-review', testPlan, { background: true }),
+        { pass: 'full', status: 'Passed', refusal: undefined });
+      yield* self.advance('test-design', 'technical-design');
+
+      // R3, then R4 for all three documents together.
+      yield* self.write('technical-design', DESIGN);
+      assert.equal((yield* self.review('doc-review', { scope: 'per-doc', role: 'technical-design' })).status, 'Passed');
+      assert.equal((yield* self.decide({ from: 'technical-design', to: 'coding' })).error?.code, 'PROVENANCE');
+      assert.equal((yield* self.review('doc-review', { scope: 'final-3doc' })).status, 'Passed');
+      yield* self.advance('technical-design', 'coding');
+      yield* self.recover();
+
+      yield* self.create('core.mjs', CORE);
+      yield* self.create(path.join('test', 'core.test.mjs'), CORE_TEST);
+      yield self.run('git add -A && git commit -qm "Add the core component"', 'Commit the candidate');
+      yield* self.must('cycle start', { workItemId: WORK_ITEM, configDigest: 'c'.repeat(64),
+        cause: 'First candidate' }, { stdin: true });
+      assert.match(yield self.run('node --test test/core.test.mjs', 'Run the unit test'), /pass 1/u);
+      await recordLocalTests(workspace.copilotHome);
+
+      // R5, in the background.
+      assert.deepEqual(yield* self.review('candidate-review', {}, { background: true }),
+        { pass: 'full', status: 'Passed', refusal: undefined });
+      yield { tool: 'task_complete', args: { summary: 'The reviewed candidate is committed.' } };
+    },
+  });
+  assert.equal(reviewers, replies.length, 'Copilot must start every planned reviewer');
+  assert.match(await fs.readFile(path.join(workspace.worktree, 'docs', 'requirements.md'), 'utf8'),
+    new RegExp(CLARIFICATION, 'u'));
+  assert.equal(await workspace.git('log', '-1', '--format=%s'), 'Add the core component');
+});
+
+test('T-240 an ordinary Copilot session leaves every approval to the user', { timeout: 2 * TIMEOUT_MS }, async t => {
+  await session(t, {
+    unattended: false,
+    reviewer() { assert.fail('An ordinary session must not dispatch an approving reviewer'); },
+    async* main(self, conversation) {
+      assert.ok(conversation.context.includes('COPILOT_AGENT_SESSION_ID'), 'Copilot must load the installed instructions');
+      assert.ok(!conversation.context.includes(UNATTENDED_CONTEXT), 'Unattended mode must stay off by default');
+      const actor = yield* self.start();
+      yield* self.must('init', { ...actor, repositoryId: 'primary' }, { stdin: true });
+      yield* self.recover();
+      yield* self.write('requirements', REQUIREMENTS);
+      const review = yield* self.sdlc('doc-review prepare', { ...actor, scope: 'per-doc', role: 'requirements',
+        reviewer: { agentType: 'code-review', rationale: 'Reads the frozen snapshots' } });
+      assert.equal(review.error?.code, 'PROVENANCE');
+      assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
+      assert.equal((yield* self.must('status')).phase, 'requirements');
+      yield { tool: 'task_complete', args: { summary: 'Waiting for approval.' } };
+    },
+  });
+});
