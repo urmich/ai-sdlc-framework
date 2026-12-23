@@ -4,8 +4,8 @@
 
 AI coding agents can anchor on an early solution, fill knowledge gaps with
 guesses, or miss constraints your team takes for granted. AI SDLC Framework
-gives **GitHub Copilot CLI** a spec-driven development workflow: agent skills
-and hooks help surface assumptions, ask for missing context, and agree on what
+gives **GitHub Copilot CLI** and **Claude Code** a spec-driven development workflow:
+agent skills and hooks help surface assumptions, ask for missing context, and agree on what
 "done" means before coding. Those decisions carry into the test plan and code
 review, so you can check whether the result solves the right problem and keep
 control of delivery decisions.
@@ -41,7 +41,7 @@ From the first request to the next handoff, give every change a clearer path for
 | **Build the right thing sooner.** | Turn a broad request into agreed behavior, edge cases, and a plan to test it before implementation starts. [Plan your work](docs/usage/README.md). |
 | **Keep your project's memory.** | Return to saved requirements, decisions, and results when you resume work. Spend less effort piecing together the backstory. [Pick up where you left off](docs/usage/README.md#continue-later). |
 | **Put evidence behind “ready to ship.”** | See which requirements have tests, what actually ran, and what still needs attention - so your next step has a basis you can inspect. [Follow the evidence](docs/usage/evidence.md). |
-| **Keep review in step with your code.** | Track Copilot's review against the code you validated. When that code changes, the workflow calls for a fresh review. [See the review workflow](docs/reference/cli.md#candidate-review-through-copilot-cli-review). |
+| **Keep review in step with your code.** | Track the review of Copilot or Claude Code against the code you validated. When that code changes, the workflow calls for a fresh review. [See the review workflow](docs/reference/cli.md#candidate-review-through-copilot-cli-review). |
 | **Step away without losing the checks.** | Start a small, well-described task unattended. Five independent reviews stand between your prompt and a draft PR, and merging stays with you. [Run unattended](docs/usage/unattended.md). |
 | **Bring the tools you already use.** | Keep your test runners and CI/CD, with integration support for GitHub and Azure DevOps workflows. [Explore integrations](docs/integrations/README.md). |
 | **Connect work across repositories.** | Keep related repositories, requirements, and plans together in one coordinated workflow - even when a change spans projects. [See how it fits together](docs/architecture/README.md). |
@@ -55,7 +55,7 @@ This framework gives that work a repeatable structure:
 
 **Requirements → Test Plan → Technical Design → Coding → Validation → Review**
 
-For example, ask Copilot to add CSV export to a reporting page. The workflow
+For example, ask your agent to add CSV export to a reporting page. The workflow
 helps you establish which fields to export and who can access them, plan tests
 for quoting and empty results, agree on the design, implement it, and review
 the validated candidate. The requirements, decisions, and execution evidence
@@ -67,7 +67,7 @@ skipped or reordered. See the [workflow guide](docs/usage/README.md).
 
 ## Run it unattended
 
-By default you approve each step. For a small, well-described task you can let Copilot
+By default you approve each step. For a small, well-described task you can let the agent
 work through to a **draft pull request** on its own. Independent reviewers check each
 document, then all three together, then the code. Findings and failed tests are fixed,
 then tested and reviewed again.
@@ -91,12 +91,13 @@ The agent works in its own branch and worktree, tests the running code, and stop
 the draft PR. Merging and deploying stay with you. `--yolo` lets the agent run any
 command your account can, so use an isolated environment and a protected target branch.
 The [unattended guide](docs/usage/unattended.md) covers preparation, limits, and what to
-do when a run stops early.
+do when a run stops early. In Claude Code, start the session with
+[`claude --dangerously-skip-permissions`](docs/installation/claude-code.md#run-unattended).
 
 ## Workflow and trust
 
 You control delivery decisions. The framework provides instructions, skills,
-hooks, and an offline CLI; Copilot and your authorized tools perform the work.
+hooks, and an offline CLI; your agent CLI and your authorized tools perform the work.
 Recovery restores project records. Permissions remain with your host and
 providers, and production deployment is never automatic. See the
 [trust boundaries](docs/architecture/README.md) and
@@ -104,8 +105,8 @@ providers, and production deployment is never automatic. See the
 
 ## Runtime and installation
 
-You need **GitHub Copilot CLI**, Node.js **22 or later** with npm, and Git, on Windows,
-macOS or Linux. Install or update with one command:
+You need **GitHub Copilot CLI** or **Claude Code**, Node.js **22 or later** with npm, and
+Git, on Windows, macOS or Linux. Install or update with one command, here for Copilot:
 
 ```sh
 npx ai-sdlc-framework@latest install
@@ -117,8 +118,12 @@ Check the result:
 npx ai-sdlc-framework@latest doctor
 ```
 
-Restart Copilot, so that it loads the new instructions, skills and hooks. Then try it
-in a new, empty Git repository:
+For Claude Code, add `--host claude` to both commands. You can install both on one
+computer. [Use the framework with Claude Code](docs/installation/claude-code.md) says
+what differs.
+
+Restart Copilot or Claude Code, so that it loads the new instructions, skills and hooks.
+Then try it in a new, empty Git repository:
 
 ```text
 Add a tiny local-only example that prints hello. First gather the requirements
@@ -126,7 +131,7 @@ and explain the observable acceptance conditions. Do not push, open a PR,
 install dependencies, change provider settings, or deploy anything.
 ```
 
-Copilot should ask about the requirements before it writes code.
+The agent should ask about the requirements before it writes code.
 [Getting started](docs/getting-started/README.md) walks through this first task.
 
 The [installation guide](docs/installation/README.md) has the steps for Windows, macOS

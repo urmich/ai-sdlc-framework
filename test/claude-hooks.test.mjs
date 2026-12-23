@@ -235,56 +235,51 @@ const CLOSING = 'This agent\'s report was delivered to you as a message (its Sub
 
 test('T-246 a Claude Code reviewer gives the same record however it delivers its report', async t => {
   const f = await reviewFixture(t);
-  const reported = { model: 'claude-opus-5-6', modelConfirmed: true };
   const background = { run_in_background: true };
   const handBack = (id, message) => f.tool('postToolUse', 'SubagentHandback', { message },
     { agent_id: id, agent_type: 'code-reviewer', tool_response: 'ok' });
 
   await t.test('the agent waits for it', async () => {
     const attempt = await f.prepare();
-    await assert.rejects(() => f.finalize(attempt, reported), { code: 'PROVENANCE' });
+    await assert.rejects(() => f.finalize(attempt), { code: 'PROVENANCE' });
     await f.tool('gate', 'Agent', f.input(attempt, { run_in_background: false }));
     await f.tool('postToolUse', 'Agent', f.input(attempt, { run_in_background: false }), completed(FINDING));
-    await assert.rejects(() => f.finalize(attempt, reported), 'A verdict other than the reviewer gave is refused');
-    assert.equal((await f.finalize(attempt, { ...reported, status: 'ChangesRequired', findingsCount: 1 })).status, 'ChangesRequired');
+    await assert.rejects(() => f.finalize(attempt), 'A verdict other than the reviewer gave is refused');
+    assert.equal((await f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1 })).status, 'ChangesRequired');
   });
 
-  const reports = {
-    'it runs in the background': async attempt => {
-      await f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('b1'));
-      await f.submit(notification('other', { result: FINDING }));
-      await assert.rejects(() => f.finalize(attempt, reported));
-      assert.equal(await f.receiptFrom(() => f.submit(notification('b1', { result: PASSED }))), null);
-    },
-    'it hands its report back while the agent waits': async attempt => {
-      await handBack('c1', PASSED);
-      await f.tool('postToolUse', 'Agent', f.input(attempt), completed(CLOSING, { agentId: 'c1' }));
-    },
-    'it hands its report back in the background': async attempt => {
-      await f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('d1'));
-      await handBack('d1', PASSED);
-      await handBack('someone-else', FINDING);
-      await f.submit(`<agent-message from="d1">\n${PASSED}\n</agent-message>`);
-      await f.submit(notification('d1', { result: CLOSING }));
-    },
-  };
   await registerArtifact(f.store, { workItemId: f.workItemId, role: 'requirements', repositoryId: 'primary',
     path: await artifact(f, 'requirements', '# Requirements\n\n## FR-01: Core\n\n**Definition of Done**\n\n- AC-01.1: Core works, also without input.\n') });
-  for (const [name, report] of Object.entries(reports)) {
-    await t.test(name, async () => {
-      const attempt = await f.prepare();
-      await report(attempt);
-      const result = await f.finalize(attempt, reported);
-      assert.deepEqual([result.status, result.effectiveModel], ['Passed', 'claude-opus-5-6']);
-    });
-  }
+  const passesWith = report => async () => {
+    const attempt = await f.prepare();
+    await report(attempt);
+    const result = await f.finalize(attempt);
+    assert.deepEqual([result.status, result.effectiveModel], ['Passed', 'session-default']);
+  };
+  await t.test('it runs in the background', passesWith(async attempt => {
+    await f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('b1'));
+    await f.submit(notification('other', { result: FINDING }));
+    await assert.rejects(() => f.finalize(attempt));
+    assert.equal(await f.receiptFrom(() => f.submit(notification('b1', { result: PASSED }))), null);
+  }));
+  await t.test('it hands its report back while the agent waits', passesWith(async attempt => {
+    await handBack('c1', PASSED);
+    await f.tool('postToolUse', 'Agent', f.input(attempt), completed(CLOSING, { agentId: 'c1' }));
+  }));
+  await t.test('it hands its report back in the background', passesWith(async attempt => {
+    await f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('d1'));
+    await handBack('d1', PASSED);
+    await handBack('someone-else', FINDING);
+    await f.submit(`<agent-message from="d1">\n${PASSED}\n</agent-message>`);
+    await f.submit(notification('d1', { result: CLOSING }));
+  }));
 
   await t.test('a reviewer without a verdict is blocked', async () => {
     for (const [id, end] of [['e1', { result: 'I had a look and it is fine.' }], ['e2', { status: 'killed', summary: 'Agent was stopped' }]]) {
       const attempt = await f.prepare();
       await f.tool('postToolUse', 'Agent', f.input(attempt, background), launched(id));
       assert.match(await f.submit(notification(id, end)), /recorded as Blocked/u);
-      await assert.rejects(() => f.finalize(attempt, reported), { code: 'STALE' });
+      await assert.rejects(() => f.finalize(attempt), { code: 'STALE' });
     }
   });
   assert.deepEqual(await fs.readdir(path.join(f.store.runtime, 'sessions', f.sessionId, 'agent-reports')),

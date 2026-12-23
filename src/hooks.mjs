@@ -1,7 +1,7 @@
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { LIMITS, digest, fingerprint, id, now, object, requireThat, safeRecord, text } from './core.mjs';
-import { canonicalPath, immutableJson, readJson, updateJson } from './files.mjs';
+import { canonicalPath, immutableJson, readJson, updateJson, writeJson } from './files.mjs';
 import { classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
   normalizeHook, publicHookInvocationEvents } from './gate.mjs';
 import { pruneWork, recordOperation } from './operations.mjs';
@@ -123,20 +123,15 @@ async function rememberScheduledPrompts(store, prompts) {
 const isScheduledPrompt = async (store, prompt) =>
   (await readJson(scheduledPromptsFile(store), { optional: true }))?.digests.includes(promptDigest(prompt)) === true;
 
-// The host may give the model and the report of a reviewer before the end of its run.
+// A reviewer may hand back its report before the host reports the end of its run.
 const agentReportFile = (store, sessionId, agentId) =>
   path.join(store.runtime, 'sessions', id(sessionId), 'agent-reports', `${digest(agentId).slice(0, 40)}.json`);
-async function keepAgentReport(store, sessionId, { agentId, ...part }) {
-  await updateJson(agentReportFile(store, sessionId, agentId), { schemaVersion: 1, revision: 0 },
-    current => ({ ...current, ...part }), SESSION_LOCK);
-}
 async function withAgentReport(store, sessionId, agentId, payload) {
   const file = agentReportFile(store, sessionId, agentId);
   const saved = await readJson(file, { optional: true });
   if (!saved) return payload;
   await fs.rm(file, { force: true });
-  return { ...payload, toolResult: { ...(saved.model ? { model: saved.model } : {}), ...payload.toolResult,
-    ...(saved.report ? { content: [{ type: 'text', text: saved.report }] } : {}) } };
+  return { ...payload, toolResult: { ...payload.toolResult, content: [{ type: 'text', text: saved.report }] } };
 }
 
 const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with ${host.name} and host/external controls. Reported pipeline monitoring alone needs no development work item.`;
@@ -151,7 +146,10 @@ export async function handleHook(store, event, payload, options = {}) {
   const reviewCommand = store.host.words.REVIEW_COMMAND;
   requireThat(sessionId, 'HOOK', 'Hook payload needs a session ID');
   if (options.scheduled) await rememberScheduledPrompts(store, options.scheduled);
-  if (options.agentReport) await keepAgentReport(store, sessionId, options.agentReport);
+  if (options.handedBack) {
+    const { agentId, report } = options.handedBack;
+    await writeJson(agentReportFile(store, sessionId, agentId), { report });
+  }
   if (options.reportOf) payload = await withAgentReport(store, sessionId, options.reportOf, payload);
   const rawNormalized = normalizeHook(payload);
   let preloadedSession;

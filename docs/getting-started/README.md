@@ -5,7 +5,7 @@ where to go next.
 
 ## What you need
 
-- GitHub Copilot CLI
+- GitHub Copilot CLI, or [Claude Code](../installation/claude-code.md)
 - Node.js 22 or later, with npm
 - Git
 - Windows, macOS or Linux
@@ -21,7 +21,8 @@ npx ai-sdlc-framework@latest doctor
 ```
 
 `doctor` should report `"installed": true` and no findings. Close and restart Copilot,
-so that it loads the new instructions, skills and hooks.
+so that it loads the new instructions, skills and hooks. For Claude Code, add
+`--host claude` to both commands.
 
 ## Your first task
 

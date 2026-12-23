@@ -1,7 +1,9 @@
 # Usage
 
 Describe the change you want in Copilot. The framework leads the work through
-Requirements, Test Plan, Technical Design, Coding, local tests and review.
+Requirements, Test Plan, Technical Design, Coding, local tests and review. It is the same
+in [Claude Code](../installation/claude-code.md#work-with-it), except that the review
+there is `/code-review`.
 
 ## Choose how much you approve
 

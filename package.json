@@ -1,7 +1,7 @@
 {
   "name": "ai-sdlc-framework",
   "version": "0.5.0",
-  "description": "Offline, receipt-bound SDLC workflow for GitHub Copilot CLI",
+  "description": "Offline, receipt-bound SDLC workflow for GitHub Copilot CLI and Claude Code",
   "author": "urmich",
   "license": "MIT",
   "repository": {

@@ -1189,6 +1189,7 @@ test('T-PRD020 pull requests, also from forks, run without secrets, write access
     ['ci.yml', text => text.replace('  source:\n', '  source:\n    permissions: {"contents": "write", "id-token": "write"}\n'), 'EXCESS_JOB_PERMISSION'],
     ['ci.yml', text => text.replace('    env:\n', '    env:\n      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}\n'), 'UNAPPROVED_SECRET'],
     ['ci.yml', text => text.replace('    env:\n', '    env:\n      COPILOT_HOME: ~/.copilot\n'), 'UNOWNED_INSTALLATION_TARGET'],
+    ['ci.yml', text => text.replace('    env:\n', '    env:\n      CLAUDE_CONFIG_DIR: ~/.claude\n'), 'UNOWNED_INSTALLATION_TARGET'],
     ['ci.yml', text => text.replace('    uses: ./.github/workflows/copilot-cli.yml\n',
       '    uses: ./.github/workflows/copilot-cli.yml\n    secrets: inherit\n'), 'INHERITED_SECRETS'],
     ['native-tests.yml', text => text.replace('--candidate-dir .test-data/frozen-candidate', '--candidate-dir ~/.copilot'), 'UNOWNED_INSTALLATION_TARGET'],

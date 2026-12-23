@@ -15,6 +15,11 @@
 - `/sdlc-unattended` applies to the one session whose first message starts with it. The
   framework reads that message itself, so the mode does not depend on the AI model. In
   every other session you still approve each step.
+- **Claude Code.** The framework also works in Claude Code, with the same phases, records,
+  reviews and unattended mode. Install it with
+  `npx ai-sdlc-framework@latest install --host claude`. Copilot and Claude Code can be
+  used on one computer and in one repository. See
+  [Use the framework with Claude Code](docs/installation/claude-code.md).
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
   reviews. `sdlc decision prepare|apply --delegated` moves between the
   specification phases on the strength of a passing review.

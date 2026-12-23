@@ -1105,6 +1105,10 @@ export class Store {
     }
     requireThat(candidates.size === 1, 'BINDING', candidates.size ? 'Multiple plausible work items; select explicitly and resolve conflicting bindings' : 'No recoverable work-item binding; initialize or explicitly map the coordinator');
     const workItemId = [...candidates][0];
+    // The repository names the work item, but its records stay in the home that made them.
+    requireThat(await exists(path.join(this.workPath(workItemId), 'binding.json')), 'BINDING',
+      `${this.home} has no records of work item ${workItemId}. It was started with another agent CLI, home or computer. ` +
+      'Continue it there, or start it again here with `sdlc init`: approvals and reviews do not carry over');
     const metadata = await this.metadata(workItemId);
     const member = metadata.members.find(m => bindingKey(m) === bindingKey(observed));
     requireThat(member, 'BINDING', 'Current branch/worktree has no matching member binding; old phase is not authority');

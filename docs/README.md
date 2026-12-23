@@ -4,8 +4,9 @@
 | --- | --- |
 | Try the framework | [Getting started](getting-started/README.md) |
 | Install, update or remove it | [Installation](installation/README.md) for Windows, macOS and Linux |
+| Use it with Claude Code | [Claude Code](installation/claude-code.md), alone or next to Copilot |
 | Understand the daily workflow | [Usage](usage/README.md) |
-| Let Copilot work alone up to a draft PR | [Run unattended](usage/unattended.md) |
+| Let the agent work alone up to a draft PR | [Run unattended](usage/unattended.md) |
 | Know what it controls and what it does not | [Architecture](architecture/README.md) and [design overview](architecture/design-overview.md) |
 | Look up a command | [CLI reference](reference/cli.md), and the other [references](reference/README.md) |
 | Connect GitHub or Azure DevOps | [Integrations](integrations/README.md) |

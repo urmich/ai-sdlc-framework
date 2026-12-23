@@ -84,13 +84,15 @@ no person wrote. Only the first kind may approve anything.
 
 **Definition of Done**
 
-- AC-236.1: What is installed for a host names that host's commands, tools, variables
-  and files only. Claude Code users are not sent to Copilot's tools, and the text for
+- AC-236.1: The instructions, skills and templates installed for a host name that host's
+  commands, tools, variables and files only. Claude Code users are not sent to Copilot's tools, and the text for
   Copilot does not change.
 - AC-236.2: Commands that the agent runs from the installed copy find their own home and
   the session of Claude Code without further options.
 - AC-236.3: Copilot and Claude Code can work in the same repository at the same time.
   They share the reservations of worktrees and branches, so neither takes the checkout of
-  an unattended run of the other. The refusal names the home that holds it.
-- AC-236.4: A work item belongs to the home that created it. It cannot be continued in
-  the other host.
+  an unattended run of the other. The refusal points to `sdlc worktree list`, which names
+  the home that holds the checkout.
+- AC-236.4: The progress, approvals and reviews of a work item stay in the home that
+  recorded them. The other host does not continue them. It says where they are missing
+  and that the work can start again there.

@@ -1,8 +1,7 @@
 export const validationDeclarations = {
   "schemaVersion": 1,
   "surfaces": [{"coverage": "direct", "paths": [
-    "src/hosts.mjs", "src/claude-settings.mjs", "src/install.mjs", "src/cli.mjs", "packaging/standalone/runtime.mjs",
-    "assets/instructions.md", "assets/instructions/unattended.md"
+    "src/hosts.mjs", "src/claude-settings.mjs", "src/install.mjs", "src/cli.mjs", "packaging/standalone/runtime.mjs"
   ]}],
   "plannedCases": [{"id": "T-243", "selectors": [{
     "name": "T-243 the installation for Claude Code changes only what it owns",
@@ -46,6 +45,7 @@ import { requireCopilot } from '../packaging/standalone/runtime.mjs';
 import { settingsWithHooks, settingsWithoutHooks } from '../src/claude-settings.mjs';
 import { CLAUDE_HOOKS, HOSTS, selectHost } from '../src/hosts.mjs';
 import { cleanInstall, distribution, doctor, install, uninstall } from '../src/install.mjs';
+import { resume } from '../src/recovery.mjs';
 import { Store } from '../src/store.mjs';
 import { captureUserInput, fixture } from './helpers.mjs';
 
@@ -263,14 +263,13 @@ test('T-247 two hosts respect each other\'s worktrees in one repository', async 
   const { handleHook } = await import('../src/hooks.mjs');
   await handleHook(claude.store, 'sessionStart', { sessionId: 'claude-1', cwd: f.repo, source: 'startup' }, { startup: { unattended: true } });
   await begin(claude.store, 'claude-1', 'wi-claude');
-  await assert.rejects(() => begin(f.store, 'copilot-1', 'wi-copilot'), error => {
-    assert.equal(error.code, 'BINDING');
-    assert.ok(JSON.stringify([error.message, error.details]).includes(claude.home.replaceAll('\\', '\\\\')) ||
-      /reserved|worktree list/u.test(error.message), error.message);
-    return true;
-  });
-  // The work item stays in the home that created it.
-  await assert.rejects(() => f.store.load('wi-claude'));
+  await assert.rejects(() => begin(f.store, 'copilot-1', 'wi-copilot'), { code: 'BINDING', message: /sdlc worktree list/u });
+  const { reservations } = await f.store.listReservations(f.repo);
+  assert.deepEqual(reservations.map(({ workItemId, home, thisHome }) => [workItemId, home, thisHome]),
+    [['wi-claude', claude.store.home, false]]);
+  // The records of the work item stay in the home that made them.
+  await assert.rejects(() => resume(f.store, { cwd: f.repo, sessionId: 'copilot-1' }),
+    { code: 'BINDING', message: /no records of work item wi-claude.*another agent CLI/u });
   assert.equal((await claude.store.load('wi-claude')).checkpoint.workItemId, 'wi-claude');
 });
 

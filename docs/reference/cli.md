@@ -48,13 +48,13 @@ You rarely type these commands yourself. Copilot runs most of them while you wor
 | --- | --- |
 | [`coverage prepare`, `inspect`](../usage/evidence.md) | Map requirements to tests for a pull request description |
 | [`readiness evaluate`, `report`](../usage/evidence.md) | Evaluate normalized test results |
-| [`gate`, `hook EVENT`](#hooks-and-the-gate) | Entry points that Copilot calls |
+| [`gate`, `hook EVENT`](#hooks-and-the-gate) | Entry points that Copilot or Claude Code calls |
 
 ## Conventions
 
 **Calling the CLI.** The npm package provides the command `sdlc`:
 `npx ai-sdlc-framework@latest <command>`. The agent uses the installed copy:
-`node "<copilot-home>/sdlc/bin/sdlc.mjs" <command>`.
+`node "<home>/sdlc/bin/sdlc.mjs" <command>`.
 
 **Network.** The CLI never contacts a server, and it never commits, pushes or resets.
 
@@ -66,16 +66,18 @@ Records refuse text that looks like a credential.
 **Output.** JSON by default. `--human` prints a short readable view.
 
 **Home folder.** Records live in the home folder that `--home` names, else
-`COPILOT_HOME`, else `~/.copilot`.
+`COPILOT_HOME`, else `~/.copilot`. With `--host claude` it is `CLAUDE_CONFIG_DIR`, else
+`~/.claude`. The installed copy for Claude Code uses its own home without an option.
 
 ### Options
 
 | Option | Meaning |
 | --- | --- |
 | `--home PATH` | Home folder for this command |
+| `--host HOST` | `copilot` (default) or `claude`. See [Claude Code](../installation/claude-code.md). |
 | `--cwd PATH` | Repository or worktree; default is the current folder |
 | `--work-item ID` | Work item; otherwise found through the session |
-| `--session ID` | Session; default is `SDLC_SESSION_ID` |
+| `--session ID` | Session; default is `SDLC_SESSION_ID`, in Claude Code also `CLAUDE_CODE_SESSION_ID` |
 | `--repository ID` | One repository of a work item that spans several |
 | `--input-file FILE`, `--input-json JSON` | Input without standard input |
 | `--human`, `--json` | Output format |
@@ -103,7 +105,7 @@ sessions must not share a session ID.
 | --- | --- |
 | `install` | Installs the framework, or replaces an older version in place. `update` does the same. |
 | `install --purge-existing` | Removes all framework files and records first. This cannot be undone. |
-| `uninstall` | Removes the framework's files and its block in `copilot-instructions.md`. Keeps the records. |
+| `uninstall` | Removes the framework's files, its block in `copilot-instructions.md` or `CLAUDE.md`, and its hooks in Claude Code's `settings.json`. Keeps the records. |
 | `uninstall --purge` | Also removes the records. This cannot be undone. |
 | `doctor` | Checks the installed files and reports what the environment lacks. Changes nothing. |
 
@@ -111,7 +113,8 @@ sessions must not share a session ID.
 - An installation checks every destination first and restores the previous files when it
   fails. It never touches files that it does not own. When you edited an installed
   file, it stops with `INSTALL_CONFLICT` and names the file.
-- `doctor` checks files. It cannot tell whether a running Copilot has loaded them.
+- `doctor` checks files. It cannot tell whether a running Copilot or Claude Code has
+  loaded them.
 
 ### maintenance select
 
@@ -146,9 +149,9 @@ branch. These are refused: the primary checkout, a detached or shared branch, th
 default branch, a checkout that another run reserved, a shallow clone, Git before 2.31
 (before 2.36 for paths that contain line breaks), and a worktree that encloses another
 one. The search for enclosed worktrees skips deeper levels of ignored folders such as
-`node_modules`. The reservation holds for all Copilot homes on this machine, not for
-other machines. When the default branch is unknown, `init` returns a `warning`, because
-the code review needs it.
+`node_modules`. The reservation holds for all homes on this machine, of Copilot and of
+Claude Code, not for other machines. When the default branch is unknown, `init` returns
+a `warning`, because the code review needs it.
 
 **Before a repository exists,** a session may start in a folder outside Git. After the
 user's request the gate accepts plain `git clone`, `git init`, `git switch` and
@@ -381,8 +384,9 @@ for STAGING. The owner is the `user`, an `agent`, the `provider` or an
 ### Candidate Review through Copilot CLI `/review`
 
 In an ordinary session you start Copilot's built-in `/review` after the local tests
-pass. The framework has no command for it. The agent records the result that you
-confirm:
+pass, or `/code-review` in Claude Code. The framework has no command for it. The agent
+records the result that you confirm. For Claude Code, `evidenceRef` starts with
+`claude-code:/code-review`:
 
 ```json
 {
@@ -738,18 +742,20 @@ prove when code was written.
 `hooks/sdlc.json` in the home folder connects Copilot to the framework. `hook EVENT`
 reads the event as JSON. The fields follow the
 [Copilot hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference).
+For Claude Code the hooks are in `settings.json`, call the command with `--host claude`,
+and pass the fields of Claude Code.
 
 | Event | What the framework does |
 | --- | --- |
 | `sessionStart` | Decides the [mode](#unattended-mode) and gives the agent the state of its work |
 | `userPromptSubmitted` | Captures the message as a receipt |
 | `preToolUse` (`gate`) | Links a tool call to a prepared operation or review |
-| `postToolUse`, `postToolUseFailure` | Records answers of `ask_user`, reviewers and operations |
+| `postToolUse`, `postToolUseFailure` | Records answers of `ask_user` in Copilot, of reviewers and of operations |
 | `preCompact`, `agentStop`, `sessionEnd` | Keeps the state for the next session |
 
 **The gate is advisory.** It gives credit to actions that it recognizes and blocks
-nothing. An unknown command, an error or a timeout falls through to Copilot's normal
-permissions. The hooks and the local records are not a security boundary against a
+nothing. An unknown command, an error or a timeout falls through to the normal
+permissions of Copilot or Claude Code. The hooks and the local records are not a security boundary against a
 program that can write to your files.
 
 ### Unattended mode
@@ -768,6 +774,9 @@ the mode of that session:
 | `--reviewer-effort LEVEL` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Default: that of the session. |
 | Task | Everything else. Without it the agent asks for the task. Options after the first word of the task belong to the task. |
 
+- Claude Code gives the first message to `userPromptSubmitted`, not to `sessionStart`. The
+  mode is decided there by the same rule, also after `/clear`. The model is `opus`,
+  `sonnet`, `haiku` or `fable`, and `none` and `minimal` are not available.
 - In its window Copilot adds the text of the `sdlc-unattended` skill to the message. The
   framework removes it again before it applies the rule.
 - A start without `initialPrompt` is attended. A resumed session is decided again from

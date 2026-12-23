@@ -75,7 +75,6 @@ const SCHEDULING_TOOL = /cron|schedul|wakeup|trigger|remind|later/iu;
 // Claude Code starts a message that no person typed with a tag of its own.
 const HOST_MESSAGE = /^\s*(?:<(?:[a-z]+(?:-[a-z]+)+|channel)[\s>]|Another Claude session sent a message\b)/u;
 const TASK_NOTIFICATION = /^\s*<task-notification>\s*<task-id>([A-Za-z0-9._:-]{1,128})<\/task-id>/u;
-const REVIEW_PROMPT = /^\[SDLC doc-review attempt: /u;
 const MODEL_REFUSAL = /\bmodel_not_found\b|issue with the selected model/u;
 
 // Claude Code escapes everything in a notification that it did not write itself.
@@ -92,12 +91,13 @@ const failureText = value => typeof value === 'string' && MODEL_REFUSAL.test(val
   `The model is not available: ${value}` : value;
 
 // The Agent tool takes a short name and answers with a full one. A full name that
-// contains the short name confirms it. A different name stays visible.
+// contains the short name confirms it. A different name stays visible. Without a
+// request nothing is reported, because the agent itself does not see the name.
 function reportedModel(requested, resolved) {
-  if (typeof resolved !== 'string') return undefined;
+  if (requested === undefined || typeof resolved !== 'string') return undefined;
   const words = resolved.toLowerCase().split(/[^a-z]+/u);
   const other = CLAUDE_MODELS.some(name => name !== requested && words.includes(name));
-  return requested !== undefined && !other ? requested : resolved;
+  return other ? resolved : requested;
 }
 
 function claudeToolArguments(name, input) {
@@ -148,17 +148,13 @@ function readClaudeHook(event, payload) {
     const options = {};
     if (event === 'postToolUse' && payload.tool_name === 'SubagentHandback' && agentId !== undefined &&
         typeof input.message === 'string' && input.message.includes('"verdict"')) {
-      options.agentReport = { agentId, report: input.message };
+      options.handedBack = { agentId, report: input.message };
     }
     if (event === 'postToolUse' && SCHEDULING_TOOL.test(payload.tool_name)) {
       options.scheduled = [input.prompt, input.message, input.text];
     }
     const toolResult = toolName === 'task' ? claudeAgentResult(input, payload.tool_response) : undefined;
     if (toolResult?.status === 'completed') options.reportOf = toolResult.agent_id;
-    // Only the start of a background run names the model.
-    if (toolResult?.status === 'running' && toolResult.model && REVIEW_PROMPT.test(input.prompt)) {
-      options.agentReport = { agentId: toolResult.agent_id, model: toolResult.model };
-    }
     return { event, options, payload: { ...base, toolName, toolArgs: claudeToolArguments(toolName, input),
       ...(toolResult ? { toolResult } : {}),
       ...(payload.error === undefined ? {} : { error: failureText(payload.error) }) } };

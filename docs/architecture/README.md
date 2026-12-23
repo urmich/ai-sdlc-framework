@@ -8,11 +8,11 @@ see the [design overview](design-overview.md).
 | Part | Responsibility |
 | --- | --- |
 | **You** | Decide what is built, approve each phase, and permit every push, pull request, merge and deployment. Text that the agent reads, such as source code, tickets and logs, is never your permission. |
-| **Copilot and your tools** | Do the work with your credentials. Their permission settings, your operating system and your Git host are the real access controls. |
+| **Copilot or Claude Code, and your tools** | Do the work with your credentials. Their permission settings, your operating system and your Git host are the real access controls. |
 | **The framework's hooks** | Capture your messages, recognize actions and give credit for recorded steps. They are advisory: they do not stop an agent that has permission to act. |
 | **The `sdlc` CLI** | Keeps records and checks them. It works offline, has no runtime dependencies, and never commits, pushes or deploys. |
 | **Provider adapters** | Establish facts about pull requests, pipelines and artifacts. A field that says `Passed` proves nothing by itself. |
-| **The installer** | Changes only the framework's own files in Copilot's home folder |
+| **The installer** | Changes only the framework's own files and entries in the home folder of Copilot or Claude Code |
 
 **Delegated document approval** is the only case in which something else approves for
 you, and only in [unattended mode](../usage/unattended.md):

@@ -1,5 +1,8 @@
 # Install, update and uninstall
 
+This guide is for Copilot CLI. For Claude Code, read
+[Use the framework with Claude Code](claude-code.md).
+
 One command does everything. Run it in a normal terminal, not inside a Copilot
 session:
 

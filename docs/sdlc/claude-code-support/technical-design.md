@@ -126,8 +126,10 @@ escapes the result and the description, so a task cannot forge another task's fi
 **Model.** The `Agent` tool accepts only `opus`, `sonnet`, `haiku` and `fable`, and
 answers with a full name such as `claude-haiku-…`. A full name that contains the
 requested name confirms it. A different one is reported as it is, and the review is
-refused like any other conflict. `parentSessionModel` must be one of the short names, or
-is left out: a fallback without a model uses the session's own.
+refused like any other conflict. If the plan names no model, the record says
+`session-default`, because the agent does not get to see the name. `parentSessionModel`
+is reduced to its short name, and other models are refused there: a fallback without a
+model uses the session's own.
 
 **Refusals.** An unknown model at the provider ends the sub-agent with
 `model_not_found`. The adapter reports it as an unavailable model, which starts the one
@@ -145,14 +147,18 @@ placeholder.
 
 Worktree reservations are stored in the Git directory of the repository and name the home
 that holds them. This already works between two homes, so it works between two hosts.
-Work items, receipts and reviews are in the home and are not shared.
+Work items, receipts and reviews are in the home and are not shared. The repository
+contains only the manifest of a work item. A home that finds a manifest without its own
+records says that the work was started elsewhere, and that it can start again here.
 
 ## 8. Verification
 
 `test/claude-cli` runs the packaged framework inside the real Claude Code, in a pinned
 version, on the four systems on which Copilot is tested. A script plays the model. No
-account, key or paid service is involved. The other tests replay calls that were recorded
-from the same version.
+account, key or paid service is involved. Both CLIs play the same steps, from
+`test/cli-sessions`: a dialect turns each step into the tool calls of the CLI, and a
+protocol module speaks to it as its model provider. The other tests replay calls that
+were recorded from the same version.
 
 A new Claude Code version can change a hook without notice. The pinned version is raised
 in a pull request, which then shows what changed. `doctor` names the version that was

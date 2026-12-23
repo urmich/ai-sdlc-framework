@@ -22,6 +22,9 @@ From a script or scheduler, give the command and the task together:
 copilot --autopilot --yolo -p "/sdlc-unattended Add CSV export to the monthly report page and open a draft PR against main."
 ```
 
+In Claude Code, start with `claude --dangerously-skip-permissions` instead. See
+[what differs there](../installation/claude-code.md#run-unattended).
+
 Run these commands in your repository, after you have
 [installed the framework](../installation/README.md). They are the same on macOS, Linux
 and Windows. On Windows, use PowerShell or Command Prompt: Git Bash turns a text that
@@ -282,8 +285,7 @@ can use it if it calls the framework's hooks.
 5. Load `copilot-instructions.md` and the `skills` folder from that home into your
    agent.
 
-**Limit:** the files are laid out for Copilot, and Copilot is the only tested host. A
-harness that starts reviewers or reports their answers in another form will find its
+**Limit:** the files are laid out for Copilot. A harness that starts reviewers or reports their answers in another form will find its
 reviews `Blocked`, not passed.
 
 ## What the mode never does
