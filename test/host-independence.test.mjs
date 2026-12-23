@@ -111,7 +111,9 @@ test('T-250 an installation works and answers without another agent CLI', async 
     // Without its manifest the installed copy still does not turn to another home.
     await fs.writeFile(path.join(home, 'sdlc', 'install-manifest.json'), '{ damaged');
     await answers();
-    assert.deepEqual(await fs.readdir(user), [host.homeDirectory], 'Nothing appears outside the own home');
+    // Other programs that run here, such as PowerShell, can add folders of their own.
+    const created = await fs.readdir(user);
+    for (const other of others(host.id)) assert.ok(!created.includes(HOSTS[other].homeDirectory), `${host.id} created the home of ${other}`);
   }));
 });
 
