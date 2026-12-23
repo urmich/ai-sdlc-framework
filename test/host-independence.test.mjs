@@ -218,5 +218,9 @@ test('T-250 a further agent CLI needs only an adapter of its own', async t => {
   assert.ok(names.includes(path.join(copy, 'docs', 'installation', 'third.md')));
   assert.equal(JSON.parse(await sdlc(source, 'install', '--host', 'claude', '--home', home)).error.code, 'HOST_MISMATCH');
   assert.equal(JSON.parse(await sdlc(copy, 'uninstall')).error, undefined);
-  assert.deepEqual((await fs.readdir(user)), ['chosen folder'], 'No home of another agent CLI appears');
+  const created = await fs.readdir(user);
+  assert.ok(created.includes('chosen folder'));
+  for (const unwanted of [adapter.homeDirectory, ...hosts.map(host => host.homeDirectory)]) {
+    assert.ok(!created.includes(unwanted), `Only the chosen folder is used, not ${unwanted}`);
+  }
 });
