@@ -88,8 +88,9 @@ test('T-23 installation read batches drain failures before writes and stop furth
   for (const phase of ['source', 'destination']) {
     const f = await fixture(t);
     const prepared = await distribution(f.home);
-    const targets = new Set([...prepared.files.keys()].map(relative =>
-      path.join(f.home, relative)));
+    // Read once before the batches, to learn which agent CLI the home belongs to.
+    const targets = new Set([...prepared.files.keys()].filter(relative => relative !== 'sdlc/package.json')
+      .map(relative => path.join(f.home, relative)));
     const source = path.resolve('src') + path.sep;
     const method = phase === 'source' ? 'open' : 'lstat';
     const original = fsPromises[method];
