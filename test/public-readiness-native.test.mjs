@@ -58,7 +58,8 @@ import { normalizeExecutionReport, evaluateReadiness, validationInventoryDigest,
   sanitizeExecutionPayload } from 'ai-sdlc-framework/evidence';
 import { aggregateNativeReadiness, nativeArtifacts, nativeSpecification, nativeGoObservations,
   parseNativeOptions, validateNativeRequest, evaluateNativeExecution,
-  finalizeNativeEvidence, writeNativeReadinessBundle, nativeFailureAnnotations, assertGitFreeAncestors,
+  finalizeNativeEvidence, writeNativeReadinessBundle, nativeFailureAnnotations, nativeIncompleteAnnotations,
+  assertGitFreeAncestors,
   nativeResourceFacts, prepareNativeHostFixtures,
   validateNativeSourceDefinitions, validateNativeGroupReport, nativeConfigurationDigest,
   writeNativeHomebrewReport, nativePrParts, nativeProducerRole, nativeFrameworkShardPlan,
@@ -1475,7 +1476,7 @@ requireShortHomebrewPrefix = value => value;
           readOptional: async () => bootstrapped.report,
           requireNativeBootstrapCapability: () => ({}), requireNativeCryptoEnvironment() {},
           nativeResourceFacts: () => ({}), beginHomebrewPrefixStage: begin,
-          nativeAffinityCapacityMatches: unshardedNativeAffinityCapacityMatches,
+          nativeAffinityCapacityMatches: unshardedNativeAffinityCapacityMatches, nativeIncompleteAnnotations,
           writeJson: async (file, value) => {
             if (mode === 'native-retention' && path.basename(file) === 'producer.json') throw primary;
             return fs.writeFile(file, JSON.stringify(value));
@@ -1584,7 +1585,7 @@ test('TOOL03 native failure retains exact ambient workspace and lease for unsett
         node: nativeToolchain.node, platform: 'win32', architecture: 'x64', resources: {} } }),
       requireNativeBootstrapCapability: () => ({}), requireNativeCryptoEnvironment() {},
       nativeResourceFacts: () => ({}), writeJson: async (file, value) => fs.writeFile(file, JSON.stringify(value)),
-      nativeAffinityCapacityMatches: unshardedNativeAffinityCapacityMatches,
+      nativeAffinityCapacityMatches: unshardedNativeAffinityCapacityMatches, nativeIncompleteAnnotations,
       probeNativeSdk: async (_, run) => {
         await run({ name: 'owned-command', command: process.execPath, args: [] });
         throw primary;
@@ -1627,6 +1628,67 @@ test('TOOL03 native failure retains exact ambient workspace and lease for unsett
     }
   }
   assert.deepEqual(failures, []);
+});
+
+test('T-PRD017 a real job runs its part to the end and says on the pull request what is missing', async t => {
+  const runPart = async (shard, evaluation, diagnostics = []) => {
+    const directory = await fs.mkdtemp(path.join(repositoryRoot, '.test-data', 'native-part-'));
+    t.after(() => fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }));
+    const commit = 'a'.repeat(40);
+    const candidate = { context: { identity: { sourceCommit: commit, descriptorSha256: 'b'.repeat(64),
+      checksumsSha256: 'c'.repeat(64) } } };
+    const commands = [];
+    const errors = [];
+    const resources = { workerCapacity: 15, configuredWorkers: 15 };
+    const part = { shard, procedures: shard === 'units' ? ['static'] : [], go: false };
+    const context = createContext({ Buffer, path, AbortController, requireThat, os, fs,
+      digest: value => digest(value && typeof value === 'object' && !Buffer.isBuffer(value) ?
+        JSON.parse(JSON.stringify(value)) : value),
+      console: { error: line => errors.push(line) }, repositoryRoot: directory, nativeToolchain,
+      platforms: { 'linux-x64': 'linux' }, locations: { 'linux-x64': 'owned' },
+      nativeFrameworkShardProtocol: 'owned', syntheticReleaseContextVariable: 'SDLC_OWNED_FIXTURE',
+      process: { platform: 'linux', arch: 'x64', execPath: process.execPath, versions: { node: nativeToolchain.node },
+        env: { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', ImageOS: 'owned', ImageVersion: 'owned',
+          GITHUB_WORKFLOW_REF: 'owned', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY_ID: '1',
+          EXPECTED_SOURCE_COMMIT: commit, GITHUB_REPOSITORY: 'owned/repository' }, on() {}, off() {} },
+      validateNativeRequest: value => value, nativeProducerRole: () => `linux-x64-framework-${shard}`,
+      execute: async (_, args) => ({ stdout: args[0] === 'status' ? '' : commit }),
+      literalDirectory: async () => {}, safe: value => value, nativeIncompleteAnnotations,
+      assertCommittedNativeInputs: async () => {}, runtimePreflight: async () => {},
+      nativeDefinitionInputs: async () => ({ inventory: {}, plan: {}, specification: { profile: 'owned' }, stages: [] }),
+      nativeFrameworkShardPlan: () => ({ digest: digest('owned'), parts: [part] }),
+      allocateAmbientDirectory: async () => ({ directory, dispose: async () => {} }),
+      readOptional: async () => ({ status: 'Passed', target: 'linux-x64', native: { node: nativeToolchain.node,
+        platform: 'linux', architecture: 'x64', resources } }),
+      requireNativeBootstrapCapability: () => ({}), requireNativeCryptoEnvironment() {},
+      nativeResourceFacts: () => resources, nativeAffinityCapacityMatches: () => true, probeNativeSdk: async () => ({}),
+      nativeConfigurationDigest: () => digest('owned'), testSpecificationDigest: () => digest('owned'),
+      validationInventoryDigest: () => digest('owned'), validateExecutionContext: value => value,
+      executeValidationCommand: async ({ name }) => { commands.push(name); return { complete: true, exitCode: 0 }; },
+      writeJson: async (file, value) => fs.writeFile(file, JSON.stringify(value)),
+      nativeArtifacts: () => [], verifyCandidate: async () => candidate,
+      needsSyntheticReleaseFixture: () => false, createNativeObservationCheckpoint: () => async () => {},
+      prepareObservedSyntheticReleaseFixture: async () => null,
+      archiveRecord() { throw Object.assign(new Error('The Windows launcher was requested'), { code: 'OWNED_LAUNCHER' }); },
+      finalizeNativeEvidence: async () => ({ evaluation, diagnostics, markdown: '' }),
+      nativeFailureAnnotations: () => [] });
+    const result = await runInContext(`(${runNativeValidation.toString()})`, context)({ target: 'linux-x64',
+      profile: 'pr', candidateDir: 'owned', evidenceDir: directory, phase: 'validation', component: 'framework', shard });
+    return { result, commands, errors };
+  };
+  const units = await runPart('units', { status: 'Passed' });
+  assert.equal(units.result.failure, undefined, 'The first part must not need any file of the release');
+  assert.equal(units.result.complete, true);
+  assert.deepEqual(units.commands, ['static']);
+  assert.deepEqual(units.errors, []);
+  const later = await runPart('body-0', { status: 'NotRun' }, [{ stage: 'regression', status: 'Passed', blockers: [] },
+    { stage: 'regression', status: 'NotRun', blockers: [{ code: 'MISSING', id: '100%\r\n::notice::x' }] }]);
+  assert.equal(later.result.failure.code, 'OWNED_LAUNCHER', 'Every later part works with the frozen release files');
+  assert.deepEqual(later.errors, [
+    '::error title=linux-x64-framework-body-0::job: OWNED_LAUNCHER - The Windows launcher was requested',
+    '::error title=linux-x64-framework-body-0::regression: INCOMPLETE - {"code":"MISSING","id":"100%25\\r\\n::notice::x"}']);
+  assert.ok(nativeIncompleteAnnotations('owned', { failure: { code: 'X', message: 'a\r\nb%' }, diagnostics: [] })[0]
+    .endsWith('a%0D%0Ab%25'));
 });
 
 test('T-PRD015 every part installs and probes only the tools its tests need, a complete native run all of them', async () => {

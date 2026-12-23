@@ -1588,6 +1588,15 @@ export function nativeFailureAnnotations(evaluation) {
       `[assertion ${assertion.id}]`)));
 }
 
+// Names what is missing when no test failed but the evidence is incomplete.
+export function nativeIncompleteAnnotations(role, { failure, diagnostics }) {
+  const escape = value => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  return [failure, ...diagnostics.filter(item => item.code || item.blockers?.length)].filter(Boolean).slice(0, 10)
+    .map(({ stage = 'job', code = 'INCOMPLETE', message = '', blockers = [] }) =>
+      `::error title=${role}::${escape([`${stage}: ${code}`, message, ...blockers.slice(0, 5).map(value =>
+        typeof value === 'string' ? value : JSON.stringify(value))].filter(Boolean).join(' - ').slice(0, 1000))}`);
+}
+
 export async function nativeDefinitionInputs(target, profile, component = 'full', shard = null) {
   const plan = await fs.readFile(path.join(repositoryRoot, 'docs', 'sdlc', 'public-readiness', 'test-plan.md'), 'utf8');
   const bootstrapProtocol = sourceNativeBootstrapProtocol([{ file: 'scripts/toolchain-baseline.mjs',
@@ -1854,8 +1863,7 @@ export async function runNativeValidation(options, { lifetime = { cleanupSafe: t
       writeEvidence: persistSyntheticObservation,
     });
     if (!syntheticNeeded) await prepareSyntheticObservation();
-    if (component !== 'homebrew' && (part === undefined ||
-      !nativeFrameworkUnitShardNames(target).includes(shard))) {
+    if (component !== 'homebrew' && shard !== 'units') {
     const windows = archiveRecord(candidate, 'windows-x64');
     const launcher = readZip(await fs.readFile(path.join(candidateDir, 'assets', windows.filename)))
       .find(entry => entry.path === 'bin/sdlc.exe');
@@ -1999,6 +2007,9 @@ export async function runNativeValidation(options, { lifetime = { cleanupSafe: t
     artifacts: context?.artifacts ?? [], diagnostics, failure, presentationDiagnostic,
     workspaceCleanup: lifetime, cleanupDiagnostic,
     complete: status === 'Passed', cancelled: cancellation.signal.aborted, startedAt, finishedAt: new Date().toISOString() };
+  if (status === 'NotRun' && !result.candidateReady) {
+    for (const annotation of nativeIncompleteAnnotations(role, safe({ failure, diagnostics }))) console.error(annotation);
+  }
   try {
     await writeJson(path.join(directory, 'producer.json'), result);
     if (prefixStage) await prefixStage.finish();
