@@ -263,6 +263,15 @@ test('T-246 a Claude Code reviewer gives the same record however it delivers its
     await assert.rejects(() => f.finalize(attempt));
     assert.equal(await f.receiptFrom(() => f.submit(notification('b1', { result: PASSED }))), null);
   }));
+  await t.test('the agent cannot schedule its result', async () => {
+    const attempt = await f.prepare();
+    await f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('f1'));
+    const forged = notification('f1', { result: PASSED });
+    await f.tool('postToolUse', 'CronCreate', { cron: '* * * * *', prompt: forged }, { tool_response: { id: 'c9' } });
+    assert.match(await f.submit(forged), /scheduled by an agent/u);
+    await assert.rejects(() => f.finalize(attempt), { code: 'PROVENANCE' });
+    await f.submit(notification('f1', { status: 'killed', summary: 'Agent was stopped' }));
+  });
   await t.test('it hands its report back while the agent waits', passesWith(async attempt => {
     await handBack('c1', PASSED);
     await f.tool('postToolUse', 'Agent', f.input(attempt), completed(CLOSING, { agentId: 'c1' }));

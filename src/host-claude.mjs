@@ -82,14 +82,14 @@ function readClaudeHook(event, payload) {
     if (finished) {
       const status = notificationField(prompt, 'status');
       const result = notificationField(prompt, 'result');
-      return { event: 'postToolUse', options: { reportOf: finished }, answersAs: event,
+      return { event: 'postToolUse', options: { reportOf: finished, rejectScheduled: prompt },
         payload: { ...base, toolName: 'read_agent', toolArgs: { agent_id: finished },
           toolResult: { agent_id: finished, status: ['completed', 'failed'].includes(status) ? status : 'cancelled',
             ...(status === 'completed' ? { content: [{ type: 'text', text: result ?? '' }] } :
               { error: failureText(notificationField(prompt, 'summary') ?? 'The sub-agent was stopped') }) } } };
     }
     if (agentId !== undefined || typeof prompt !== 'string' || HOST_MESSAGE.test(prompt)) return null;
-    return { event, payload: { ...base, prompt }, options: { rejectScheduled: true } };
+    return { event, payload: { ...base, prompt }, options: { rejectScheduled: prompt } };
   }
   if (['gate', 'postToolUse', 'postToolUseFailure'].includes(event)) {
     const input = fields(payload.tool_input);

@@ -33,7 +33,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { DEFAULT_HOST, guideFor, HOSTS } from '../src/hosts.mjs';
+import { DEFAULT_HOST, guideFor, HOSTS, selectHost } from '../src/hosts.mjs';
 import { distribution, install } from '../src/install.mjs';
 import { Store } from '../src/store.mjs';
 import { fixture } from './helpers.mjs';
@@ -111,6 +111,9 @@ test('T-250 an installation works and answers without another agent CLI', async 
     // Without its manifest the installed copy still does not turn to another home.
     await fs.writeFile(path.join(home, 'sdlc', 'install-manifest.json'), '{ damaged');
     await answers();
+    assert.equal((await selectHost({ home })).host, host);
+    const other = hosts.find(candidate => candidate !== host);
+    await assert.rejects(install(new Store(home, { host: other })), { code: 'HOST_MISMATCH' });
     // Other programs that run here, such as PowerShell, can add folders of their own.
     const created = await fs.readdir(user);
     for (const other of others(host.id)) assert.ok(!created.includes(HOSTS[other].homeDirectory), `${host.id} created the home of ${other}`);

@@ -35,17 +35,18 @@ export const hostHome = (host, home) => path.resolve(home ??
 const manifestFile = home => path.join(home, 'sdlc', 'install-manifest.json');
 export const manifestHost = manifest => manifest?.host ?? DEFAULT_HOST.id;
 
+// The installed package.json tells it too, in case the manifest is lost or damaged.
 export async function installedHost(home) {
-  const manifest = await readJson(manifestFile(home), { optional: true }).catch(() => null);
-  return manifest ? manifestHost(manifest) : null;
+  const read = file => readJson(file, { optional: true }).catch(() => null);
+  const manifest = await read(manifestFile(home));
+  return manifest ? manifestHost(manifest) : (await read(path.join(home, 'sdlc', 'package.json')))?.installedFor ?? null;
 }
 
 /** Finds the host and the home of a command. An installed copy belongs to one of each. */
 export async function selectHost({ host, home } = {}, { executingCopy = EXECUTING_COPY } = {}) {
   if (host === undefined && home === undefined) {
     const own = path.dirname(executingCopy.replace(/[\\/]+$/u, ''));
-    const owner = path.basename(path.resolve(executingCopy)) !== 'sdlc' ? null : await installedHost(own) ??
-      (await readJson(path.join(executingCopy, 'package.json'), { optional: true }).catch(() => null))?.installedFor;
+    const owner = path.basename(path.resolve(executingCopy)) !== 'sdlc' ? null : await installedHost(own);
     if (owner !== DEFAULT_HOST.id && Object.hasOwn(HOSTS, owner ?? '')) return { host: HOSTS[owner], home: own };
   }
   const selected = HOSTS[host === undefined ? DEFAULT_HOST.id : choice(host, Object.keys(HOSTS), '--host')];

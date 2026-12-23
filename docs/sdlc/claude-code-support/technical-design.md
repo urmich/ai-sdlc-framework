@@ -34,11 +34,13 @@ that manifest.
 1. `--host` and `--home`, if given.
 2. With `--home` alone, the host in the manifest of that home.
 3. An installed copy inside a Claude home uses that home. Commands that the agent runs
-   need no option because of this. If the manifest is damaged, `installedFor` in the
-   installed `package.json` says which host it is, so the copy never turns to another home.
+   need no option because of this.
 4. Otherwise Copilot, with `COPILOT_HOME` or `~/.copilot`.
 
-A command whose host differs from the manifest of the home ends with `HOST_MISMATCH`. The
+If the manifest is lost or damaged, `installedFor` in the installed `package.json` says
+which host the home belongs to.
+
+A command whose host differs from that of the home ends with `HOST_MISMATCH`. The
 message names the selected host and says that the home belongs to another one, but not to
 which.
 
@@ -89,7 +91,8 @@ wrote, and does not say which it is:
 The adapter recognizes the marked forms by their tag. For scheduled prompts it keeps the
 digest of every text that the agent passes to a scheduling tool, and those that `Stop`
 lists as scheduled, in `scheduled-prompts.json` of the home. A prompt with such a digest
-is not a receipt, and the agent is told why. A user who types exactly the same text has to
+is not a receipt, and the agent is told why. Text in the form of a task notification is
+checked too, so the agent cannot schedule the result of a reviewer. A user who types exactly the same text has to
 word it differently.
 
 **Question dialogs and plan mode.** An answer in the question dialog calls no

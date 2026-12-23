@@ -476,7 +476,8 @@ guidance stays short.
 - A command gives up on a busy lock after a quarter of a second, because it can be
   repeated. A hook waits up to two seconds, for the session file three: it sees its event
   only once, and a sub-agent's hooks run at the same time as those of the agent that
-  started it. Without the wait, the verdict of a background reviewer could be lost, and
+  started it. The time limit of the hooks after a tool, 15 seconds, leaves room for these
+  waits. Without the wait, the verdict of a background reviewer could be lost, and
   the review would have to be repeated.
 - Prompts, document text and logs are not copied into session state or audit
   events. They hold digests, short summaries and redacted findings.
