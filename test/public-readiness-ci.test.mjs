@@ -2198,7 +2198,7 @@ test('T-PRD020 actual CI schedules twenty-five producer parts behind both Intel 
   const pkg = JSON.parse(await fs.readFile(path.join(repositoryRoot, 'package.json'), 'utf8'));
   assert.notEqual(previous.version, pkg.version,
     'Ordinary PR validation must freeze a complete prior-version baseline without repository settings');
-  assert.ok(ci.on.pull_request.types.includes('edited'));
+  assert.ok(!ci.on.pull_request.types.includes('edited'), 'An edited description must not start a run, because it would hide the required check');
   assert.equal(ci.jobs.source.name, 'Freeze source candidate');
   assert.equal(ci.jobs.source.needs, 'intent');
   assert.deepEqual(ci.jobs.native.needs, ['intent', 'source', 'native-units']);

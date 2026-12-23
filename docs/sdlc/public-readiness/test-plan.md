@@ -383,7 +383,8 @@ that a job waited for a runner is reported separately.
 4. Check that the Mac jobs that used Homebrew removed their prefix.
 5. On a controlled copy, let a test fail, remove a job, cancel one, skip a required test and take away a
    tool. `Native producer completeness` must fail each time.
-6. Edit only the description. The result of the last full run must stay in force.
+6. Edit only the description after the run passed. `CI` must not start again, and the pull request must
+   stay ready to merge.
 7. Check that the summary names the failed tests and links to the log and the complete report.
 
 A pull request from a fork gets no secrets and no write permission.

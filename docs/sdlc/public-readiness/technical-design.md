@@ -120,10 +120,15 @@ results are split into pages with digests. Nothing is cut off silently.
 
 ### 4.1 Producer jobs
 
-`ci.yml` runs for every pull request, also from forks, with read-only permission and without secrets.
+`ci.yml` runs when a pull request is opened, reopened, marked as ready or gets a new commit, also from
+forks. It has read-only permission and no secrets.
 
-1. **Classify.** An edit of the title or description runs no tests. It reports under another name, so
-   that the required check keeps its last result.
+An edit of the title or description does not start it, and neither does a change of the target branch.
+GitHub looks for a required check only in the newest run of a workflow. A run without tests would
+therefore either hide the last result or replace it.
+
+1. **Classify.** The first job records the event, the commits and whether the tests must run. The observer
+   (4.2) uses this record.
 2. **Freeze.** One job checks the source and builds the package.
 3. **Test.** Jobs on Linux, Windows, Apple silicon and Intel Mac download this package by its digest.
    The unit tests of a system run before its other tests. Each system has several jobs. The

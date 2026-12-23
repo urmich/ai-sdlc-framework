@@ -120,9 +120,10 @@ Every pull request, also one that changes only documentation, runs these jobs:
 | `Copilot CLI` | Runs the [sessions above](#copilot-cli-sessions) |
 
 - A missing tool, a missing job, an unexpected skip or a cancelled run fails the gate.
-- Editing the title or description of a pull request runs no tests. That run is called
-  `Description edit (no tests run)` and leaves the result of the last full run as it is.
-- Changing the target branch runs everything again.
+- Editing the title or description of a pull request does not start this workflow, so the
+  result of the last run stays in force.
+- Changing the target branch does not start it either. Push a commit to test the change
+  against the new branch.
 
 ### The coverage and validation status
 

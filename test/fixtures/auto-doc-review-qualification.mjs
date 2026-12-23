@@ -145,6 +145,11 @@ const inverses = {
     '3c001493d4c5c6f71606aaa2c9e3c611c2fb783c409703b2a65e7bc449599e76',
     [[0, 141], [151, 393]],
   ],
+  'test/public-readiness-ci.test.mjs': [
+    '29b7764c4ff573e6fd31c80b96538b277f75f0823e05930164f4bc433f613bc6',
+    'd149fc2993387d4b3bca0238d9b234799125cf3c267045f51c7b505f5b1bbdcb',
+    [[0, 2200], '  assert.ok(ci.on.pull_request.types.includes(\'edited\'));\n', [2201, 1166]],
+  ],
   'test/public-readiness-docs.test.mjs': [
     '07b64895f32ff91f0ead54d35a52f4697a532161554faa3eb7dc98ee0e22880b',
     'be3548e76fe9bc59169e0723f1ab225a980cd8ee35c8daf7ba7a48d5c5261941',
