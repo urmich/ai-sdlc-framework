@@ -323,11 +323,11 @@ async function validateCycleDecision(kind, effect, tx, store) {
     requireThat(!cycle.automaticReview, 'PROVENANCE',
       'Use correlated candidate-review evidence for this automatic validation cycle');
     requireThat(stagePassed(cycle, records, 'local', store.clock) || waive('local-validation'),
-      'EVIDENCE', 'Run every required local test before accepting a /review result');
+      'EVIDENCE', `Run every required local test before accepting a ${store.host.words.REVIEW_COMMAND} result`);
     const unresolvedFindings = records.some(record => record.type === 'event' && record.kind === 'review-result' &&
       boundToCycle(record.effect, cycle) && record.effect.status === 'ChangesRequired');
     requireThat(!(unresolvedFindings && effect.status === 'Passed') || waive('review-findings'),
-      'EVIDENCE', 'Blocking /review findings require a changed candidate/new cycle or an explicit scoped override');
+      'EVIDENCE', `Blocking ${store.host.words.REVIEW_COMMAND} findings require a changed candidate/new cycle or an explicit scoped override`);
   }
   if (kind === 'staging-promotion') {
     requireThat(stagePassed(cycle, records, 'DEV', store.clock) || waive('dev-validation'), 'EVIDENCE', 'DEV tests must pass before STAGING promotion');

@@ -166,7 +166,7 @@ test('T-43 installed instructions keep framework guardrails advisory', async () 
   for (const phrase of [
     'Framework lifecycle stages are advisory',
     'explicit user instruction to skip',
-    'restart Copilot',
+    'restart {{HOST}}',
   ]) {
     assert.ok(global.includes(phrase), phrase);
   }

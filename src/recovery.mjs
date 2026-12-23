@@ -7,6 +7,7 @@ import { activeEvents, applicableOverride, currentAutomaticReview, currentCycle,
 import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { effectiveEnvironments } from './policy.mjs';
+import { HOSTS } from './hosts.mjs';
 import { candidateContentDigest, candidateSnapshot, startCycle } from './validation.mjs';
 import { TERMINAL } from './operations.mjs';
 import { cycleTests } from './validation-catalog.mjs';
@@ -235,6 +236,7 @@ export function nextAction(state, clock = Date, {
   docReviewSequences = null,
   candidateReview = null,
   specificationReview = null,
+  host = HOSTS.copilot,
 } = {}) {
   const { checkpoint, records } = state;
   const uncertain = records.filter(r => r.type === 'operation' && ['dispatching', 'uncertain'].includes(r.status));
@@ -362,9 +364,9 @@ export function nextAction(state, clock = Date, {
   }
   const review = records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result');
   if (!reviewPassed(cycle, records, clock)) {
-    if (review?.effect.status === 'ChangesRequired') return 'Resolve the blocking /review findings, then restart unit-first local validation.';
-    if (review?.effect.status === 'Blocked') return 'Resolve the reported /review capability or evidence blocker.';
-    return 'Run GitHub Copilot CLI /review for the current locally validated candidate, then capture the user-confirmed result.';
+    if (review?.effect.status === 'ChangesRequired') return `Resolve the blocking ${host.words.REVIEW_COMMAND} findings, then restart unit-first local validation.`;
+    if (review?.effect.status === 'Blocked') return `Resolve the reported ${host.words.REVIEW_COMMAND} capability or evidence blocker.`;
+    return `Run ${host.reviewCommand} for the current locally validated candidate, then capture the user-confirmed result.`;
   }
   const hasDev = cycleTests(cycle).some(test => testCheckpoint(test) === 'DEV');
   const devAuthorized = hasDev && activeEvents(records, { cycleId: cycle.id, clock })
@@ -543,6 +545,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
       ...currentHostedPullRequests(state.records),
     ],
     nextAction: nextAction(state, store.clock, {
+      host: store.host,
       session,
       delegatedProvenance,
       currentSnapshots,
@@ -925,6 +928,7 @@ export async function resume(store, input) {
   const resumeDetailCommand = `${detailCommand('status', workItemId, store.home)}${autoDocSummary && input.sessionId ? ` --session ${input.sessionId}` : ''}`;
   const summary = { workItemId, phase: state.checkpoint.phase,
     nextAction: nextAction(state, store.clock, {
+      host: store.host,
       session: currentSession,
       delegatedProvenance,
       currentSnapshots,

@@ -13,7 +13,7 @@ than inventing a skill-specific shortcut.
    Framework stages are advisory: an explicit user direction to skip or reorder
    a lifecycle stage proceeds through normal host permissions after at most one
    warning. Never present the framework as an execution blocker. Other findings
-   make the action unmanaged/uncredited; only Copilot and real host/external
+   make the action unmanaged/uncredited; only {{HOST}} and real host/external
    controls may prevent it. Keep state truthful rather than manufacturing approval.
    A desired final PR/plugin/publication and urgency words such as "go", "start",
    "ASAP", or "end-to-end" are not stage overrides. Start Requirements and
@@ -33,7 +33,7 @@ than inventing a skill-specific shortcut.
    `sdlc init` records identity; it does not run Git setup, publish or authorize code.
    A session rooted in a non-Git parent workspace can run supported reads and
    Git bootstrap commands, then bind the child repository with an explicit
-   `--cwd`; do not tell the user to restart Copilot solely to change the root.
+   `--cwd`; do not tell the user to restart {{HOST}} solely to change the root.
    A multi-repository work item may register multiple Requirements, Test Plan,
    and Technical Design documents per member. Use stable `artifactId` values;
    never let one member/document replace another's registration.
@@ -49,8 +49,8 @@ than inventing a skill-specific shortcut.
    (for example, the Test Plan is the quality gate). If the user rejects it,
    acknowledge and proceed without repeating the argument or demanding the word
    “override.”
-5. After Coding's required local tests pass, present the built-in Copilot CLI
-   `/review` command as the next required action. Consume its findings; do not
+5. After Coding's required local tests pass, present the built-in {{HOST_CLI}}
+   `{{REVIEW_COMMAND}}` command as the next required action. Consume its findings; do not
    create a duplicate review skill. A changed candidate invalidates prior Review.
 6. For early PR requests, resolve provider/repository/source/target/default branch
    from actual metadata, draft intent and publication/push authority. Search and

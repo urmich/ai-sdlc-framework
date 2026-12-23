@@ -259,7 +259,7 @@ async function evidenceChecks(store, state, report) {
     reviewPassed(cycle, state.records, store.clock) ? 'satisfied' :
       reviewStatus === 'ChangesRequired' ? 'violation' : 'unverified',
   cycle.automaticReview ? 'Current candidate needs a passing correlated independent code review' :
-    'Current candidate needs passing GitHub Copilot CLI /review evidence');
+    `Current candidate needs passing ${store.host.reviewCommand} evidence`);
   const stagingTests = cycleTests(cycle).some(test => test.environment === 'STAGING');
   if (stagingTests) {
     report('staging-completion', hasStagingCompletion(state.records, cycle, store.clock) ? 'satisfied' : 'unverified',

@@ -34,7 +34,7 @@ import {
 } from './platform.mjs';
 
 const READ_TOOLS = new Set(['view', 'rg', 'grep', 'glob', 'web_fetch', 'web_search', 'ask_user', 'update_todo', 'read_agent']);
-const READ_ONLY_REVIEW_AGENT_TYPES = new Set(['code-review', 'explore', 'security-review']);
+const READ_ONLY_REVIEW_AGENT_TYPES = new Set(['code-review', 'explore', 'security-review', 'Explore', 'Plan']);
 export function isReadOnlyReviewTask(hook) {
   const agentType = hook?.toolArgs?.agent_type ?? hook?.toolArgs?.agentType;
   return hook?.toolName === 'task' &&
@@ -1094,7 +1094,8 @@ async function recordUnmanagedInvocation(store, payload) {
         }
         session.unmanagedRequestFingerprints =
           [...new Set([...fingerprints, requestFingerprint])].slice(-32);
-        if (SHELL_TOOLS.has(hook.toolName)) {
+        // Where the end of a command can stay unreported, only a call of our own hooks counts.
+        if (SHELL_TOOLS.has(hook.toolName) && (store.host.reportsEveryToolEnd !== false || publicHookEvents.length)) {
           const requests = session.unmanagedInputHookRequests ?? [];
           if (requests.length >= 32) session.unmanagedInputHookOverflow = true;
           session.unmanagedInputHookRequests = [...requests,

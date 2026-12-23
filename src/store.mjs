@@ -2,7 +2,8 @@ import path from 'node:path';
 import os from 'node:os';
 import * as fs from 'node:fs/promises';
 import { LIMITS, PHASES, SdlcError, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
-import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, resolveCopilotHome, safePath, updateJson, withLock, writeJson } from './files.mjs';
+import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, safePath, updateJson, withLock, writeJson } from './files.mjs';
+import { HOSTS, hostHome } from './hosts.mjs';
 import { bindingKey, checkoutIdentity, git, identity, repositoryPaths, requireCompleteHistory, sameBinding, validateAutomaticWorktree, validateBinding, validateWorktreeBinding } from './git.mjs';
 import { validateManifest, validateRecord } from './schemas.mjs';
 import { sameNativePath, withinNativePath } from './platform.mjs';
@@ -563,7 +564,8 @@ export async function isNonRepositoryWorkspace(cwd, error) {
 }
 export class Store {
   constructor(home = undefined, options = {}) {
-    this.home = resolveCopilotHome(home);
+    this.host = options.host ?? HOSTS.copilot;
+    this.home = hostHome(this.host, home);
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
     this.clock = options.clock ?? Date;
     this.fault = options.fault ?? (async () => {});
@@ -1449,7 +1451,7 @@ export class Store {
     if (claim.host === automaticHost && !await exists(new Store(path.dirname(path.dirname(claim.runtime)))
       .workPath(claim.workItemId))) return summary('owner-missing', true, `${release}.`);
     return summary('active', false, await exists(claim.root) ?
-      'Resume and finish the work item from its own Copilot home. To give it up, remove its linked worktree with `git worktree remove`, then release this branch.' :
+      'Resume and finish the work item from its own framework home. To give it up, remove its linked worktree with `git worktree remove`, then release this branch.' :
       'The worktree directory is missing. Run `git worktree repair` if it moved, or `git worktree prune` if it is gone, then list again.');
   }
   // `status` needs the session that ran unattended to report that mode's next action.

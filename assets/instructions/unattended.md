@@ -15,9 +15,7 @@ else in the installed instructions still applies.
 The launch prompt is the message that names the task: the text after
 `/sdlc-unattended` or, if the user sent the command alone, their next message.
 Before you start work, get the ID of its receipt with `sdlc receipt latest` and
-keep it. Only messages that the user typed give authority. Do not use `ask_user`:
-its answers do not count in this session, and in autopilot Copilot writes them
-itself.
+keep it. Only messages that the user typed give authority. {{QUESTION_RULE}}
 
 Take from the launch prompt only what it states: local commits, a push, a DEV
 deployment and test for an exact target, and a draft PR. A request to open a draft
@@ -92,7 +90,7 @@ the same role with its own `artifactId`.
    carries the scope and inputs. Use the model and effort the plan reports. If
    the host rejects them, use the reported fallback once. The reviewer returns
    one JSON object with `verdict`, `findingsCount` and actionable findings.
-4. **Finalize.** Record the matching observed verdict, count, model and effort
+{{REVIEWER_NOTE}}4. **Finalize.** Record the matching observed verdict, count, model and effort
    with `sdlc doc-review finalize` or `sdlc candidate-review finalize`. Without a
    model override, record the model the host reported with `modelConfirmed: true`.
    If it reported none, use `session-default` and `modelConfirmed: false`. An

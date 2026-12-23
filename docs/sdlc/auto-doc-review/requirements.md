@@ -50,8 +50,9 @@ is affected.
   a new session with it.
 - AC-220.5: The mode does not depend on one agent CLI. The command and the rule are the
   same everywhere. A program that calls the framework's hooks itself passes the first
-  message in the `sessionStart` payload. Supporting another agent CLI needs only a way
-  to read the first message there.
+  message in the `sessionStart` payload. An agent CLI whose start hook does not know the
+  message decides with the first message that the user types, as
+  [Claude Code](../claude-code-support/requirements.md) does.
 
 ## FR-221: Review each specification document
 

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import * as fs from 'node:fs/promises';
 import { LIMITS, digest, fingerprint, id, now, object, requireThat, safeRecord, text } from './core.mjs';
 import { canonicalPath, immutableJson, readJson, updateJson } from './files.mjs';
 import { classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
@@ -74,10 +75,85 @@ async function completeInputHookInvocation(store, event, hook) {
   });
 }
 
+// No command of the turn is running any more, although nobody reported its end.
+async function forgetInputHookRequests(store, sessionId) {
+  const file = store.sessionPath(sessionId);
+  const session = await readJson(file, { optional: true });
+  if (!session?.unmanagedInputHookRequests?.length && !session?.unmanagedInputHookOverflow) return;
+  await updateJson(file, newSession(sessionId), ({ unmanagedInputHookRequests, unmanagedInputHookOverflow, ...rest }) => rest);
+}
+
+const newSession = sessionId => ({ schemaVersion: 1, revision: 0, sessionId, orientationGeneration: 1, acknowledgedToken: null });
+
+// Stores the mode of the session, which the user chose with its first message.
+async function decideSessionMode(store, sessionId, settings, { startupToken, source, firstMessage = false }) {
+  let context = '';
+  await withSessionStartupLock(store, sessionId, async () => {
+    await updateJson(store.sessionPath(sessionId), newSession(sessionId), async session => {
+      if (!await docReviewStartupIsCurrent(store, sessionId, startupToken)) return session;
+      if (firstMessage && session.awaitsFirstMessage?.token !== startupToken) return session;
+      delete session.awaitsFirstMessage;
+      const credited = !(session.unmanagedInputHookRequests?.length || session.unmanagedInputHookOverflow);
+      const result = applySessionStartupConfig(session, settings, { source, clock: store.clock, credited });
+      if (result?.credited && result.activeGeneration) {
+        await persistSessionGeneration(store, sessionId, result.activeGeneration);
+        session.docReviewStartupToken = startupToken;
+      }
+      context = autonomousSessionStartContext(session, unattendedGuide(store));
+      return session;
+    }, SESSION_LOCK);
+  }, { waitMs: 1000 });
+  return context && await docReviewStartupIsCurrent(store, sessionId, startupToken) ? context : '';
+}
+
+const reviewerSettings = (store, settings) => ({ ...settings,
+  models: store.host.reviewerModels, efforts: store.host.reviewerEfforts });
+
+const scheduledPromptsFile = store => path.join(store.runtime, 'scheduled-prompts.json');
+const promptDigest = prompt => digest(prompt.trim());
+
+// The agent can schedule a prompt, which later arrives like a message of the user.
+async function rememberScheduledPrompts(store, prompts) {
+  const digests = prompts.filter(prompt => typeof prompt === 'string' && prompt.trim()).map(promptDigest);
+  const known = digests.length ? (await readJson(scheduledPromptsFile(store), { optional: true }))?.digests ?? [] : [];
+  if (digests.every(value => known.includes(value))) return;
+  await updateJson(scheduledPromptsFile(store), { schemaVersion: 1, revision: 0, digests: [] }, current => ({
+    ...current, digests: [...new Set([...current.digests, ...digests])].slice(-1000) }), SESSION_LOCK);
+}
+const isScheduledPrompt = async (store, prompt) =>
+  (await readJson(scheduledPromptsFile(store), { optional: true }))?.digests.includes(promptDigest(prompt)) === true;
+
+// The host may give the model and the report of a reviewer before the end of its run.
+const agentReportFile = (store, sessionId, agentId) =>
+  path.join(store.runtime, 'sessions', id(sessionId), 'agent-reports', `${digest(agentId).slice(0, 40)}.json`);
+async function keepAgentReport(store, sessionId, { agentId, ...part }) {
+  await updateJson(agentReportFile(store, sessionId, agentId), { schemaVersion: 1, revision: 0 },
+    current => ({ ...current, ...part }), SESSION_LOCK);
+}
+async function withAgentReport(store, sessionId, agentId, payload) {
+  const file = agentReportFile(store, sessionId, agentId);
+  const saved = await readJson(file, { optional: true });
+  if (!saved) return payload;
+  await fs.rm(file, { force: true });
+  return { ...payload, toolResult: { ...(saved.model ? { model: saved.model } : {}), ...payload.toolResult,
+    ...(saved.report ? { content: [{ type: 'text', text: saved.report }] } : {}) } };
+}
+
+const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with ${host.name} and host/external controls. Reported pipeline monitoring alone needs no development work item.`;
+
+/**
+ * `options` tells what the payload cannot, and comes from the adapter in hosts.mjs:
+ * whether the session still waits for its first message or only continues, which
+ * prompts the agent scheduled, and which sub-agent's report belongs to the result.
+ */
 export async function handleHook(store, event, payload, options = {}) {
-  const rawNormalized = normalizeHook(payload);
-  const sessionId = rawNormalized.sessionId;
+  const { sessionId } = normalizeHook(payload);
+  const reviewCommand = store.host.words.REVIEW_COMMAND;
   requireThat(sessionId, 'HOOK', 'Hook payload needs a session ID');
+  if (options.scheduled) await rememberScheduledPrompts(store, options.scheduled);
+  if (options.agentReport) await keepAgentReport(store, sessionId, options.agentReport);
+  if (options.reportOf) payload = await withAgentReport(store, sessionId, options.reportOf, payload);
+  const rawNormalized = normalizeHook(payload);
   let preloadedSession;
   let assuranceToken;
   if (['postToolUse', 'postToolUseFailure'].includes(event)) {
@@ -108,41 +184,29 @@ export async function handleHook(store, event, payload, options = {}) {
     }
     throw error;
   }
+  if (event === 'sessionStart' && options.continues) {
+    const session = await readDocReviewSession(store, sessionId);
+    return { additionalContext: `${BASE_CONTEXT(store.host)}${autonomousSessionStartContext(session, unattendedGuide(store))}` };
+  }
   if (['sessionStart', 'preCompact', 'sessionEnd'].includes(event)) {
     const startupToken = event === 'sessionStart' ? await markDocReviewStartup(store, sessionId) : null;
     await store.invalidateSession(sessionId, event, startupToken ?
       () => docReviewStartupIsCurrent(store, sessionId, startupToken) : undefined, SESSION_LOCK);
     if (event === 'sessionStart') {
-      const settings = options.startup ?? sessionMode(payload?.initialPrompt);
+      const source = typeof payload?.source === 'string' ? payload.source : 'startup';
       let autoContext = '';
-      await withSessionStartupLock(store, sessionId, async () => {
-        await updateJson(store.sessionPath(sessionId), {
-          schemaVersion: 1,
-          revision: 0,
-          sessionId,
-          orientationGeneration: 1,
-          acknowledgedToken: null,
-        }, async session => {
-          if (!await docReviewStartupIsCurrent(store, sessionId, startupToken)) return session;
-          const credited = !(session.unmanagedInputHookRequests?.length ||
-            session.unmanagedInputHookOverflow);
-          const rawSource = typeof payload?.source === 'string' ? payload.source : undefined;
-          const result = applySessionStartupConfig(session, settings, {
-            source: rawSource ?? 'startup',
-            clock: store.clock,
-            credited,
-          });
-          if (result?.credited && result.activeGeneration) {
-            await persistSessionGeneration(store, sessionId, result.activeGeneration);
-            session.docReviewStartupToken = startupToken;
+      if (options.awaitsFirstMessage) {
+        await updateJson(store.sessionPath(sessionId), newSession(sessionId), async session => {
+          if (await docReviewStartupIsCurrent(store, sessionId, startupToken)) {
+            session.awaitsFirstMessage = { token: startupToken, source };
           }
-          autoContext = autonomousSessionStartContext(session, unattendedGuide(store));
           return session;
         }, SESSION_LOCK);
-      }, { waitMs: 1000 });
-      if (autoContext && !await docReviewStartupIsCurrent(store, sessionId, startupToken)) autoContext = '';
-      const baseContext = 'AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with Copilot and host/external controls. Reported pipeline monitoring alone needs no development work item.';
-      return { additionalContext: `${baseContext}${autoContext}` };
+      } else {
+        const settings = options.startup ?? sessionMode(payload?.initialPrompt);
+        autoContext = await decideSessionMode(store, sessionId, reviewerSettings(store, settings), { startupToken, source });
+      }
+      return { additionalContext: `${BASE_CONTEXT(store.host)}${autoContext}` };
     }
     return {};
   }
@@ -150,12 +214,18 @@ export async function handleHook(store, event, payload, options = {}) {
     const prompt = normalized.prompt;
     requireThat(typeof prompt === 'string', 'HOOK', 'userPromptSubmitted requires the actual user prompt');
     if (isHostContinuation(prompt)) return {};
+    if (options.rejectScheduled && await isScheduledPrompt(store, prompt)) {
+      return { additionalContext: 'AI SDLC: this text was scheduled by an agent, so it is not recorded as a message of the user and approves nothing.' };
+    }
     const timestamp = typeof normalized.timestamp === 'number' ?
       new Date(normalized.timestamp).toISOString() :
       normalized.timestamp ?? now(store.clock);
     await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: typedMessage(prompt), timestamp },
       'supported-input-hook');
-    return {};
+    const { awaitsFirstMessage: awaited } = await readJson(store.sessionPath(sessionId));
+    const context = awaited && await decideSessionMode(store, sessionId, reviewerSettings(store, sessionMode(prompt)),
+      { startupToken: awaited.token, source: awaited.source, firstMessage: true });
+    return context ? { additionalContext: context.trim() } : {};
   }
   if (event === 'postToolUse' && normalized.toolName === 'ask_user') {
     const result = normalized.toolResult?.textResultForLlm ?? normalized.toolResult?.text_result_for_llm;
@@ -167,6 +237,7 @@ export async function handleHook(store, event, payload, options = {}) {
     return {};
   }
   if (!['postToolUse', 'postToolUseFailure', 'agentStop'].includes(event)) return {};
+  if (options.turnEnded) await forgetInputHookRequests(store, sessionId);
   const session = preloadedSession ??
     await readJson(store.sessionPath(sessionId), { optional: true });
   if (!session?.workItemId) return {};
@@ -906,11 +977,11 @@ export async function handleHook(store, event, payload, options = {}) {
         } catch (error) {
           await invalidateCycleAssurance(store, session.workItemId,
             `Candidate verification failed after tool execution (${error.code ?? 'ERROR'})`);
-          return { additionalContext: 'AI SDLC could not re-derive the candidate or Test Plan after the tool action. Previous tests, artifacts, deployments and /review are now historical/unverified. Repair the artifacts and start a new validation cycle; the completed tool action was not blocked.' };
+          return { additionalContext: `AI SDLC could not re-derive the candidate or Test Plan after the tool action. Previous tests, artifacts, deployments and ${reviewCommand} are now historical/unverified. Repair the artifacts and start a new validation cycle; the completed tool action was not blocked.` };
         }
         if (result.reset) return { additionalContext: result.cycle.automaticReview ?
           'Validation inputs changed: run the unit-first local checkpoint and independently review the new candidate. Previous results are historical; no remote pipelines were queued.' :
-          'Candidate or Test Plan changed: current tests reset to NotRun and prior /review evidence is stale. Run the full local unit suite first, then remaining local tests and /review. No remote pipelines were queued.' };
+          `Candidate or Test Plan changed: current tests reset to NotRun and prior ${reviewCommand} evidence is stale. Run the full local unit suite first, then remaining local tests and ${reviewCommand}. No remote pipelines were queued.` };
       }
     } else {
       await store.clearAssurancePending(session.workItemId, assuranceToken);

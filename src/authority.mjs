@@ -138,8 +138,8 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
   if (kind === 'review-result') {
     choice(effect.status, ['Passed', 'ChangesRequired', 'Blocked'], 'review outcome');
     text(effect.evidenceRef, 'review evidence reference');
-    requireThat(/^copilot-cli:\/review(?::|\/|$)/u.test(effect.evidenceRef),
-      'PROVENANCE', 'Review evidence must reference GitHub Copilot CLI /review');
+    requireThat(/^(?:copilot-cli:\/review|claude-code:\/code-review)(?::|\/|$)/u.test(effect.evidenceRef),
+      'PROVENANCE', 'Review evidence must reference the built-in review: copilot-cli:/review or claude-code:/code-review');
     text(effect.summary, 'review summary', 600);
     strings(effect.blockingFindings, 'blocking review findings', 20);
     requireThat(effect.status !== 'Passed' || (effect.blockingFindings.length === 0 && effect.completedStage === 'review'),
@@ -310,7 +310,7 @@ export function testCheckpoint(test) {
   return test.level === 'review' ? 'review' : 'pre-review';
 }
 export function isInteractiveReviewTest(test) {
-  return testCheckpoint(test) === 'review' && /(?:^|[\s/])\/review(?:$|[\s/:])/u.test(test.implementation);
+  return testCheckpoint(test) === 'review' && /(?:^|[\s/])\/(?:code-)?review(?:$|[\s/:])/u.test(test.implementation);
 }
 function unexpiredTestEvidence(evidence, clock) {
   if (evidence?.sourceObservedAt !== undefined &&

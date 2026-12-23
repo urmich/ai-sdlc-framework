@@ -1,6 +1,6 @@
 ---
 name: sdlc-coding
-description: Implement and validate the approved design, with unit-first local fixes, built-in /review, and separately authorized DEV/STAGING workflows.
+description: Implement and validate the approved design, with unit-first local fixes, built-in {{REVIEW_COMMAND}}, and separately authorized DEV/STAGING workflows.
 ---
 
 Read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` before interpreting a Coding request
@@ -40,11 +40,11 @@ In unattended mode, follow `{{UNATTENDED_INSTRUCTIONS}}` from here: an independe
 candidate review, the runtime test and the authorized draft PR. Otherwise continue
 with the next paragraph.
 
-After local success, direct the user to GitHub Copilot CLI `/review`. Use that
+After local success, direct the user to {{REVIEW_TOOL}}. Use that
 built-in review agent's findings rather than substituting self-review or a custom
 review skill. Introduce it naturally as the final candidate quality check before
 publication or DEV using conventional professional terminology. Resolve blocking findings through Coding; every resulting fix
-restarts unit-first local validation and `/review`. Apply its outcome only through
+restarts unit-first local validation and `{{REVIEW_COMMAND}}`. Apply its outcome only through
 a captured receipt-bound `review-result` decision. A clean result also records
 Review completion; the same response may grant candidate/cycle/configuration/
 target-bound DEV authorization. Before each remote
@@ -75,10 +75,10 @@ record deployment/artifact/cycle/spec-bound actual results without inventing a
 pass. Do not assume development-host access.
 
 After confirmed STAGING success, evaluate current required PR validation and separate
-provider-review/merge/artifact prerequisites. Framework `/review` does not satisfy
+provider-review/merge/artifact prerequisites. Framework `{{REVIEW_COMMAND}}` does not satisfy
 provider approvals, and provider approval does not replace current candidate
 Review. Recommend PROD or the missing prerequisites; never automatically queue
-PROD. A fix from any environment returns to local units and `/review`, not a
+PROD. A fix from any environment returns to local units and `{{REVIEW_COMMAND}}`, not a
 remote-only retry, and old-cycle consent is not reusable.
 
 Report accurate NotRun/Passed/Failed outcomes, blocked capabilities and conformance

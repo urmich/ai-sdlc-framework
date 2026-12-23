@@ -2,6 +2,7 @@ import path from 'node:path';
 import { LIMITS, SUMMARY_MAX_OFFSET, SUMMARY_PAGE_LIMIT, object, parseJson, requireThat, safeSummary, SdlcError } from './core.mjs';
 import { canonicalPath, readBytes, readJson } from './files.mjs';
 import { Store } from './store.mjs';
+import { selectHost } from './hosts.mjs';
 import { loadConfig, registerArtifact } from './artifacts.mjs';
 import { captureReceipt, prepareDecision, applyDecision } from './decisions.mjs';
 import { prepareOperation, markDispatching, recordOperation, addConflict, resolveConflict, pruneWork } from './operations.mjs';
@@ -64,8 +65,10 @@ Commands:
   audit format|record|replay | gate | hook EVENT
   check artifacts|state|history|evidence|all [--offset N --limit N] [--finding N] | prune
 JSON mutations read stdin or --input-file FILE. No network, commit or push commands.
-Use --home for isolated COPILOT_HOME; --cwd, --session, --repository identify context.
-See docs/reference/cli.md (installed: <COPILOT_HOME>/sdlc/cli.md) for contracts.`;
+Use --host claude for Claude Code; the default is copilot. Use --home for another framework home;
+--cwd, --session, --repository identify context.
+See docs/reference/cli.md (installed: <COPILOT_HOME>/sdlc/cli.md or
+<CLAUDE_CONFIG_DIR>/sdlc/cli.md) for contracts.`;
 
 export async function runCli(argv = process.argv.slice(2), io = process, { createStore } = {}) {
   const parsed = parseArguments(argv);
@@ -107,11 +110,13 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   } : undefined;
   requireThat(createStore === undefined || typeof createStore === 'function',
     'ADAPTER', 'Trusted CLI Store factory must be a function');
-  const store = createStore ? await createStore(flags.home) : new Store(flags.home);
-  const selectedHome = await canonicalPath(new Store(flags.home).home);
+  const { host, home } = await selectHost({ host: flags.host, home: flags.home });
+  const store = createStore ? await createStore(home, { host }) : new Store(home, { host });
+  const selectedHome = await canonicalPath(home);
   requireThat(store instanceof Store &&
     sameNativePath(await canonicalPath(store.home), selectedHome),
-  'ADAPTER', 'Trusted CLI Store must use the selected Copilot home');
+  'ADAPTER', 'Trusted CLI Store must use the selected framework home');
+  store.host = host;
   if (command === 'doctor') return { result: await doctor(store), exitCode: 0, human: flags.human };
   if (['install', 'update'].includes(command)) {
     const options = flags['source-root'] ?
@@ -147,14 +152,20 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   }
   await store.ready();
   const cwd = path.resolve(flags.cwd ?? process.cwd());
-  const sessionId = flags.session ?? process.env.SDLC_SESSION_ID;
+  const hostSessions = host.sessionVariables.map(name => process.env[name]).filter(Boolean);
+  const sessionId = flags.session ?? process.env.SDLC_SESSION_ID ?? hostSessions[0];
   const needsInput = (command === 'worktree' && subcommand === 'release') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
   const body = !needsInput ? {} : inlineInput ? parseJson(inlineInput) :
     flags['input-file'] ? parseJson((await readBytes(path.resolve(cwd, flags['input-file']))).toString('utf8')) :
       await stdinJson(io.stdin);
   requireThat(body && typeof body === 'object' && !Array.isArray(body), 'INPUT', 'Command input must be a JSON object');
-  if (command === 'gate') return { result: await gate(store, body), exitCode: 0 };
-  if (command === 'hook') return { result: await handleHook(store, subcommand, body), exitCode: 0 };
+  if (command === 'gate' || command === 'hook') {
+    const event = command === 'gate' ? 'gate' : subcommand;
+    const call = host.readHook(event, body);
+    const result = !call ? {} : command === 'gate' ? await gate(store, call.payload) :
+      await handleHook(store, call.event, call.payload, call.options);
+    return { result, output: host.writeHook(event, result), exitCode: 0 };
+  }
   let workItemId = flags['work-item'] ?? body.workItemId;
   const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance', 'worktree'].includes(command);
   if (!independent && !workItemId) {
@@ -178,7 +189,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     case 'worktree':
       if (subcommand === 'list') result = await store.listReservations(cwd);
       else if (subcommand === 'release') {
-        const actors = [body.sessionId, sessionId, process.env.COPILOT_AGENT_SESSION_ID].filter(Boolean);
+        const actors = [body.sessionId, sessionId, process.env.COPILOT_AGENT_SESSION_ID, ...hostSessions].filter(Boolean);
         const sessions = await Promise.all(actors.map(actor => readDocReviewSession(store, actor)));
         requireThat(!body.abandon || !sessions.some(isAutonomousDocReviewActive), 'AUTHORITY',
         'Only a person can abandon a work item; run this command outside unattended mode');

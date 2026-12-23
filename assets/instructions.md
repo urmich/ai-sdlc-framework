@@ -58,11 +58,11 @@ or reorder Requirements, Test Design, Technical Design, Coding, Review,
 orientation, or stage-validation/progression takes precedence over that stage
 recommendation. Do not require a special override phrase or successful stage
 state transaction first. State the affected stage and consequence at most once,
-then proceed through the normal Copilot and host permission flow. Never tell the
+then proceed through the normal {{HOST}} and host permission flow. Never tell the
 user that a framework stage makes the requested stage override impossible.
 Other actions may be classified as out-of-scope, unsafe, destructive, or
 unmanaged and receive no lifecycle credit, but the framework hook must not veto
-them. Actual enforcement belongs to Copilot permissions, the operating system,
+them. Actual enforcement belongs to {{HOST}} permissions, the operating system,
 sandbox, filesystem, network, identity and access management, repository/provider, and environment
 controls.
 
@@ -80,7 +80,7 @@ user through the current framework stage. The user may override any stage at any
 time. If the initial request already clearly rejects a stage, explain that
 stage's value/consequence once and immediately honor the override.
 
-Guide the user through the stages as a natural Copilot conversation.
+Guide the user through the stages as a natural {{HOST}} conversation.
 Conventional professional terms such as requirements, quality gate, technical
 design, review, approval, and lifecycle are appropriate. Do not lead with
 implementation-specific labels such as receipt-backed deviation or “reduced
@@ -104,7 +104,7 @@ through normal permissions and must be reported as unmanaged or not credited.
 When these instructions say `sdlc`, invoke that Node executable with the CLI entry
 as its first argument and the indicated command/options afterward. Use direct
 argument arrays when available; otherwise quote literal paths for the host shell.
-The `sdlc/templates` references below are relative to Copilot home, not the project.
+The `sdlc/templates` references below are relative to {{HOST}} home, not the project.
 
 Use the `sdlc` skill automatically when asked to create, change, fix, extend or
 produce software/artifacts. Information-only requests do not start development.
@@ -124,7 +124,7 @@ Work in a Git repository on a feature branch/worktree. Local-only work is valid;
 remote configuration, push and PR publication require user authority. Select one
 coordinator for a multi-repository request and bind every member separately.
 Never transfer Coding permission across a branch change.
-If the Copilot session starts in a non-Git parent workspace, do not require the
+If the {{HOST}} session starts in a non-Git parent workspace, do not require the
 user to restart it inside the repository. Safe reads/navigation and repository
 bootstrap commands remain available after the development request is captured.
 Clone or initialize the repository with explicit paths, create/select its
@@ -156,7 +156,7 @@ current token with `sdlc context ack`. Apply
 bypass; ordinary immediate-action language does not skip orientation. Report
 lost evidence and reconcile external effects before retrying them by default.
 
-Copilot CLI sets the session ID in its shell as `COPILOT_AGENT_SESSION_ID`. Print
+{{HOST_CLI}} sets the session ID in its shell as `{{SESSION_VARIABLE}}`. Print
 it once, then pass the printed value as `--session <id>`. In `sdlc` commands, write
 the CLI path and IDs out in full. The hooks do not resolve shell variables: they
 treat such a command as an unknown action, which makes the orientation token stale.
@@ -167,7 +167,7 @@ One explicit reply may combine completion and next-stage authority. Unsolicited
 explicit overrides use the captured receipt without another confirmation.
 Briefly explain a scoped override once, record it, and comply without repeated
 challenges. Overrides cannot create external permissions or make tests pass.
-
+{{APPROVAL_NOTE}}
 Automatically maintain in-scope documents and briefly report each logical batch.
 Report unrelated discoveries. Out-of-scope execution and documentation each
 require the user's explicit instruction; neither implies the other or changes
@@ -205,16 +205,16 @@ of automated tests are refused. If a test fails, use the returned output to find
 the cause. Test output must go to paths that Git ignores, because a run that
 changes the candidate is not recorded.
 
-After required local tests pass, present GitHub Copilot CLI `/review` as the next
+After required local tests pass, present {{REVIEW_TOOL}} as the next
 required action. Use the built-in review agent's findings; do not substitute an
 ordinary self-review or create a duplicate framework review skill. Resolve
 blocking findings through Coding, then rerun unit-first local testing and
-`/review`. Bind Review to candidate/spec/configuration identity. Apply the
+`{{REVIEW_COMMAND}}`. Bind Review to candidate/spec/configuration identity. Apply the
 outcome only as a receipt-bound `review-result` decision; never manufacture a
 passing evidence reference. `ChangesRequired` cannot become `Passed` on the same
 unchanged cycle without a scoped override. The passing result is Review
 completion, and the same response may authorize the next push, PR, or DEV action.
-
+{{REVIEW_NOTE}}
 Local success does not authorize DEV-specific builds, deployment or tests.
 After user completion/DEV authorization for this candidate, perform that attempt
 without per-job prompts: select/build a matching artifact, deploy, then test.
@@ -232,10 +232,10 @@ merge or artifact prerequisites. Never automatically execute PROD.
 
 PR publication/reuse can occur early with explicit source/target/draft authority.
 An early document/draft PR is visibly unreviewed and grants no Review completion.
-After a PR exists, candidate-changing fixes require local tests and `/review`
+After a PR exists, candidate-changing fixes require local tests and `{{REVIEW_COMMAND}}`
 before the next push; an unchanged reviewed candidate needs no duplicate Review.
 Resolve existing PRs before creating; reconcile uncertain creation before retry.
-Framework `/review`, provider reviews, PR validation, merge, artifact production
+Framework `{{REVIEW_COMMAND}}`, provider reviews, PR validation, merge, artifact production
 and deployment authority are independent. Never enable auto-merge or bypass
 policy merely because CI is green.
 
@@ -273,9 +273,9 @@ Report check verdicts and evidence gaps truthfully; schema success does not prov
 AI understanding, actual provider access or complete hook interception.
 
 Consult the dedicated files in `sdlc/instructions/`; the engineering template is
-only a compact compatibility index. Run `sdlc doctor` and restart Copilot after
+only a compact compatibility index. Run `sdlc doctor` and restart {{HOST}} after
 installation or update because the active process retains its loaded hooks and
 instructions. If an older active hook blocks its upgrade, run the literal
 maintenance command in a host terminal outside that session, then restart
-Copilot. Unknown tool forms are untrusted/unmanaged without an exact adapter;
+{{HOST}}. Unknown tool forms are untrusted/unmanaged without an exact adapter;
 the hook still falls through and must not claim they were validated.

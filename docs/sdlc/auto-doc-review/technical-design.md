@@ -82,8 +82,10 @@ The skill exists because Copilot's window refuses commands that it does not know
 text decides nothing: it tells the agent to follow the mode that the framework
 announced. `disable-model-invocation` keeps a model from starting it.
 
-Support for another agent CLI needs the same two facts: the first message, and how that
-CLI changes it. A program that calls the hooks itself passes the message as `initialPrompt`.
+Another agent CLI needs an adapter that finds the first message, translates its hooks and
+recognizes its reviewers. The
+[design for Claude Code](../claude-code-support/technical-design.md) describes one. A
+program that calls the hooks itself passes the message as `initialPrompt`.
 
 Rejected alternatives:
 

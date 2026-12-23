@@ -8,6 +8,7 @@ import { canonical } from './archive.mjs';
 import { extractEntries, verifyTree } from './protocol.mjs';
 import { canonicalPath, resolveCopilotHome, within } from '../../src/files.mjs';
 import { parseArguments, validateCommandOptions } from '../../src/cli-arguments.mjs';
+import { selectHost } from '../../src/hosts.mjs';
 import { withinNativePath } from '../../src/platform.mjs';
 import { installPhase, observeInstallOperation, observeInstallPhase } from '../../src/install-progress.mjs';
 
@@ -114,6 +115,14 @@ export async function validateChannelHome({ channelRoot = defaultRoot(), home } 
     throw new Error('Channel root and Copilot home must be separate, non-overlapping directories');
   }
   return { channelRoot: channel, home: copilot };
+}
+
+// This channel is built and tested for Copilot only. It also leaves a home of Claude Code alone.
+export async function requireCopilot({ host = 'copilot', home }) {
+  if (host !== 'copilot') {
+    throw new Error('Install Claude Code support with npm: npx ai-sdlc-framework@latest install --host claude');
+  }
+  await selectHost({ host, home });
 }
 
 function bindHome(args, home) {
@@ -266,6 +275,7 @@ async function runtimeMain(argv) {
     await observeInstallPhase('runtime-verify-active', () =>
       verifyTree(root, { expectedPlatform: process.platform, expectedArch: process.arch }));
     const { flags } = parseArguments(args);
+    await requireCopilot(flags);
     const parent = path.dirname(root);
     const managedRoot = path.basename(parent) === 'versions' &&
       await exists(path.join(path.dirname(parent), 'channel.json')) ? path.dirname(parent) : root;
@@ -296,6 +306,7 @@ async function runtimeMain(argv) {
   const parsed = parseArguments(args);
   validateCommandOptions(parsed);
   const { flags } = parsed;
+  await requireCopilot(flags);
   const layout = await validateChannelHome({ channelRoot, home: flags.home });
   bindHome(args, layout.home);
   if (['doctor', 'uninstall'].includes(args[0])) {

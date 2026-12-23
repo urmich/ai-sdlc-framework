@@ -2,7 +2,7 @@ import { requireThat } from './core.mjs';
 
 export function parseArguments(argv) {
   const flags = {}, words = [];
-  const valued = new Set(['home', 'cwd', 'session', 'work-item', 'repository', 'token', 'operation', 'commit', 'input-file', 'input-json', 'evidence-file', 'source-root', 'offset', 'limit', 'finding', 'scope', 'role', 'artifact', 'timeout-minutes']);
+  const valued = new Set(['host', 'home', 'cwd', 'session', 'work-item', 'repository', 'token', 'operation', 'commit', 'input-file', 'input-json', 'evidence-file', 'source-root', 'offset', 'limit', 'finding', 'scope', 'role', 'artifact', 'timeout-minutes']);
   const boolean = new Set(['json', 'human', 'help', 'adopt', 'purge', 'purge-existing', 'delegated']);
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];

@@ -1,3 +1,4 @@
+import { HOSTS } from './hosts.mjs';
 import { PHASES, digest, object, choice, requireThat, strings, text } from './core.mjs';
 import { activeEvents, applicableOverride, assurancePending, currentCycle, hasEnvironmentGrant, hasStagingCompletion, hasStageCompletion, matchesScope, permissionMatches, phaseAuthority, reviewPassed, stagePassed } from './authority.mjs';
 import { evaluateReadiness, publicationAuthority } from './pr.mjs';
@@ -205,7 +206,8 @@ export async function evaluateCurrentPolicy(store, state, action, options = {}) 
   const automaticInputsCurrent = cycle?.automaticReview &&
     requiresCandidateReview(state, environmentResolution.action) && reviewPassed(cycle, records, store.clock) &&
     await validateAutomaticCandidateInputs(store, state, cycle);
-  return evaluatePolicy(state, action, { ...options, environmentResolution, automaticInputsCurrent });
+  return evaluatePolicy(state, action, { ...options, environmentResolution, automaticInputsCurrent,
+    reviewCommand: store.host.reviewCommand });
 }
 
 export function evaluatePolicy(state, action, {
@@ -214,6 +216,7 @@ export function evaluatePolicy(state, action, {
   environmentResolution,
   delegatedProvenance,
   automaticInputsCurrent = false,
+  reviewCommand = HOSTS.copilot.reviewCommand,
 } = {}) {
   validateAction(action);
   const resolution = environmentResolution ??
@@ -274,7 +277,7 @@ export function evaluatePolicy(state, action, {
     rule('candidate-review', reviewPassed(cycle, records, clock) &&
       (!cycle?.automaticReview || automaticInputsCurrent), cycle?.automaticReview ?
       'Current candidate and specifications have no passing correlated independent code review' :
-      'Current candidate has no active passing GitHub Copilot CLI /review evidence');
+      `Current candidate has no active passing ${reviewCommand} evidence`);
     rule('review-completion', hasStageCompletion(records, cycle, 'review', clock) &&
       (!cycle?.automaticReview || automaticInputsCurrent), cycle?.automaticReview ?
       'Current independent Review completion is unverified' :
