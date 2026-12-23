@@ -568,6 +568,8 @@ export class Store {
     this.hostIsKnown = options.host !== undefined;
     this.home = hostHome(this.host, home);
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
+    // How long a change of a work item waits for another process that changes it.
+    this.lockOptions = {};
     this.clock = options.clock ?? Date;
     this.fault = options.fault ?? (async () => {});
     this.verifyRepository = options.verifyRepository ?? verifyAdapterRepository;
@@ -650,7 +652,7 @@ export class Store {
         obligations,
       });
       return token;
-    });
+    }, this.lockOptions);
   }
   async clearAssurancePending(workItemId, expectedToken) {
     const file = this.assurancePath(workItemId);
@@ -676,7 +678,7 @@ export class Store {
         obligations: remaining,
       });
       return true;
-    });
+    }, this.lockOptions);
   }
   async beginRecovery(workItemId) {
     const token = newId('recovery');
@@ -822,7 +824,7 @@ export class Store {
         allowRecoveryRequired,
         skipUnchanged,
         terminalTestOperationId,
-      }));
+      }), this.lockOptions);
   }
   async withWorkItemLocks(workItemIds, action) {
     const ids = [...new Set(workItemIds.map(workItemId => id(workItemId)))]

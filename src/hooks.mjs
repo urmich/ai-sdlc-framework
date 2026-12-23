@@ -71,7 +71,7 @@ async function completeInputHookInvocation(store, event, hook) {
       current.unmanagedInputHookRequests.splice(index, 1);
     }
     return current;
-  });
+  }, SESSION_LOCK);
 }
 
 // No command of the turn is running any more, although nobody reported its end.
@@ -79,7 +79,7 @@ async function forgetInputHookRequests(store, sessionId) {
   const file = store.sessionPath(sessionId);
   const session = await readJson(file, { optional: true });
   if (!session?.unmanagedInputHookRequests?.length && !session?.unmanagedInputHookOverflow) return;
-  await updateJson(file, newSession(sessionId), ({ unmanagedInputHookRequests, unmanagedInputHookOverflow, ...rest }) => rest);
+  await updateJson(file, newSession(sessionId), ({ unmanagedInputHookRequests, unmanagedInputHookOverflow, ...rest }) => rest, SESSION_LOCK);
 }
 
 const newSession = sessionId => ({ schemaVersion: 1, revision: 0, sessionId, orientationGeneration: 1, acknowledgedToken: null });
@@ -796,7 +796,7 @@ export async function handleHook(store, event, payload, options = {}) {
           while (keys.length > 32) delete map[keys.shift()];
           current.backgroundDocReviewAgents = map;
           return current;
-        });
+        }, SESSION_LOCK);
         return null;
       } catch (error) {
         if (error.code !== 'LOCK_BUSY') throw error;
@@ -912,7 +912,7 @@ export async function handleHook(store, event, payload, options = {}) {
             const entry = current.backgroundDocReviewAgents?.[readAgentId];
             if (entry && digest(entry) === digest(bgEntry)) delete current.backgroundDocReviewAgents[readAgentId];
             return current;
-          });
+          }, SESSION_LOCK);
         }
         if (settled) return settled;
       }

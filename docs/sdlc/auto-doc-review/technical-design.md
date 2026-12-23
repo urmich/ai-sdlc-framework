@@ -473,5 +473,10 @@ guidance stays short.
 - Node.js 22 or later and Git. No runtime packages.
 - Every state change runs under the store's file locks. A lock conflict, invalid
   input or stale state returns a named error and changes nothing.
+- A command gives up on a busy lock after a quarter of a second, because it can be
+  repeated. A hook waits up to two seconds, for the session file three: it sees its event
+  only once, and a sub-agent's hooks run at the same time as those of the agent that
+  started it. Without the wait, the verdict of a background reviewer could be lost, and
+  the review would have to be repeated.
 - Prompts, document text and logs are not copied into session state or audit
   events. They hold digests, short summaries and redacted findings.

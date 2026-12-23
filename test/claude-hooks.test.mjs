@@ -42,12 +42,13 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { setTimeout as pause } from 'node:timers/promises';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { runCli } from '../src/cli.mjs';
 import { digest } from '../src/core.mjs';
 import { applyDecision } from '../src/decisions.mjs';
 import { activeStartupGeneration, prepareDocReview, finalizeDocReview } from '../src/doc-review.mjs';
-import { readJson } from '../src/files.mjs';
+import { readJson, withLock } from '../src/files.mjs';
 import { HOSTS } from '../src/hosts.mjs';
 import { status } from '../src/recovery.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
@@ -272,6 +273,22 @@ test('T-246 a Claude Code reviewer gives the same record however it delivers its
     await handBack('someone-else', FINDING);
     await f.submit(`<agent-message from="d1">\n${PASSED}\n</agent-message>`);
     await f.submit(notification('d1', { result: CLOSING }));
+  }));
+
+  await t.test('another hook changes the records at the same moment', passesWith(async attempt => {
+    // The hooks of a sub-agent run next to those of the agent that started it.
+    const locks = [`${f.store.assurancePath(f.workItemId)}.lock`, `${f.store.sessionPath(f.sessionId)}.lock`,
+      path.join(f.store.workPath(f.workItemId), '.lock')];
+    const whileLocked = async report => {
+      const released = await Promise.all(locks.map(lock => new Promise((resolve, reject) => {
+        const done = withLock(lock, () => { resolve(() => done); return pause(500); });
+        done.catch(reject);
+      })));
+      await report();
+      await Promise.all(released.map(wait => wait()));
+    };
+    await whileLocked(() => f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('g1')));
+    await whileLocked(() => f.submit(notification('g1', { result: PASSED })));
   }));
 
   await t.test('a reviewer without a verdict is blocked', async () => {

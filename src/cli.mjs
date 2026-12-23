@@ -45,6 +45,10 @@ async function stdinJson(stream) {
 }
 const advisoryText = result => result.advisory && result.advisoryReason ?
   `AI SDLC advisory: ${String(result.advisoryReason).replace(/\s+/gu, ' ').slice(0, 500)}` : null;
+// A command that finds the records locked can be repeated. A hook sees its event only
+// once: if it gives up, the result of a reviewer is lost. Hooks run at the same time,
+// for example those of a sub-agent and of the agent that started it.
+const HOOK_LOCK = { waitMs: 2000 };
 const packageMetadata = await readJson(new URL('../package.json', import.meta.url));
 export const HELP = `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]
@@ -118,6 +122,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     sameNativePath(await canonicalPath(store.home), selectedHome),
   'ADAPTER', 'Trusted CLI Store must use the selected framework home');
   store.host = host;
+  if (command === 'hook') store.lockOptions = HOOK_LOCK;
   if (command === 'doctor') return { result: await doctor(store), exitCode: 0, human: flags.human };
   if (['install', 'update'].includes(command)) {
     const options = flags['source-root'] ?
