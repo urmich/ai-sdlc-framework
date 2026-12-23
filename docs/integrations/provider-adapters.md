@@ -1,21 +1,12 @@
-# Provider adapter extension guide
+# Provider adapters
 
-Provider adapters translate concrete DevOps-system observations into the strict
-execution identity used by monitoring and PR readiness. Generic framework code
-does not parse provider URLs or guess how a provider names projects, workflows,
-builds, jobs, or attempts.
+An adapter teaches the framework to recognize a pipeline run of one provider. The framework
+itself does not parse provider URLs or guess how a provider names projects, workflows, runs
+or attempts.
 
-GitHub's thin public provider boundary and retained core outcomes are described
-in [GitHub trusted-host integration](github-adapters.md). Authorized provider
-tools may own native actions; the framework verifies exact context and results
-through its existing consumers rather than duplicating an exhaustive API catalog.
-The actual GitHub facade retains 28 exports from seven nested modules:
-connection, execution-adapter, host, repository, schemas, store-bridge and
-transport. Its host uses manual six-verifier closures and existing
-`legacyOperations`, not native domain factories. Integrated package/test
-adaptation is separate and current validation remains `NotRun`.
-Preserve every existing Azure baseline obligation and all nine result families;
-descriptive registration is neither working support nor passing acceptance.
+- For GitHub, use the [GitHub integration](github-adapters.md).
+- For Azure DevOps, use the [built-in adapter](#azure-devops-reference-adapter).
+- For another provider, write one as described here.
 
 ## Normalized execution identity
 
@@ -36,28 +27,12 @@ Every adapter returns:
 framework. Their meaning and construction must be deterministic within the
 adapter. Do not use display names when the provider supplies stable IDs.
 
-For a new hosted execution or environment-test result, supply the complete
-verified `executionIdentity`, including an explicit `attemptKind`: `known`
-with the actual `attemptRef`, or `not-applicable` only when the adapter proves
-that this execution kind has no distinct attempts. Missing identity is not a
-legacy compatibility shortcut for newly reported results.
-
-A trusted result verifier may additionally return `executionContext` with
-the independently proven provider, connection, execution scope, definition
-and attempt capability. Both initial result recording and reconciliation
-compare that context with the result identity. Do not derive execution scope
-from a repository ID or copy untrusted result fields to create their own proof.
-
-For an authorized action, independently verify the exact requested destination
-and resulting effect. A repository name, requested asset name and deployment
-target are distinct facts; similar names cannot resolve conflicting identities
-or confer permission. Release/version/bytes and deployment context remain
-required where the existing artifact/operation contract needs them, without a
-separate release-administration or native control-plane SDK.
+**Attempts.** Results of hosted runs also need `attemptKind`: `known` with the actual
+`attemptRef`, or `not-applicable` if this kind of run has no attempts.
 
 ## Adapter interface
 
-Register an adapter before monitor link verification:
+Register the adapter in your program before you verify a link:
 
 ```js
 import { registerProviderAdapter } from
@@ -120,74 +95,54 @@ The registration contract requires:
   the expected monitor record.
 - Explicit `accessible: false` when the link cannot be checked.
 
-Duplicate adapter IDs fail. Repository configuration cannot dynamically load
-adapter code. New built-in adapters are packaged with the framework; trusted
-host integrations import the exported adapter, monitor, and Store modules,
-initialize the Store for the selected Copilot home, and register an adapter
-before calling the monitor API in the same process. Registration is process-local and
-does not modify a separately launched CLI process.
+Two adapters with the same ID are refused. A registration holds for the current process. A
+repository cannot load an adapter through its configuration, because that would let source
+code vouch for itself.
 
-For offline CLI commands that require verified provider facts, a trusted host
-can import `runCli` from `ai-sdlc-framework/cli` and supply `createStore`.
-That function receives the selected Copilot home and returns a `Store`
-constructed with the host's trusted verifier functions. The ordinary
-`bin/sdlc.mjs` command has no such verifiers and rejects unverified provider
-facts. Neither CLI JSON nor repository configuration can supply executable
-adapter code. The host remains responsible for any provider reads; the
-framework dispatcher makes no network call.
+## Verifier functions
 
-The existing Store verifier boundary is `verifyRepository`,
-`verifyPullRequest`, `verifyCheckResults`, `verifyOperationResult`,
-`verifyArtifact` and `verifyProviderVersion`. Preserve their actual schemas and
-the selected canonical home. The retained result families are `execution`,
-`test`, `artifact`, `deployment`, `pull-request`, `git-ref`, `merge`, `policy`
-and `notification`, including generic baseline consumers that are not native
-provider endpoints. Notification publication is not personal delivery proof;
-policy results remain independently authorized, not a policy-management SDK.
+An adapter identifies a run. To record pull requests, checks, results and artifacts, your
+program also passes *verifier functions* to the framework:
 
-Trusted online hosts use `claimOperationDispatch` from the existing
-`ai-sdlc-framework/operations` export before invoking a prepared effect. The
-claim binds the exact invocation and unique host call to current candidate,
-specification, configuration and authority in one Store transaction. A separate
-`markDispatching`/claim sequence creates an interruption window and must not be
-used by a trusted dispatcher. Provider/IAM authorization is still required;
-claimed or uncertain operations are reconciled read-only, never blindly retried.
+```js
+import { runCli } from 'ai-sdlc-framework/cli';
+import { Store } from 'ai-sdlc-framework/store';
 
-The GitHub host's `legacyOperations` exposes `prepare`, `claimDispatch`,
-`recordResult` and `reconcile`. Its dispatch wrapper requires the original
-host/Store-bound preparation, independent `authorize(operation) === true` and
-cancellation checks before and after awaited IAM, then invokes the existing
-atomic claim. The caller owns the authorized physical effect; neither that
-host nor the offline dispatcher performs an implicit provider mutation.
+await runCli(process.argv.slice(2), process, {
+  createStore: home => new Store(home, {
+    verifyRepository, verifyPullRequest, verifyCheckResults,
+    verifyOperationResult, verifyArtifact, verifyProviderVersion,
+  }),
+});
+```
 
-Lifecycle stages remain advisory and user-governed. A prepared/claimed
-operation, verified observation, passing check or document label cannot create
-user consent, external permission, Review completion or environment authority.
-Currentness guards preserve exact source/candidate/spec/configuration and keep
-stale/archived results historical. Protect raw responses/logs/causes, credentials,
-private handles/user paths and signed URLs with safe bounded identities and
-sanitized evidence references.
+Supply those that you need. Each one reads the real facts from the provider and returns
+them. [GitHub integration](github-adapters.md#verifier-functions) describes what each one
+must establish. The ordinary `sdlc` command has no verifiers and refuses such facts.
 
-If a Git remote has different fetch and push URLs, the trusted host can
-verify the actual push URL through `repository observe` with `pushURL:true`.
-The default observation continues to use the fetch URL. The hosting service
-must verify the exact push destination; similar-looking HTTPS and SSH URLs
-are not assumed equivalent, and observing either URL grants no publication
-permission.
-For an early-draft document-only push, the adapter also verifies one
-`verifiedBranch:{branchRef,revision}` pair from the hosted repository: the
-named full branch ref pointed to that exact commit when observed. A default
-branch name and an unrelated revision cannot substitute for this pair.
-For an early-draft PR, verify the pair against the repository hosting the PR,
-not the source fork's push destination.
+**Results.** `verifyOperationResult` can also return `executionContext`: the provider,
+connection, scope, definition and attempt kind that it established itself. The framework
+compares it with the identity of the result.
 
-For a host that proves a unique tool-call ID, import `prepareOperation` from
-`ai-sdlc-framework/operations`. Pass the documented host adapter contract
-and the host-proven call ID as its third, in-process argument. Preparation
-stores only their binding digests; the verified provider-call result must
-return the same call ID. `op prepare` JSON and hook payloads cannot supply
-this proof. Without a trusted host ID or a provider-proven request link, a
-matching provider result remains uncertain.
+**Different fetch and push URLs.** `repository observe` checks the fetch URL. With
+`pushURL: true` it checks the push URL. Each needs its own fact.
+
+**Early drafts.** To push only documents before the code review, `verifyRepository` must
+return `verifiedBranch: { branchRef, revision }`: the target branch was at this commit when
+you looked. For a pull request from a fork, look at the repository that hosts the pull
+request.
+
+## Perform a write exactly once
+
+1. `prepareOperation(store, input, { adapterContract, hostCallId })` from
+   `ai-sdlc-framework/operations` records the intended call. `hostCallId` is the unique ID
+   of the call in your host.
+2. `claimOperationDispatch` checks the permission and the candidate again and reserves the
+   call in one step. Do not use `markDispatching` for this, because it leaves a gap in
+   which the program can stop.
+3. Make the call.
+4. Record the result with the same call ID. After a lost answer, query the provider and
+   reconcile. Never repeat the call.
 
 ## Azure DevOps reference adapter
 
@@ -245,5 +200,5 @@ observation to the framework.
    without provider-specific changes outside the adapter.
 7. Document required provider capabilities and any unsupported execution type.
 
-If the provider cannot supply enough identity evidence, return an unverified
-result. Never infer missing identity from a URL display string.
+If the provider does not supply an ID, return `accessible: false` with a reason. Do not take
+it from a display name or a URL.

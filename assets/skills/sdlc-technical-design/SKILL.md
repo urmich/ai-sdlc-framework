@@ -33,8 +33,10 @@ this boundary; never treat ordinary implementation language as approval or an
 override event.
 Plan/register each exact Technical Design locator before creating a new file,
 using stable `artifactId` values for multiple member/design documents.
-finalize registration after content exists, evaluate structural conformance and present completion for
+Finalize registration after content exists, evaluate structural conformance and present completion for
 user review. Explain once, in task-specific language, that the next step is to
 implement and validate the agreed design. Prepare the Technical Design → Coding decision with retrievable
 snapshots of the canonical artifacts. Apply only a matching captured response
-or the user's explicit scoped override.
+or the user's explicit scoped override. In unattended mode, the design review and
+the review of all three documents in `{{UNATTENDED_INSTRUCTIONS}}` replace that
+response.

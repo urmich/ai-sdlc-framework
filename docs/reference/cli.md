@@ -1,901 +1,798 @@
-# Installation and CLI reference
+# CLI reference
 
-## Install once for Copilot CLI
+This page describes every `sdlc` command: its input, its result and what it refuses.
+You rarely type these commands yourself. Copilot runs most of them while you work.
 
-Requirements: Node.js 22 or later, Git, and a Copilot CLI supporting the documented
-command hook `exec`/`args` format. The framework has no third-party runtime
-dependencies.
+- To install, update or remove the framework, see
+  [Installation](../installation/README.md).
+- To run without a person, see [Run unattended](../usage/unattended.md). Its command,
+  `/sdlc-unattended`, belongs in a Copilot message. [How it is read](#unattended-mode).
 
-Install from the public npm registry without a global package installation:
+## Command index
 
-```sh
-npx --yes --registry=https://registry.npmjs.org --package=ai-sdlc-framework@latest sdlc install
-```
+**For you**
 
-The same command syntax works in macOS/Linux shells, Windows PowerShell, and
-Windows Command Prompt. A versioned GitHub Release `.tgz` remains available as
-an offline fallback.
+| Command | Purpose |
+| --- | --- |
+| [`install`, `update`, `uninstall`, `doctor`](#install-update-uninstall-and-doctor) | Manage and check the installation |
+| [`status`](#status) | Show the phase, evidence and next step of a work item |
+| [`worktree list`, `release`](#worktree-list-and-release) | See and free the branches of unattended runs |
 
-From a source checkout:
+**For the agent**
 
-```sh
-node bin/sdlc.mjs doctor
-node bin/sdlc.mjs install --home "/path/to/isolated copilot home"
-```
+| Command | Purpose |
+| --- | --- |
+| [`init`, `adopt`, `member bind`](#init-adopt-and-member-bind) | Create or register a work item and bind it to a repository |
+| [`artifact register`](#artifact-register) | Register the Requirements, Test Plan and Technical Design |
+| [`resume`, `context ack`](#resume-and-context-ack) | Continue a work item in a new or compacted session |
+| [`receipt latest`, `capture`](#receipt-latest-and-capture) | Find the captured user message behind a decision |
+| [`decision prepare`, `apply`](#decision-prepare-and-apply) | Record approvals, permissions and other decisions |
+| [`cycle start`](#cycle-start) | Freeze the candidate and its tests |
+| [`test run`](#run-planned-local-tests) | Run planned local tests and record their results |
+| [`evidence …`](#evidence-commands) | Record other test results and build artifacts |
+| [`doc-review …`, `candidate-review …`](#automatic-reviews) | Run the independent reviews of an unattended run |
+| [`pr …`](#pull-request-commands) | Prepare descriptions, record pull request facts, check readiness |
+| [`op …`](#external-operations) | Track one external action from intent to verified result |
+| [`monitor …`](#pipeline-monitors) | Keep the state of a pipeline that somebody else polls |
+| [`repository observe`](#repository-observe) | Record a verified fact about the hosted repository |
+| [`handoff staging`](#handoff-staging) | Describe what to test in STAGING, and who does it |
+| [`conflict add`, `resolve`](#conflict-add-and-resolve) | Record opposing rules and their resolution |
+| [`check`](#check) | Verify documents, records and evidence |
+| [`audit format`, `record`, `replay`](#audit-format-record-and-replay) | Carry decisions in commit messages |
+| [`prune`](#prune) | Archive finished records |
+| [`maintenance select`](#maintenance-select) | Allow a source checkout to maintain the installation from inside Copilot |
 
-Omit `--home` to use `COPILOT_HOME`, or `~/.copilot` if that variable is unset.
-For a real installation, choose the home used by your Copilot process. Restart
-Copilot after install/update so its instructions, skills and hooks are reloaded.
-The active process does not hot-reload replaced hook code. Current gates are
-advisory and recognize direct literal maintenance commands outside Git.
-The older private 1.2.x build labels are historical, not the public npm version.
-If an already-running legacy v1.2.0/v1.2.1 hook blocks its upgrade, run the same
-maintenance command in a normal host terminal outside that Copilot session,
-then restart Copilot.
-Use `node "<copilot-home>/sdlc/bin/sdlc.mjs" doctor` to inspect the installation.
-You may put its `bin` directory on PATH and invoke `sdlc.mjs` on POSIX systems;
-`node` plus the quoted absolute entry path works across platforms. The npm
-package bin name is `sdlc`; no global package installation is needed.
+**For integrations**
 
-Focused engineering guidance is installed under
-`<COPILOT_HOME>/sdlc/instructions/` as separate
-`knowledge-retrieval.md`, `coding.md`, `testing.md`, `building.md`, and
-`reviewing.md` files. Global instructions and phase skills load the guides
-relevant to the active task; compatible repository-specific instructions take
-precedence.
+| Command | Purpose |
+| --- | --- |
+| [`coverage prepare`, `inspect`](../usage/evidence.md) | Map requirements to tests for a pull request description |
+| [`readiness evaluate`, `report`](../usage/evidence.md) | Evaluate normalized test results |
+| [`gate`, `hook EVENT`](#hooks-and-the-gate) | Entry points that Copilot calls |
 
-`update` is an alias for `install`, run from the new source checkout. The installed
-CLI can also update with `--source-root /path/to/new/checkout`.
-To let a different source/package entry invoke maintenance from inside Copilot,
-first bind that exact root to the current captured user request:
+## Conventions
 
-`repository observe` takes `{workItemId,repositoryId?,selectedRemoteName?,
-localRepositoryPath,remoteRepositoryURL,provider,connection,repositoryRef,
-revision,defaultBranchRef?,verifiedBranch?,observedAt,evidenceRef,adapterObservation?,
-pushURL?}`. It checks the selected Git remote's fetch URL by default. With
-`pushURL:true`, it instead checks Git's actual push URL and requires the
-trusted host to verify that exact destination. This is still a read-only
-observation, not authority to push or create a PR. If fetch and push URLs
-differ, each needs its own verified observation and destination-specific
-publication consent; one URL never implicitly authorizes the other.
-`verifiedBranch:{branchRef,revision}` is optional and must be verified as
-one branch-to-commit fact by the hosting-service adapter; an unrelated
-default-branch name and observed commit do not prove that relationship.
+**Calling the CLI.** The npm package provides the command `sdlc`:
+`npx ai-sdlc-framework@latest <command>`. The agent uses the installed copy:
+`node "<copilot-home>/sdlc/bin/sdlc.mjs" <command>`.
 
-GitHub integration uses a thin public trusted-host boundary for existing core
-consumers, not compulsory native-capability/control-plane commands. Authorized
-provider tools may own actual operations; the CLI retains exact context/results,
-authority accounting and recovery. See
-[GitHub trusted-host integration](../integrations/github-adapters.md) for retained delivery
-outcomes and removed default features. Repository JSON cannot load executable
-adapters or self-attest provider evidence. The actual facade retains 28 exports
-from seven nested modules: connection, execution-adapter, host, repository,
-schemas, store-bridge and transport. Manual six-verifier callbacks and existing
-legacy operations supply core admission; no native domain registry/evaluator
-or deleted control-plane command is required. Integrated package/test adaptation
-is separate and current validation remains `NotRun` until matching execution.
+**Network.** The CLI never contacts a server, and it never commits, pushes or resets.
 
-```json
-{
-  "sessionId": "current-session",
-  "receiptId": "receipt-from-the-user-request",
-  "input": "The complete matching user request",
-  "sourceRoot": "/literal/path/to/ai-sdlc-framework"
-}
-```
+**Input.** Commands that change records read one JSON object of up to 1 MiB, from
+standard input or from `--input-file FILE`. Automatic review commands and delegated
+decisions also accept [`--input-json`](#inline-json). Fields marked `?` are optional.
+Records refuse text that looks like a credential.
 
-Pass this object to
-`node "<installed-entry>" maintenance select`. The selection validates package
-identity, supported capture provenance and exact receipt content, and records
-only the canonical root. Existing selected roots remain readable; an old
-receipt without capture provenance cannot select a new root. An
-unrelated receipt or self-declared package is not trusted maintenance.
-`uninstall` removes unchanged owned files and the exact instructions block only.
-Modified/unowned files are preserved and reported. Runtime state is **always
-retained** during uninstall; back it up if recovery-critical work is active.
-Install/update preflight every destination, use hashes and an ownership manifest,
-and roll back exact unchanged writes on failure. They never delete a directory.
-Paths with spaces are passed through argument arrays, not shell interpolation.
+**Output.** JSON by default. `--human` prints a short readable view.
 
-`install --purge-existing` is the user-facing irreversible clean-migration
-mode. Invoke it from the new npm or extracted package while Copilot is closed.
-It verifies that the package source is outside `COPILOT_HOME`, removes modified
-framework-owned content and all runtime state through the explicit purge
-primitive, then installs the new distribution in one operation. Unrelated
-Copilot files are preserved. `uninstall --purge` remains available as the
-lower-level explicit purge operation, and repeated purge is safe.
+**Home folder.** Records live in the home folder that `--home` names, else
+`COPILOT_HOME`, else `~/.copilot`.
 
-## Build and verify the installable package
-
-The repository CI/CD process is separate from the package name. From the source
-checkout, build and verify the standard project/version distribution with:
-
-```sh
-npm run package:artifact
-npm run verify:package
-```
-
-The build creates only `dist/ai-sdlc-framework-<version>.tgz`. Packaging is
-repeated and must produce the same SHA-256 digest. A version tag alone grants no
-publication authority. The current candidate design uses one explicit maintainer
-release start followed by complete R-PRE validation, frozen identical-byte
-publication and required R-POST consumers. npm publication uses the protected,
-data-only reusable workflow with exact integrity-pinned tooling and token-free
-OIDC. Configure the actual caller `release.yml`, selected repository and
-environment `npm`, not merely the reusable `npm-publish.yml` filename.
-Effective trust/provider settings, native proof and public provenance remain
-separately verified prerequisites; no token fallback is implied.
-See the [current release guide](../releases/README.md) and its pinned Test Plan
-toolchain. Verification rebuilds the expected package from the same source, compares
-digest, identity, sizes, and complete file inventory, then installs the
-local archive into an isolated npm prefix, then
-exercises install, doctor, idempotent update, and uninstall against an isolated
-Copilot home whose path contains spaces. It preserves pre-existing instructions
-and seeded runtime state. A custom `--output-dir` must be empty or contain only
-the exact owned archive; packaging never recursively clears
-an arbitrary directory. It never targets the user's real Copilot home.
-
-`doctor` is read-only and reports platform/architecture, detected shell
-availability, path/filesystem contracts, adapter contracts, installation hashes,
-and capability gaps. It does not claim to have verified the running Copilot
-version, native Windows behavior from a macOS or simulated test, MCP access, or
-a host scheduler.
-
-## Generic coverage and readiness
-
-The CLI exposes `coverage prepare|inspect` and
-`readiness evaluate|report`, plus `ai-sdlc-framework/evidence`.
-These are offline data operations: PR-description coverage is generated in
-memory from existing canonical definitions, not an extra coverage/index/policy
-file. Execution readiness requires independently verified producer facts;
-serialized `Passed`/`verified` fields and the offline CLI alone cannot establish
-trusted origin. Detached CI does not fabricate phase receipts or managed credit.
-See the [consumer integration guide](../usage/evidence.md) for exact inputs,
-retention/replay and the separate provider/lifecycle authority boundaries.
-
-Check [Releases](https://github.com/urmich/ai-sdlc-framework/releases) for
-availability in your selected package. Source documentation may include changes
-beyond a published release; publication alone does not establish native or
-public-consumer acceptance.
-
-Offline `pr description-prepare` additionally prepares the in-memory
-description/coverage handoff from registered committed canonical definitions.
-It cannot call a provider or create publication consent. The optional
-create/update description bindings, exact operation/permission scope and
-atomic conditional-update/reconciliation host contract are described in
-[authorized PR description handoff](../usage/evidence.md#6-authorized-pr-description-handoff).
-Body data stays transient; old field-absent PR APIs remain supported.
-
-## Hook capability boundary
-
-Hook fields follow the [GitHub hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference).
-Copilot command `preToolUse` hooks normally fail closed on crashes or nonzero
-exits, so the framework launcher dynamically loads its runtime inside a
-fail-open boundary. Gate/bootstrap/input/state errors return an empty final
-decision and exit zero without repeated user-facing warnings. Timeouts also
-fall through to normal permissions.
-Hooks and writable local files are not a security boundary.
-
-## Command conventions
-
-The package bin is `sdlc`; examples may use `node /absolute/path/bin/sdlc.mjs`.
-Output is JSON by default. `--human` emits a concise readable view; `--json`
-explicitly requests JSON. Mutations of framework state take one JSON object on stdin or through
-`--input-file FILE`; use the latter when a shell pipe would be an unsupported
-managed form. Invalid state input can be rejected to preserve ledger truth, but
-that does not authorize the pre-tool hook to block an underlying user-requested
-external action. Inputs are bounded at 1 MiB, and records reject obvious
-credential patterns. Never submit raw provider logs or secrets as evidence.
-
-Common options:
+### Options
 
 | Option | Meaning |
 | --- | --- |
-| `--home PATH` | Override `COPILOT_HOME` for this command |
-| `--cwd PATH` | Repository/worktree context, default current directory |
-| `--work-item ID` | Explicit logical work item |
-| `--session ID` | Runtime session ID, or `SDLC_SESSION_ID` |
-| `--repository ID` | Logical member repository |
-| `--input-file PATH` | Structured input instead of stdin |
-| `--token TOKEN` | Current token for `context ack` |
-| `--operation ID` | Prepared operation for `op mark-dispatching` |
-| `--commit FULL_SHA` | Reachable commit for `audit record` |
-| `--offset N`, `--limit N` | Read-only `status`/`check` inventory pages; offset is 0–1,000,000, limit is 1–1000 (default 100). With `check --finding N`, offset counts Unicode characters in the serialized sanitized finding (up to its length), and limit is 1–65,536 (default 65,536). |
-| `--finding N` | Read-only `check KIND` detail for zero-based finding index N; invalid or out-of-range indices fail explicitly |
+| `--home PATH` | Home folder for this command |
+| `--cwd PATH` | Repository or worktree; default is the current folder |
+| `--work-item ID` | Work item; otherwise found through the session |
+| `--session ID` | Session; default is `SDLC_SESSION_ID` |
+| `--repository ID` | One repository of a work item that spans several |
+| `--input-file FILE`, `--input-json JSON` | Input without standard input |
+| `--human`, `--json` | Output format |
+| `--offset N`, `--limit N` | Page of `status` or `check`; limit 1–1000, default 100 |
 
-In JSON commands, the equivalent context fields are `workItemId`, `sessionId`,
-`repositoryId` and (where relevant) `cwd`. Do not reuse a session identifier
-between independent sessions.
+Other options belong to one command and are described there. The JSON input uses the
+names `workItemId`, `sessionId`, `repositoryId` and `cwd` for the same values. Two
+sessions must not share a session ID.
 
-### Identity, artifacts and recovery
+### Exit codes
 
-Create/select the Git repository and a feature branch/worktree using authorized
-Git tools **before** `init`. The CLI uses read-only Git queries and will not
-create a repository, commit, publish, reset, or overwrite existing work.
+| Code | Meaning |
+| --- | --- |
+| 0 | The command succeeded. For `check` and `test run`: everything passed. |
+| 1 | `test run`: a test failed |
+| 2 | `check`: a rule is violated. `test run`: some tests did not run. |
+| 3 | `check`: something could not be verified |
+| 4 | The command was refused or failed |
 
-Provider verification runs in a **trusted host process**, not from JSON or
-repository configuration. A host can import `runCli` from
-`ai-sdlc-framework/cli` and `Store` from `ai-sdlc-framework/store`, then call
-`runCli(argv, io, { createStore: home => new Store(home, verifierFunctions) })`.
-The factory must use the selected Copilot home. Its trusted verifier functions
-can establish repository, PR, check, execution-result, and artifact facts before
-the same offline dispatcher records them. The ordinary `bin/sdlc.mjs` has no
-provider verifiers and rejects such facts rather than trusting unverified
-input. See [Provider adapters](../integrations/provider-adapters.md) for the in-process
-boundary; the framework dispatcher does not contact a provider.
+## Manage the installation
 
-Preserve the existing six callbacks: `verifyRepository`, `verifyPullRequest`,
-`verifyCheckResults`, `verifyOperationResult`, `verifyArtifact` and
-`verifyProviderVersion`. The nine existing result families remain required:
-`execution`, `test`, `artifact`, `deployment`, `pull-request`, `git-ref`,
-`merge`, `policy` and `notification`. Exact repository/source/candidate/PR/check/
-run/attempt/artifact/release/deployment context is not an API-count claim.
-Local builds stay local; policy results need exact authority, and publication
-does not prove personal notification delivery. Reads and provider permissions
-grant no writes. Protect raw provider responses/logs/causes, private handles/
-user paths and signed URLs; retain safe identities and sanitized references.
+### install, update, uninstall and doctor
 
-The actual GitHub host exposes `storeOptions`, `legacyOperations`,
-`adapterContract` and `missingVerifiers`. Its legacy `prepare`, `claimDispatch`,
-`recordResult` and read-only `reconcile` use the same selected-home Store.
-`claimDispatch` requires independent IAM returning exact `true`, checks
-cancellation before and after awaited authorization, then uses the existing
-atomic claim. The caller owns the separately authorized physical provider
-effect; no CLI command or host method implicitly dispatches or retries it.
+| Command | Effect |
+| --- | --- |
+| `install` | Installs the framework, or replaces an older version in place. `update` does the same. |
+| `install --purge-existing` | Removes all framework files and records first. This cannot be undone. |
+| `uninstall` | Removes the framework's files and its block in `copilot-instructions.md`. Keeps the records. |
+| `uninstall --purge` | Also removes the records. This cannot be undone. |
+| `doctor` | Checks the installed files and reports what the environment lacks. Changes nothing. |
 
-```json
-{"workItemId":"wi-example","repositoryId":"primary","sessionId":"session-1","cwd":"/project"}
-```
+- `install --source-root PATH` installs from another checkout or unpacked package.
+- An installation checks every destination first and restores the previous files when it
+  fails. It never touches files that it does not own. When you edited an installed
+  file, it stops with `INSTALL_CONFLICT` and names the file.
+- `doctor` checks files. It cannot tell whether a running Copilot has loaded them.
 
-- `init` / `create`: write the portable coordinator manifest and runtime binding.
-  Always starts at Requirements.
-- `adopt` / `init --adopt`: register known work and the current commit as
-  `historyStartsAt` (or supply a full commit ID). This does **not** import approval
-  from document labels or authorize Coding. Supply original captured evidence
-  or obtain explicit current confirmation.
-- `member bind`: same identity fields. Adds a secondary member or a new session.
-  `replace:true` explicitly relocates a logical member only when the branch is
-  unchanged and outstanding operations are settled. Different branches require
-  distinct work items; multiple plausible bindings block rather than select one.
+### maintenance select
 
-  A Copilot session may start in a non-Git parent workspace. Safe shell and
-  PowerShell and Command Prompt reads/navigation remain available, and after the
-  development request receipt is captured the gate permits supported
-  `git clone`, `git init`,
-  `git switch`, and `git worktree` bootstrap commands. Run `sdlc init --cwd` with
-  the actual repository path. Later commands may resolve that explicit
-  session-bound child repository even if the outer session root remains non-Git;
-  another Git repository never inherits the binding.
-  Fallback occurs only for Git's confirmed `not a git repository` result.
-  Ownership, corruption, bare-repository, and metadata-directory failures remain
-  errors, including a present but invalid `.git` file/directory in the cwd or an
-  ancestor. Internal Git diagnostics use the stable `C` locale. PowerShell `--%`
-  stop-parsing, `%NAME%` expansion, and typographic quotes/Unicode whitespace
-  require an explicit adapter and are not treated as literal read-only commands.
-  Embedded double quotes remaining in parsed arguments are also rejected because
-  Legacy native argument passing can remove them. Post-quote argument adjacency
-  and parsed/assembled `--%` or `%...%` tokens are ambiguous and rejected. No configured shell action, including read or
-  bookkeeping, can use child-repository configuration while still executing in
-  the outer workspace; use the bound repository as the per-command cwd or an
-  explicit validated Git `-C` path.
-  Before binding, clone/init deliberately reject `git -C`, unsupported options,
-  option-looking destinations, tilde/glob expansion anywhere in Bash input, and
-  any canonical destination outside the non-Git workspace. Use a simple HTTPS
-  clone with an explicit child folder, or init the current/one child folder, then
-  bind it.
-  Before binding, switch permits only a literal branch or `-c`/`--create`;
-  worktree permits only non-destructive `worktree add` forms. Force/discard,
-  remove/move/repair/prune and other destructive operations require normal bound
-  classification. Branch operands cannot look like options. The `-C` repository
-  must be inside the outer workspace, and relative worktree targets resolve from
-  that repository before containment checks. Verified framework commands such as
-  `artifact`, `op`, `cycle`,
-  `evidence`, and `handoff` remain callable from the outer workspace because they
-  validate their explicit work-item and `--cwd` inputs internally.
-  Raw `git -C` path validation also applies after binding. Managed Git commands
-  reject inherited `GIT_DIR`/`GIT_WORK_TREE` redirection, and bootstrap checks the
-  effective worktree reported by Git before branch/worktree setup.
-  Command Prompt uses a separate literal tokenizer. `%...%`, delayed `!...!`,
-  caret escaping, chaining, redirection, grouping, embedded quote forms, and
-  nested `cmd /c` are untrusted for managed classification unless the exact
-  form is owned by a compatible adapter. cmd-on-UNC is currently unavailable
-  because a safe mapping/cleanup
-  contract has not been verified; use PowerShell or a direct argument-array
-  tool instead. The hook falls through without managed credit rather than
-  claiming cmd retained the requested cwd.
-- `artifact register`: `{workItemId,role,repositoryId,artifactId?,path}`. Roles:
-  `requirements`, `test-plan`, `technical-design`. Register exact files, not
-  directories. `artifactId` is a stable logical document ID; omitting it targets
-  the backward-compatible `default` document. Each repository may register
-  multiple named documents of every role. Re-registering the same
-  role/repository/artifact ID replaces only that document.
-  For a new repository document, first call with `planned:true`;
-  this records only that exact phase-appropriate path with digest `pending`.
-  Create the file, then call again without `planned` to finalize its digest.
-  Protected `.git`/`.sdlc` paths are rejected, duplicate paths across artifact
-  IDs/roles in one repository are rejected, and a pending Test Plan remains
-  orientable without reading missing content. Approval snapshots reject pending
-  locators. For an authorized external file, use `externalPath` and
-  `authorizationId` referencing a captured `permission` event with grant
-  `artifact-location` and the exact target path. Absolute local paths remain in
-  runtime records, not the portable manifest. External artifacts also use
-  `repositoryId` plus optional `artifactId`.
-- `resume`: reconstruct local effective events and reachable Git audits, detect
-  changed candidate content/specification, expose uncertain operations, and
-  return artifact locators and an orientation token.
-- `context ack`: `{token}` plus session/work-item context. Accepted only after
-  `resume` in this session and only while all relevant generations still match.
-- `status`: current phase/cycle/tests, current candidate Review, grants,
-  conflicts, PRs, operations and the exact next decision/action. This is not a
-  completion approval.
-- `status --offset 0 --limit 100`: read the identity inventory in pages. Small
-  status responses without page flags retain their usual shape. When the usual
-  response would exceed 256 KiB, status instead returns a bounded page with
-  work-item/cycle identity, per-category counts and SHA-256 digests, `total`,
-  `count`, `offset`, `nextOffset`, `omittedDigest`, and a `detailCommand` for
-  the next page. `--human` uses compact JSON for bounded pages so it keeps the
-  same byte ceiling. Read all pages for repositories, artifacts, operations, tests,
-  conflicts (including safe reason, scope, and references), decisions, overrides,
-  and PR identities. `op show --operation ID`
-  provides recorded operation detail with credential-bearing URLs and
-  sensitive fields projected. An absent identity on a page is not
-  evidence that it does not exist. Pages contain identity and evidence-gap
-  metadata, not raw decisions or provider responses. Unsafe legacy fields
-  also force bounded summaries even when the ordinary response would fit.
-  Generated status, operation and check commands include the selected
-  `--home` when one is available; quoted commands use POSIX/PowerShell
-  single-quote syntax for paths containing spaces.
-- `check KIND --finding N --offset 0 --limit 65536`: retrieve the complete
-  sanitized finding at zero-based index N in bounded, read-only pages. The
-  `detail` field is a consecutive fragment of serialized JSON; concatenate
-  fragments in offset order to reconstruct the sanitized finding. Follow
-  each `detailCommand` until `nextOffset` is null. Every detail page retains
-  the aggregate verdict and exit code, while the digest identifies the
-  original finding. Unsafe strings/credential-bearing URL query values are
-  redacted; safe oversized reasons, missing acceptance conditions, and rules
-  remain retrievable. Neither digests nor these projections establish a
-  security boundary against malicious local files.
-- `resume` retains its stricter 1,536-byte orientation summary limit including
-  its output newline, work item, token and counts. Its `detailCommand` points to `status`;
-  follow status's page commands if the inventory does not fit. Resume does not
-  prove missing operations were never dispatched.
-- `prune`: archive supported terminal operation evidence, superseded
-  current-cycle evidence, audited inactive authority and resolved blockers;
-  retain uncertain/in-progress operations and active dependencies.
+Input: `{sessionId,receiptId,input,sourceRoot}`, where `input` is the complete user
+message of the receipt.
 
-Default branch identity comes from the symbolic remote HEAD or explicit
-repository policy `defaultBranch`; the framework does not guess `main`.
-A local-only repository remains usable with an explicit base-branch policy
-or scoped user workflow override.
+Lets the agent run `install`, `update` or `uninstall` from the source checkout
+`sourceRoot`, because the user asked for it in this session. The command checks that
+the folder holds this framework and that the message is the captured one.
 
-### Decisions and receipts
+## Work items
 
-The installed `userPromptSubmitted` and supported `ask_user` post-tool adapter
-capture metadata and hashes of actual input. They do not store the conversation.
-Use `receipt latest` to retrieve this session's latest captured receipt ID.
-`receipt capture` retains direct, uncredited capture metadata:
-`{sessionId,source,input,timestamp?}` with source `userPromptSubmitted` or
-`ask_user`. It is **not** permission for an agent to manufacture a user message.
-The managed evaluator denies credit to agent-authored receipt-capture shell
-commands, while the public advisory hook falls through without vetoing the
-tool. Only supported input hooks persist managed capture provenance; a caller's
-source label or timestamp cannot supply it. Input captured during a known
-uncredited shell invocation remains uncredited until its matching supported host
-completion. A known public callback dispatch cannot retire capture guards by
-supplying matching request fields. Missing or ambiguous callbacks retain that
-provenance gap. Receipts without provenance remain
-usable for exact replay of existing decisions, not new authority. Initialization requires a captured
-request in the current session (latest by default, or explicit `receiptId`).
-Free-form `evidence:"approved"`, document approval labels, arbitrary transcript
-imports and mismatched input are rejected.
+A work item is one task. Its portable manifest is `.sdlc/work-items/<id>.json` in the
+repository. Its records stay in the home folder.
 
-`decision prepare` takes `{workItemId,sessionId,kind,effect,id?}` and returns a
-stable ID. Approvals retain immutable snapshots of all artifacts due at the
-transition. Prepare before asking the user. `decision apply` takes:
+### init, adopt and member bind
+
+Input: `{workItemId,repositoryId,sessionId,cwd}`
+
+- **`init`** (or `create`) starts a work item at Requirements.
+- **`adopt`** (or `init --adopt`) registers existing work. `historyStartsAt` names the
+  commit from which the framework knows the history; the default is the current one.
+  This imports no approvals.
+- **`member bind`** adds a repository or a new session. `replace: true` moves a
+  repository to another folder on the same branch, once its operations are settled.
+
+`init` needs a captured user request in the session, and a Git repository. It creates
+neither a repository nor a branch.
+
+**In unattended mode** the checkout must be a linked worktree on its own feature
+branch. These are refused: the primary checkout, a detached or shared branch, the
+default branch, a checkout that another run reserved, a shallow clone, Git before 2.31
+(before 2.36 for paths that contain line breaks), and a worktree that encloses another
+one. The search for enclosed worktrees skips deeper levels of ignored folders such as
+`node_modules`. The reservation holds for all Copilot homes on this machine, not for
+other machines. When the default branch is unknown, `init` returns a `warning`, because
+the code review needs it.
+
+**Before a repository exists,** a session may start in a folder outside Git. After the
+user's request the gate accepts plain `git clone`, `git init`, `git switch` and
+`git worktree add` with literal arguments inside that folder. Options that overwrite or
+delete are not accepted there. Then run `init --cwd` with the path of the repository.
+A folder whose Git data is damaged is an error, not "outside Git".
+
+### artifact register
+
+Input: `{workItemId,role,repositoryId,artifactId?,path,planned?}`
+
+Registers one document with the role `requirements`, `test-plan` or
+`technical-design`. Use `artifactId` for more than one document per role.
+
+1. Register the path with `planned: true` before the file exists.
+2. Write the file.
+3. Register it again without `planned`. This records its digest.
+
+Approvals need the digest. Paths inside `.git` and `.sdlc` and duplicate paths are
+refused. For a file outside the repository, use `externalPath` with an
+`authorizationId`: the ID of a `permission` decision with the grant
+`artifact-location` for that path.
+
+### status
+
+Shows the phase, documents, tests, review, permissions, conflicts, pull requests and
+the next step. It is not an approval.
+
+A response over 256 KiB becomes a list of pages with counts and digests. Follow
+`detailCommand` until `nextOffset` is null. An item that a page does not list may still
+exist on another page.
+
+### resume and context ack
+
+- **`resume`** rebuilds the state from the records and the commits, finds changed files
+  and uncertain operations, and returns the document paths, the next action and a
+  token. The summary has at most 1.5 KiB; `detailCommand` leads to the rest.
+- **`context ack --token TOKEN`** confirms that the session has read this state. It is
+  accepted in the same session, while nothing has changed since.
+
+### worktree list and release
+
+- **`worktree list`** shows the reservations of unattended runs in this clone: branch,
+  folder, work item, home, `sessionId`, `state`, `releasable` and `nextStep`.
+
+  | State | Meaning |
+  | --- | --- |
+  | `active` | The run owns the worktree |
+  | `completed` | The work item is finished |
+  | `worktree-removed`, `worktree-recreated` | The folder is gone, or is a different one now |
+  | `owner-missing` | The home folder or the work item no longer exists |
+  | `reservation-missing` | This home expects a reservation that the repository does not have |
+
+- **`worktree release`** takes `{branch,abandon?}` and frees a branch that is not
+  `active`. The same work item can reserve it again. With `abandon: true` an
+  unfinished work item gives up the branch, so that another task can use it; only a
+  person can do that. Neither form deletes a branch, commit, file or record.
+
+### conflict add and resolve
+
+- **`conflict add`**: `{workItemId,id?,reason,scope?,references}`. `references` names
+  both opposing rules.
+- **`conflict resolve`**: `{workItemId,conflictId,eventId}` with the override decision,
+  or `correctionRef` with the corrected file as
+  `repository:path@sha256:<content digest>`.
+
+Resolving one conflict does not waive another rule.
+
+### prune
+
+Archives finished operations, replaced evidence, inactive permissions and solved
+conflicts. It keeps everything that is open, uncertain or still needed.
+
+## Decisions
+
+A decision needs the user's own words. The hooks capture each message as a *receipt*:
+its hash and origin, not the conversation.
+
+### receipt latest and capture
+
+- **`receipt latest`** returns the latest receipt of the session.
+- **`receipt capture`**: `{sessionId,source,input,timestamp?}`. Keeps a message for
+  reference. It gives no authority, because only a message that a hook captured does.
+  An agent cannot create a user message with it. The answer to `ask_user` in an
+  unattended session gives none either, because no person wrote it.
+
+### decision prepare and apply
+
+1. `decision prepare` with `{workItemId,sessionId,kind,effect,id?}` returns a decision
+   ID. For an approval it also stores the exact documents under approval.
+2. Ask the user.
+3. `decision apply` records the answer:
 
 ```json
 {
-  "workItemId":"wi-example",
-  "sessionId":"session-1",
-  "decisionId":"decision-ID-returned-by-prepare",
-  "receiptId":"receipt-ID-captured-by-hook",
-  "input":"The complete actual user response, matching its captured hash"
+  "workItemId": "wi-example",
+  "sessionId": "session-1",
+  "decisionId": "decision-ID-returned-by-prepare",
+  "receiptId": "receipt-ID-captured-by-hook",
+  "input": "The complete user response, matching its captured hash"
 }
 ```
 
-An unsolicited explicit non-phase decision may instead supply `kind` and
-`effect`; its ID is deterministically derived from the receipt/work/scope.
-Reapplying an identical event is a no-op; conflicting ID reuse is rejected.
-An event is durable **before** its checkpoint projection permits dependent work.
-One reply can combine stage completion and next environment authority.
+If the user decided something without being asked, supply `kind` and `effect` instead
+of `decisionId`. Phase approvals always need `prepare`. Applying the same decision
+twice changes nothing. One answer can carry several decisions.
 
 | Kind | Required effect |
 | --- | --- |
-| `approval` | `transition:{from,to}` for the next adjacent phase |
-| `override` | `rules:[rule-ID]`, `reason`; optional explicit `transition` |
-| `stage-completion` | Cycle binding below and `completedStage`: `local`, `review`, `DEV`, or `STAGING`; environment completion also identifies the current deploymentId |
-| `out-of-scope-execution` | `itemId` |
-| `out-of-scope-documentation` | `itemId` independently of execution |
-| `scope-inclusion` | `itemId`; only this changes the scope classification |
-| `permission` | `grant`: push, merge, auto-merge, policy-bypass, prod-execution, artifact-location; push additionally binds target, remoteUrlDigest, sourceRef, targetRef, optional sourceRevision, and explicit force/delete booleans |
-| `pr-publication` | repositoryId, sourceRef, targetRef, draft boolean |
-| `review-result` | Cycle binding, status (`Passed`, `ChangesRequired`, or `Blocked`), `/review` evidence reference, summary, blocking findings; `Passed` also records `completedStage:review` |
-| `dev-authorization` | Cycle binding, target; Review must be current and completed; the same captured response may apply both `review-result` and DEV authorization |
-| `staging-promotion` | Cycle binding, target; optional completedStage `DEV` with the current DEV deploymentId |
-| `staging-result` | Cycle binding, target, deploymentId, artifactId, `testIds`, outcome (NotRun/Passed/Failed), actual owner, host/location, and evidenceRef; this records test evidence, not STAGING completion |
+| `approval` | `transition:{from,to}` to the next phase |
+| `override` | `rules:[rule-ID]`, `reason`; optional `transition` |
+| `stage-completion` | The cycle, and `completedStage`: `local`, `review`, `DEV` or `STAGING`. DEV and STAGING also need the current `deploymentId`. |
+| `permission` | `grant`: `push`, `merge`, `auto-merge`, `policy-bypass`, `prod-execution` or `artifact-location`. A push also needs `target`, `remoteUrlDigest`, `sourceRef`, `targetRef` and the booleans `force` and `delete`; optional `sourceRevision`. |
+| `pr-publication` | `repositoryId`, `sourceRef`, `targetRef`, `draft` |
+| `review-result` | The cycle, `status`, `evidenceRef`, `summary`, `blockingFindings`. `Passed` also needs `completedStage: "review"`. |
+| `dev-authorization` | The cycle and `target`, after a passed code review |
+| `staging-promotion` | The cycle and `target`; optional `completedStage: "DEV"` with the current `deploymentId` |
+| `staging-result` | The cycle, `target`, `deploymentId`, `artifactId`, `testIds`, `outcome`, `owner`, `host` and `evidenceRef`. It records results, not the completion of STAGING. |
+| `out-of-scope-execution`, `out-of-scope-documentation` | `itemId`; one does not imply the other |
+| `scope-inclusion` | `itemId`; the only way to bring an item into scope |
 | `revocation` | `revokes:[event-ID]` |
-| `work-completion` | lifecycleStatus: active, paused or completed |
+| `work-completion` | `lifecycleStatus`: `active`, `paused` or `completed` |
 
-Cycle binding means `cycleId`, `candidateDigest`, `testSpecDigest`, `configDigest`.
-Use the values in the current cycle; source/config/spec changes invalidate old
-candidate-specific consent. Every effect may include `scope` with repositoryIds,
-paths, actions, itemId, operationId, environment, target, owner, or host. Scope values must
-match exactly. Default lifetime is the identified work item; explicit
-`lifetime:{kind:"cycle",cycleId}`, `{kind:"until",expiresAt}` or `{kind:"once"}`
-narrows it. Once-only grants reserve a single operation ID under the work lock.
-Revocation stops new grants, not an already dispatched remote effect.
-Legacy schema-version-1 push permissions remain readable during load and audit
-replay, but are insufficient for new publication until a destination-bound
-permission is captured.
+- **The cycle** means `cycleId`, `candidateDigest`, `testSpecDigest` and
+  `configDigest` of the current validation cycle. A changed candidate therefore needs
+  a new decision. In unattended mode the same user message can grant the same push or DEV
+  permission again for a fixed and reviewed candidate.
+- **Scope.** Every effect can have a `scope` with repositories, paths, actions, item,
+  operation, environment, target, owner or host. The values must match exactly.
+- **Lifetime.** A decision holds for the work item. Narrow it with
+  `lifetime:{kind:"cycle",cycleId}`, `{kind:"until",expiresAt}` or `{kind:"once"}`.
+- **Revocation** stops later actions, not one that has already been sent.
 
-### Local validation and environment records
+**`--delegated`** applies a phase approval in unattended mode. It works only for the
+three steps from Requirements to Coding, and only after the framework saw a full pass
+of the required [document reviews](#automatic-reviews). It gives no permission to push,
+publish or deploy.
 
-`cycle start` takes `{workItemId,configDigest,cause}` and derives every in-scope
-test from the canonical Test Plan. An optional `tests` array is accepted only
-when it exactly matches the complete canonical definitions; callers cannot omit
-or redefine required tests. Each required test has this execution shape:
+## Local tests and evidence
 
-```json
-{"id":"T-01","environment":"local","level":"unit","checkpoint":"pre-review","mode":"automated",
- "owner":"agent","location":"local","implementation":"test/unit.mjs",
- "expected":"All required assertions pass"}
+### cycle start
+
+Input: `{workItemId,cause,configDigest?,sessionId?}`
+
+Freezes the candidate and reads every test from the Test Plan. A candidate is the
+content of the member repositories without the registered documents and the framework's
+own files. A new cycle starts when the code, the tests, the Test Plan or the
+configuration changed. Results and reviews of the old cycle no longer count.
+
+Unit tests run first. All `pre-review` tests must pass before the code review.
+`configDigest` is the SHA-256 of the configuration under test; without it the framework
+uses the digest of its own configuration.
+
+A Test Plan row needs these values:
+
+| Column | Values |
+| --- | --- |
+| Environment | `local`, `DEV`, `STAGING` |
+| Checkpoint | `pre-review`, `review`, `post-review`, `DEV`, `STAGING` |
+| Mode | `automated`, `semi-automated`, `manual` |
+| Owner and Location | Who runs the test, and where. For STAGING they must match the configured execution contract. |
+
+Plans with more than 100 tests are stored in separate files under the work item. A
+missing or damaged file is an evidence gap, not an empty list of tests.
+
+### Run planned local tests
+
+```sh
+sdlc test run --work-item wi-example
 ```
 
-Use environment `local`, `DEV` or `STAGING`; mode `automated`, `semi-automated` or
-`manual`; checkpoint is `pre-review`, `review`, `post-review`, `DEV`, or `STAGING`.
-Only the complete `pre-review` set gates `/review`. STAGING owner/location must
-match the configured execution contract or an exact current-cycle
-`staging-execution-contract` fallback. Test IDs must
-exist in the canonical Test Plan. The candidate uses actual member revisions and effective Git file identities:
-index blob IDs overlaid by dirty/untracked blob IDs and modes, excluding
-registered documents and workflow metadata. Staging unchanged content does not
-change the candidate. The test-spec digest preserves canonical definitions and specification-bearing
-Markdown procedures/assertions while excluding only named mutable
-status/activity/evidence metadata. The same candidate/spec/config does not reset a cycle.
-Changed source/test/config creates a new unit-first cycle; no network work occurs.
-It also invalidates prior candidate Review.
+`test run` runs planned local tests in the current cycle and records what happened. It
+takes no result from its caller. The commands come from the `Command` column of the
+registered Test Plan:
 
-Larger complete plans use a referenced cycle rather than embedding every
-definition/result in active records. Immutable catalogs, copy-on-write outcome
-pages and retained evidence are stored below the selected work item's
-`validation/objects` directory. The 100-case inline, 256-KiB active-record,
-16-KiB checkpoint and 4-MiB object limits are unchanged. Missing, corrupt,
-misbound or incomplete referenced content is an evidence gap, never an empty
-test list or a passing aggregate. Historical execution source identity remains
-distinct from the cycle's current source selection.
+| ID | Level | Checkpoint | Mode | Owner | Location | Implementation | Command |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T-01 | unit | pre-review | automated | agent | local | test/csv.test.mjs | `node --test test/csv.test.mjs` |
 
-`evidence test` takes `{workItemId,cycleId,testId,status}` plus conclusive-result
-fields `evidenceRef,expectedMet,owner,host`; optional
-`artifactId,deploymentId,runId,activity`. DEV evidence requires the current
-successful deployment ID/artifact and DEV authority.
-STAGING evidence from an agent/provider/external prepared operation supplies
-its terminal `operationId`. Receipt-reported evidence supplies `eventId` of the
-matching `staging-result`; both paths require exact deployment, artifact,
-owner, and host identity.
-Evidence persists first, then visible plan statuses synchronize. A synchronization
-failure keeps pending state for recovery instead of erasing the result.
-A latest deployment-bound STAGING failure is displayed as `Failed` immediately and
-supersedes an earlier pass; evidence for a superseded deployment is not current.
+| Option | Meaning |
+| --- | --- |
+| `--test ID` | Run this test, also if it passed before. Repeat it for several. Default: every `pre-review` test that has not passed in this cycle. |
+| `--artifact PATH` | File under test, for a `post-review` test at Level `runtime`. Required in unattended mode. Its SHA-256 is recorded and must be the same after the run. |
+| `--timeout-minutes N` | Time limit for each command, 1–1440; default 30 |
 
-`evidence tests` takes `{workItemId,cycleId,results:[...]}`; each row has the
-same individual fields and admission checks as `evidence test`. Duplicate IDs,
-incomplete outcomes and changed source/specification reject the transaction.
-Batching does not waive unit-first, owner/location, causal or deployment checks.
-Every unexecuted required row remains `NotRun`.
+- **Which tests.** Only automated tests at Location `local` that the agent owns.
+- **Order.** Unit tests come first. The other tests wait until all unit tests have
+  passed. Tests with the same command share one run.
+- **Execution.** The command runs in `/bin/sh`, or in `cmd.exe` on Windows, from the
+  root of the repository that holds the Test Plan. Exit code 0 is `Passed`. Any other
+  exit code and a timeout are `Failed`. Write `|` as `\|` in the table.
+- **Frozen candidate.** The run is refused with `STALE` if the candidate or the Test
+  Plan changed since `cycle start`. If a test changes files of the candidate, its
+  result is not recorded. Let tests write to paths that Git ignores.
 
-`evidence retain` takes `{workItemId,evidenceRef}` with a local `file:` reference
-and returns a checked `validation-evidence:<sha256>:<bytes>` reference. Retained
-content is bounded and sanitized. Retention proves availability/integrity, not
-that a test ran or passed; sanitization that removes required proof cannot
-satisfy admission. The ordinary CLI does not fetch remote evidence.
+The result has `runs`, with the exit code, the duration and the end of the output of
+each test, and `remaining`, with the reason for each test that did not run. Values that
+look like secrets are removed.
 
-`evidence show` takes `{workItemId,cycleId,testId}` and returns the exact test's
-current reduced status and retained observation history. Archived cycles are
-explicitly historical and their results do not grant current readiness or
-authority. Resets remain durable barriers; a late pre-reset result cannot
-restore an earlier passing selection.
+A pass proves that the command exited with 0 on this candidate, not that the test is a
+good one. Reviewers check that.
 
-For trusted in-process external execution, `claimOperationDispatch` is exported
-by `ai-sdlc-framework/operations`. It atomically validates and claims the exact
-prepared invocation, unique host-call binding and current authority before the
-host performs the effect. This is not an online CLI subcommand or permission
-grant. An already claimed or uncertain operation must be reconciled rather than
-redispatched.
+### Evidence commands
+
+| Command | Input | Purpose |
+| --- | --- | --- |
+| `evidence test` | `{workItemId,cycleId,testId,status,evidenceRef,expectedMet,owner,host}` and optional `artifactId,deploymentId,runId,operationId,eventId,activity` | Record the result of one test that `test run` cannot run |
+| `evidence tests` | `{workItemId,cycleId,results:[…]}` | Record several results together. One invalid row refuses all. |
+| `evidence show` | `{workItemId,cycleId,testId}` | Show the status and history of one test |
+| `evidence retain` | `{workItemId,evidenceRef}` with a local `file:` reference | Keep a cleaned copy of a report and return its `validation-evidence:` reference |
+| `evidence artifact` | `{workItemId,cycleId,artifactId,environment,sourceDigest,configDigest,buildRunId,name,artifactType,evidenceRef,status:"succeeded"}` with the repository, producer and content identities | Record a build artifact |
+
+- DEV evidence needs the current deployment, its artifact and a DEV permission.
+- STAGING evidence needs a finished operation (`operationId`) or a `staging-result`
+  decision (`eventId`) with the same deployment, artifact, owner and host. Each passing
+  test is a result. The completion of STAGING is a separate decision.
+- An artifact needs `artifactSha256`, or `artifactImmutableVersion` with
+  `artifactRetrievalContext`. A link alone is not enough. A provider adapter must
+  confirm that it exists and came from this candidate.
+- `evidence retain` proves that a report exists, not that a test passed.
+
+### handoff staging
+
+Returns the deployment, the candidate, the tests and the configured owner and location
+for STAGING. The owner is the `user`, an `agent`, the `provider` or an
+`external-system`, as the [configuration](#configuration) says.
+
+## Reviews
 
 ### Candidate Review through Copilot CLI `/review`
 
-Candidate Review execution is not an `sdlc` subcommand or an installed framework
-review skill. After required local tests pass, the framework presents GitHub
-Copilot CLI's built-in interactive `/review` command as the next action. The user
-invokes `/review`; the framework consumes the built-in code review agent's result.
-Deterministic `sdlc check` findings remain complementary structural evidence.
-
-The normalized result is applied as a receipt-bound `review-result` decision:
+In an ordinary session you start Copilot's built-in `/review` after the local tests
+pass. The framework has no command for it. The agent records the result that you
+confirm:
 
 ```json
 {
-  "workItemId":"wi-example",
-  "sessionId":"session-1",
-  "receiptId":"receipt-user-confirmation",
-  "input":"The complete captured user confirmation of the review result",
-  "kind":"review-result",
-  "effect":{
-    "cycleId":"cycle-current",
-    "candidateDigest":"candidate-sha256",
-    "testSpecDigest":"test-spec-sha256",
-    "configDigest":"configuration-revision",
-    "status":"Passed",
-    "evidenceRef":"copilot-cli:/review/session-reference",
-    "summary":"No blocking findings",
-    "blockingFindings":[],
-    "completedStage":"review"
+  "workItemId": "wi-example",
+  "sessionId": "session-1",
+  "receiptId": "receipt-user-confirmation",
+  "input": "The complete captured user confirmation of the review result",
+  "kind": "review-result",
+  "effect": {
+    "cycleId": "cycle-current",
+    "candidateDigest": "candidate-sha256",
+    "testSpecDigest": "test-spec-sha256",
+    "configDigest": "configuration-revision",
+    "status": "Passed",
+    "evidenceRef": "copilot-cli:/review/session-reference",
+    "summary": "No blocking findings",
+    "blockingFindings": [],
+    "completedStage": "review"
   }
 }
 ```
 
-The effect is submitted through `decision apply` with the captured complete user
-input and receipt. Status is `Passed`, `ChangesRequired`, or `Blocked`. Evidence
-is accepted only for the current candidate, test specification, and
-configuration after local tests pass. A blocking result returns work to Coding
-and cannot become `Passed` on the unchanged cycle without an explicit scoped
-override. Any subsequent
-implementation/test/configuration change starts a new cycle and invalidates the
-Review. An unchanged candidate reuses its current Review.
+The status is `Passed`, `ChangesRequired` or `Blocked`. A result counts only for the
+candidate, tests and configuration that were reviewed. Blocking findings lead back to
+Coding, and the fixed candidate needs a new cycle and a new review. The same answer can
+also permit the push, the pull request or the DEV deployment.
 
-The passing receipt-bound result is the explicit Review-completion confirmation.
-The same user response may authorize the implementation push, PR
-publication/update, or DEV action. An explicitly authorized `earlyDraft` action
-can precede candidate Review only when its actual source-vs-target Git diff
-contains registered documents/framework manifest files and no implementation
-content.
-The Review event projects the canonical built-in `/review` checkpoint; other
-Review/post-Review tests keep independent evidence and block completion when
-pending or failed.
+A document-only draft can be pushed before the code review with `earlyDraft: true`. The
+framework verifies from the Git diff that it contains only registered documents and
+manifests.
 
-`evidence artifact` takes `{workItemId,cycleId,artifactId,environment,sourceDigest,
-configDigest,buildRunId,name,artifactType,evidenceRef,status:"succeeded"}` plus
-the verified repository, producer, and content identities. Content requires
-either `artifactSha256` or a provider-proven `artifactImmutableVersion` with
-`artifactRetrievalContext`; a mutable locator alone is insufficient.
-Provider metadata must establish that the artifact is actually available and
-matches the selected candidate, checkout, hosted repository, full commit,
-configuration, and the complete producing execution (including connection,
-scope, run, and attempt) in its proven result.
-Historical producer records without that attempt proof remain readable but
-cannot make an artifact current. Artifact discovery is observation, not consent.
-`handoff staging` returns actual deployment/candidate/test details plus the
-effective STAGING owner/location and owner-specific execution guidance.
+### Automatic reviews
 
-### Exact external operations
+In unattended mode separate reviewer agents take the place of your approvals.
+`doc-review` is for documents and `candidate-review` for code. Both work the same way:
 
-The agent, not the local CLI, invokes authorized providers:
+1. **`prepare`** freezes the input and returns a `dispatchPlan`.
+2. The agent starts the reviewer with `dispatchPlan.prompt` exactly as returned.
+3. The hook sees the reviewer's answer.
+4. **`finalize`** records the verdict, if it matches that answer and the files have not
+   changed.
 
-Hosted configuration changes are external actions even though local framework
-configuration edits remain local. Hosted changes need a prepared intended
-target/version and verified causal result; a status label and evidence string
-alone cannot complete them. New hosted execution and environment-test results
-also require complete verified execution identity.
+**`status`** shows the latest reviews and any open attempt.
 
-1. `op prepare`: `{workItemId,sessionId,operationId?,action,request,
-   correlationKey,intent}`. Request is exact `{toolName,toolArgs,cwd}`.
-2. `op mark-dispatching --operation ID` **before** the provider call.
-3. The evaluator binds one matching managed call. A second call cannot consume
-   it. A user-directed call can still execute without this binding, but remains
-   unmanaged and cannot reuse the prepared operation as evidence.
-4. `op record`: `{workItemId,operationId,status,handle?,evidenceRef?,target?,
-   requestFingerprint?,expectedMet?,providerStatus?}`.
-5. `op reconcile` uses the same result shape after a **read-only** provider query.
+| Command | Input |
+| --- | --- |
+| `doc-review prepare` | `{workItemId,sessionId,scope,role?,parentSessionModel?,reviewer?}`. `scope` is `per-doc` with a `role`, or `final-3doc`. Also as `--scope` and `--role`. |
+| `candidate-review prepare` | `{workItemId,sessionId,reviewer,parentSessionModel?}` |
+| `doc-review finalize`, `candidate-review finalize` | `{workItemId,sessionId,attemptId,status,findingsCount,summary,effectiveModel,effectiveReasoningEffort,modelConfirmed,fallbackUsed,fallbackCategory?,fallbackReason?}` |
+| `doc-review status`, `candidate-review status` | `{workItemId,sessionId?}` |
 
-Operation IDs share the work-item record namespace. Preparation rejects
-`ID_CONFLICT` when an explicit ID belongs to another active or archived record,
-including a conflict, cycle or approval event; no ledger evidence is replaced.
-An existing operation ID is reusable only for the same exact request and action.
+**When `prepare` is allowed**
 
-A trusted host that propagates a unique call ID imports `prepareOperation`
-from `ai-sdlc-framework/operations` and passes its documented adapter
-contract and call ID as the third, in-process argument. The prepared record
-keeps a binding digest; the verified result must prove the same call ID.
-Neither `op prepare` JSON nor a hook payload can supply trusted host-call
-proof. Without it, a provider-proven request link is needed for a conclusive
-external result; a matching status or transcript remains uncertain.
+| Phase | Allowed review |
+| --- | --- |
+| Requirements, Test Plan, Technical Design | `per-doc` for the document of the phase |
+| Technical Design, after its full `per-doc` pass | `final-3doc` |
+| Coding | `per-doc` for each document that changed since its last review, then `final-3doc` |
+| Coding, after all `pre-review` tests passed and no document review is open | `candidate-review` |
 
-`op show --operation ID` retrieves the exact recovery metadata without dispatch.
-An `uncertain-retry` override may authorize a distinct replacement operation ID
-while the earlier operation remains visibly uncertain. It never erases that risk.
-The unresolved-operation check compares normalized outcomes, including omitted
-and explicit defaults. Older records use only their stored identity facts;
-abbreviated or ambiguous revision identities cannot prove a different effect.
-An explicitly local configuration edit remains distinct from a hosted change.
+Anything else returns `PHASE` or `EVIDENCE` and names what is missing. Results that the
+framework writes into the Test Plan do not count as a change.
 
-States: prepared → dispatching → submitted/running → succeeded/failed/cancelled.
-Missing handles, post-dispatch failures and lost responses are uncertain, never
-safe automatic retries. `not-started` needs a prepared operation, evidence and
-`dispatchAttempted:false`; a provider-backed non-dispatch result also needs
-the exact supported host call ID from preparation, not merely the framework
-operation ID. Terminal outcomes need exact target/fingerprint and
-supporting evidence. Provider failure needs `providerStatus`; a failed tool call
-alone does not prove failure of the remote effect.
+**Reviewer.** `reviewer` is `{agentType,rationale}`: a separate agent that suits the
+review, can read the files and returns its result. `dispatchPlan` names the model and
+effort: pass `dispatchModel` as `model` and `dispatchReasoningEffort` as
+`reasoning_effort`, and leave out a value that is null.
 
-Copilot hook payloads currently lack an attempt identifier for distinguishing
-delayed callbacks from identical retries. The post-tool hook therefore does not
-auto-attach returned run IDs to managed operations; it marks the dispatch
-uncertain and requires explicit provider-read reconciliation through
-`op reconcile`/`op record`.
+**Focused and full.** After findings the next `prepare` asks for a focused review of
+the findings and their fixes. Its pass permits a fresh full review. Only a full pass
+advances the work. For code, `full` covers the changed code, all commits since the
+merge base and everything they can affect, not the whole repository.
 
-Action fields include class, repositoryId, environment, target, configDigest,
-stages, monitorCapability, artifactId, testId, owner/host, sourceRef/targetRef/draft,
-PR source/target revisions, policyVersion, prRecordId, outOfScope/itemId,
-implicitEnvironments, externalPermission, preservesChanges, remoteUrlDigest,
-force and delete. Supported classes
-are listed in `src/policy.mjs`. The strict evaluator marks unknown executable
-forms as unsupported.
-The public hook marks them unmanaged internally and leaves execution to normal
-Copilot and host permissions without a framework veto.
-Normal implementation publication and remote environment operations in any
-phase additionally require current passing pre-Review evidence and an active,
-unrevoked/unexpired Review result. The narrow early-draft exception is explicit.
-For `git push`, action identity includes the actual remote, push-URL digest,
-bound source branch/revision, destination branch, and force/delete flags.
-Force/delete require separate scoped overrides.
-The supported managed push has exactly one configured remote, one resolved push
-URL and one explicit full branch refspec
-`refs/heads/source:refs/heads/destination`; implicit Git destination mapping,
-multiple destinations or tag/other namespaces are unsupported for managed use.
-Those forms are unsupported for managed publication credit; explicit user
-execution still falls through and must be reported as unmanaged.
-An `earlyDraft:true` push/PR action also requires `draft:true`, full immutable
-source/target commit IDs, and the exact document-only paths; preparation and the
-gate re-derive the Git diff from those commits rather than substituting a
-same-named local branch.
-For an early-draft push, the local tracking branch never proves the target
-revision on its own. A current trusted observation of the **push URL** must
-verify the intended `{branchRef,revision}` pair within 60 seconds; otherwise
-use the normal reviewed-candidate path. A cached branch from fetch URL A
-cannot justify a document-only shortcut to URL B even if both remotes now
-appear to have the same URL.
-For an early-draft PR, that proof instead belongs to the exact approved
-repository hosting the PR. A source fork's push URL cannot prove the hosted
-target branch's commit.
+**Comparison base of the code review.** The merge base with the default branch, from
+`defaultBranch` in the [configuration](#configuration) or from a provider adapter. The
+framework does not guess `main`. If the base is missing, the review is not prepared.
 
-### PR records
+**Changed documents.** The code review also lists every document that differs from the
+version approved for Coding, with both versions. The reviewer reports removed or
+weakened requirements and new contradictions.
 
-Trusted integrations can import `readArchivedPrFacts` from
-`ai-sdlc-framework/pr` with `{workItemId,factsId,sha256?}`. Supplying the
-SHA-256 of the original serialized bytes reads that exact immutable fact
-version. Omitting it reads the first archived compatibility snapshot, never
-the active facts. The result includes exact bytes, parsed facts and
-`historicalOnly:true`; retrieving history grants no current readiness.
+**Findings.** The reviewer returns at most 64 findings and 16 KiB. The framework
+removes text that looks like a credential and shortens entries over 4 KiB. If anything
+was left out, the next review covers the full scope again.
 
-- `pr prepare`: provider, connection, repositoryId, sourceRef, targetRef,
-  sourceRevision, targetRevision, remoteSourceRevision, draft, and `matches`
-  containing actual provider search facts (empty if no appropriate PR exists).
-  The hosted destination can be the selected fetch URL or its independently
-  verified push URL; consent and the prepared action must name that same
-  URL. For a first PR from a fork, both hosted target and source URLs need
-  independent trusted observations, not an already existing PR.
-  Reuses one appropriate match, blocks ambiguity, and returns publication intent.
-  Publication decisions retain their normal scope/lifetime semantics; once-only
-  authority cannot be reused by a second PR operation.
-- `pr create-result`: `{workItemId,pr,intentId,operationId}` after a recorded
-  create. Equal branch names in a fork require the exact prepared intent,
-  causally proven operation, and separately verified current source/hosted
-  repositories; an unverified legacy PR record cannot supply that proof.
-- `pr adopt`: `{workItemId,pr}` observes an existing PR without fabricating authority.
-- PR object: provider, connection, repositoryId, sourceRef, targetRef,
-  sourceRevision, targetRevision, draft, prId, url, state, evidenceRef; optional
-  autoMerge, scope, mergeRevision. State is active/merged/closed.
-- `pr update`: `{workItemId,prRecordId,policyVersion,sourceRevision,targetRevision,
-  requiredChecks,checks,providerEvidenceRef,reviewsSatisfied?,merged?,
-  mergeContext?,runMonitorRefs?}`. Each pipeline-backed check identifies id, status
-  (succeeded/failed/pending/cancelled/missing), sourceRevision/targetRevision or
-  mergeRevision, evidenceRef, the complete normalized execution `identity`, and
-  its derived runKey. Supplied monitor references are accepted only when they
-  resolve to that exact verified monitor; stored references are derived from the
-  exact immutable association for that check, not merely another check sharing
-  the same run. A mergeContext
-  supplies sourceRevision, targetRevision, mergeRevision and provider evidenceRef.
-- `pr evaluate`: `{workItemId,environment,repositoryId?,
-  localRepositoryPath?,remoteRepositoryURL?,prRecordId?,sourceRevision?,
-  targetRevision?,policyVersion?,policy?,requireArtifact?,artifactId?}`.
-  When `requireArtifact` is true, the actual local checkout path and hosted URL
-  must match the artifact currently selected for that environment; leaving
-  either out, using a superseded selection, or using an invalidated cycle
-  cannot grant readiness. PROD checks the current STAGING-selected artifact;
-  it does not create a separate PROD selection or grant deployment authority.
-  The CLI rechecks the checkout revision and selected Git fetch URL, reporting
-  stale evidence rather than accepting an artifact from an earlier HEAD or URL.
-  Policy contains required/validation/reviews/merge booleans. PROD always requires
-  current successful PR validation; DEV/STAGING apply configured prerequisites.
-  Provider `reviews` are separate from framework candidate Review via `/review`.
-  Facts older than one minute require a fresh provider read before dependent work.
+**Verdict and model in `finalize`**
 
-Readiness is not authority to publish, merge or deploy, and CI success is not an
-artifact. PR validation itself has no circular prior-validation prerequisite.
+- `status` is `Passed`, `ChangesRequired` or `Blocked`. The verdict, the number of
+  findings, the model and the effort must match what the hook saw.
+- Without a confirmed model, use `session-default` and `modelConfirmed: false`. Use the
+  same values for a `Blocked` review without an answer.
+- If Copilot refused the model or effort, repeat the same attempt as the hook or
+  `resume` says. Then set `fallbackUsed: true` with a `fallbackReason` and the
+  `fallbackCategory` that was recorded: `model-unavailable`, `effort-unavailable`,
+  `invalid-config` or `runtime-fallback`.
 
-### Pipeline monitoring (offline scheduler ledger)
+A passed code review completes the review step. It gives no permission to publish.
 
-`monitor attach` takes the normalized execution `identity`, origin
-(`framework`/`user-reported`), schedulerAvailable/readAvailable booleans, optional
-workItemId/cycleId/candidateDigest/environment, and reportingReceiptId for reports.
-Identity contains provider, connection, scopeRef, optional definitionRef,
-executionRef, and optional attemptRef.
-For a PR check, also provide prRecordId, checkId, sourceRevision, and targetRevision;
-these bind readiness to the actual PR/candidate rather than an unrelated run.
-`associationEvidenceRef` identifies the provider evidence for that relationship.
-No queue operation is performed.
-Capability values must be literal JSON booleans; truthy strings are rejected.
+#### Inline JSON
 
-- `associate`: `{runKey,workItemId,prRecordId,checkId,sourceRevision,
-  targetRevision,evidenceRef}`. Creates an immutable, conflict-checked PR/check
-  association for a run that was attached earlier without that context. It never
-  rewrites the monitor's original trigger origin.
-- `refresh-capabilities`: `{runKey,schedulerAvailable,readAvailable,evidenceRef}`.
-  Explicitly refreshes verified scheduler/read availability, invalidates stale
-  worker ownership, and returns a nonterminal run to pending or blocked state.
-  Reattaching a run does not silently upgrade capabilities.
-- `claim`: `{runKey,workerId,replaceInterrupted?}` → claimGeneration.
-- `begin-poll`: `{runKey,workerId,claimGeneration}`. Immediate first poll, at most
-  one in flight. A real non-null claimed worker and available scheduler/read
-  capabilities are required. Subsequent due times are anchored to the record's
-  `pollIntervalSeconds`: 300 seconds for new monitors, unchanged for existing
-  records. Slow reads advance to the first future slot without catch-up bursts.
-- `observe`: claim fields plus the complete execution identity and
-  status/evidenceRef or error.
-  Status: queued/running/waiting-approval/succeeded/failed/cancelled.
-- `link`: `{runKey,adapterId,observation,evidenceRef}`. The registered provider
-  adapter derives identity and the canonical URL from provider-native
-  observation data. Every normalized identity field must match the monitor.
-  Accessibility alone never verifies a link.
-- `notice`: `{runKey,deliveredRef?,noticeGeneration?}`. Render the
-  origin-aware notice. Delivery acknowledgement must include the generation
-  that was actually shown, so an older running notice cannot acknowledge an
-  unseen terminal notice.
-  If inline acknowledgment would exceed the 4096-byte monitor-record limit,
-  delivery is stored in an immutable receipt bound to that exact run identity
-  and notice generation. Public monitor reads include the verified receipt;
-  raw monitor JSON alone is not the complete delivery view in this case.
-- `interrupt`: `{runKey,reason}`. Disclose stopped host/access; replace claims
-  explicitly rather than letting old callbacks mutate the new worker's state.
-- `due`: read-only due-run list, with detectable gaps.
-- `prune`: `{runKey}` archives a terminal monitor only after its completion notice
-  was delivered; active or uncertain monitoring is retained.
-  Archival checks durable consumers without requiring unrelated retired
-  worktrees to remain on disk or on their former branches. Relevant unresolved
-  dependencies, missing records and recovery gaps still prevent archival.
+`doc-review`, `candidate-review` and delegated decisions accept `--input-json` with one
+JSON argument, so that the agent does not have to write a file. Put it last, in single
+quotes.
 
-See [Provider adapter extension guide](../integrations/provider-adapters.md) for the normalized
-identity contract, the built-in Azure DevOps observation shape, and requirements
-for adding another provider.
+| Shell | Notes |
+| --- | --- |
+| Bash | Write an apostrophe as `'\''` |
+| PowerShell 7.3 or later | Write an apostrophe as `''`. Use JSON escapes such as `\u2019` for curly quotes. |
+| Windows PowerShell 5.1, or a `.cmd` launcher | Not supported, because they change quotes. Use `--input-file`. |
 
-Use a recurring task in the actual agent host and its configured authorized
-provider tools. This CLI neither starts a timer nor inherits MCP access. A
-missing scheduler/read capability is blocked, never labeled active. Link errors
-do not stop available API status polling. Terminal notification remains durable.
+## Pull requests and external actions
 
-### Configuration and conflicts
+The agent performs these actions with your own tools. The CLI records what was
+permitted and what happened.
 
-Optional `.sdlc/config.json`:
+### Which commands need an adapter
+
+The CLI believes no statement about a server that it cannot verify. Such facts need a
+*trusted host*: a program that calls the framework with verifier functions for your
+provider.
+
+| Works with the installed CLI | Needs a trusted host |
+| --- | --- |
+| `pr description-prepare`, `pr runtime-report`, `op prepare`, `op show` | `repository observe`, `pr prepare`, `pr adopt`, `pr create-result`, `pr update`, a successful `op record` of a remote action, `evidence artifact`, a passing sign-off |
+
+Without a trusted host the agent opens the pull request with its own tools, and the
+framework does not follow it. To write one, see
+[Provider adapters](../integrations/provider-adapters.md) and
+[GitHub](../integrations/github-adapters.md).
+
+### External operations
+
+One operation stands for one external action, such as a push or a deployment.
+
+1. `op prepare`: `{workItemId,sessionId,operationId?,action,request,correlationKey,intent}`,
+   where `request` is the exact `{toolName,toolArgs,cwd}`.
+2. `op mark-dispatching --operation ID`, immediately before the call.
+3. The agent makes the call. The gate accepts exactly one matching call.
+4. `op record`: `{workItemId,operationId,status,handle?,evidenceRef?,target?,requestFingerprint?,expectedMet?,providerStatus?}`.
+5. `op reconcile`, with the same input, after a read-only query when the result was
+   unclear.
+
+`op show --operation ID` shows the record.
+
+- **States:** `prepared`, `dispatching`, `submitted`, `running`, then `succeeded`,
+  `failed` or `cancelled`. `not-started` needs proof that nothing was sent.
+- **A lost answer makes the operation uncertain.** Never repeat it. Query the provider
+  and reconcile. An override of the rule `uncertain-retry` permits a new operation; the
+  old one stays visible.
+- An operation ID belongs to one request. A different request returns `ID_CONFLICT`.
+- After Copilot's tool call returns, the operation is marked uncertain, because the hook
+  data cannot tell a late answer from a repeated call. Reconcile it.
+- A managed push has one remote, one push URL and one full
+  `refs/heads/source:refs/heads/target`. Force and delete need their own overrides.
+- Publishing code and every DEV, STAGING or PROD action need a passed code review of the
+  current candidate.
+
+**`action`** has a `class` and the fields that belong to it, such as `repositoryId`,
+`environment`, `target`, `sourceRef`, `targetRef`, `sourceRevision`, `artifactId`,
+`deploymentId`, `testId`, `owner`, `host`, `provider`, `pipeline` and `stages`.
+
+| Group | Classes |
+| --- | --- |
+| Local work | `read`, `bookkeeping`, `document`, `configuration`, `code`, `local-build`, `test` |
+| Publishing | `push`, `pr-create`, `pr-update`, `pr-validation`, `merge`, `auto-merge`, `policy-bypass` |
+| Delivery | `build`, `artifact`, `artifact-produce`, `pipeline`, `deploy`, `notification` |
+| Recommendations | `recommend-staging`, `recommend-prod` |
+| Not managed | `destructive`, `unknown` |
+
+### Pull request commands
+
+| Command | Purpose |
+| --- | --- |
+| `pr runtime-report` | Record how the running code was tested before the draft |
+| `pr description-prepare` | Render the pull request description |
+| `pr prepare` | Look for an existing pull request and prepare the publication |
+| `pr create-result` | Record the created pull request |
+| `pr adopt` | Record an existing pull request. This gives no permission. |
+| `pr update` | Record fresh checks, reviews and the merge state |
+| `pr evaluate` | Say whether the pull request is ready |
+
+**`pr runtime-report`**: `{repositoryId,attempt?:{status,reason?},cleanup?:{status,reason?,settles?,resolves?}}`
+
+Call it twice, after the code review passed:
+
+1. *Before the test creates anything:* `attempt.status: "Preparing"` and
+   `cleanup.status: "Unverified"`, with reasons that name the scenario and the cleanup
+   plan. The report ID that it returns opens a cleanup obligation.
+2. *After the test and the cleanup:* `attempt.status` is `Completed`, `Failed` or
+   `Blocked`. `cleanup.status` is `Passed`, `Failed`, `NotNeeded` or `Unverified`, with
+   `cleanup.settles` set to that report ID.
+
+- With only `{repositoryId}` it returns the stored report and any
+  `unresolvedCleanupReportId`.
+- Every status except `Completed`, `Passed` and `NotNeeded` needs a reason of one line
+  and at most 300 bytes.
+- A failed or unverified cleanup stays in every later description. To clear it, verify
+  that **all** test resources are gone and report `cleanup.status: "Passed"` with
+  `cleanup.resolves` and the `unresolvedCleanupReportId`, without `attempt`.
+- It returns the `section` for the description, `testingStatus`, `cleanupStatus`,
+  `runtimeReady` and `runtimeReport`. Only recorded test evidence for the reviewed
+  candidate makes the testing status a pass. The cleanup status is the agent's own
+  statement.
+
+**`pr description-prepare`**: `{workItemId,repositoryId,sourceRevision,class,body,descriptionVersion?,runtimeReportId?,draft?,removeRuntimeSection?}`
+
+Returns the body with the test section first and the requirements coverage last. `class`
+is `pr-create` or `pr-update`. An unattended draft needs `runtimeReportId` from the
+current report. Without a report, pass `draft: true`; an open cleanup is then still
+disclosed. An update replaces only the two generated sections, and needs the current
+body and `descriptionVersion`. After somebody marked the draft as ready, an update with
+`draft: false` keeps the test section, or removes it with `removeRuntimeSection: true`.
+See [the description handoff](../usage/evidence.md#6-authorized-pr-description-handoff).
+
+**`pr prepare`**: provider, connection, `repositoryId`, `sourceRef`, `targetRef`,
+`sourceRevision`, `targetRevision`, `remoteSourceRevision`, `draft` and `matches`, the
+pull requests that the provider found. It reuses one suitable match and stops when
+several fit. A pull request from a fork needs verified facts about both repositories.
+
+**`pr create-result`** takes `{workItemId,pr,intentId,operationId}`, and **`pr adopt`**
+takes `{workItemId,pr}`. The `pr` object has `provider`, `connection`, `repositoryId`,
+`sourceRef`, `targetRef`, `sourceRevision`, `targetRevision`, `draft`, `prId`, `url`,
+`state` (`active`, `merged` or `closed`) and `evidenceRef`; optional `autoMerge`,
+`scope` and `mergeRevision`.
+
+**`pr update`**: `{workItemId,prRecordId,policyVersion,sourceRevision,targetRevision,requiredChecks,checks,providerEvidenceRef,reviewsSatisfied?,merged?,mergeContext?,runMonitorRefs?}`.
+Each check has its ID, status, revisions, `evidenceRef` and the identity of its run.
+
+**`pr evaluate`** answers one of two questions:
+
+| Question | Input |
+| --- | --- |
+| Can this pull request be merged? | `purpose: "sign-off"`, `prRecordId`, `prId`, `repositoryId`, `localRepositoryPath`, `remoteRepositoryURL`, `sourceRevision`, `targetRevision`, `policyVersion`, and in unattended mode the current `runtimeReport` |
+| Can this candidate be deployed? | `environment`, and with `requireArtifact: true` also `localRepositoryPath` and `remoteRepositoryURL` |
+
+- An unattended sign-off also needs the reviewed candidate, passed `runtime` tests and
+  no open cleanup.
+- PROD always needs a validated pull request and uses the artifact that was tested in
+  STAGING.
+- Facts older than one minute must be read again.
+- "Ready" is an answer, not a permission.
+
+### repository observe
+
+Input: `{workItemId,repositoryId?,selectedRemoteName?,localRepositoryPath,remoteRepositoryURL,provider,connection,repositoryRef,revision,defaultBranchRef?,verifiedBranch?,observedAt,evidenceRef,adapterObservation?,pushURL?}`
+
+Records which hosted repository a Git remote belongs to. It checks the fetch URL, or
+with `pushURL: true` the push URL. If the two differ, each needs its own observation
+and its own permission. `verifiedBranch: {branchRef,revision}` states that a branch is
+at a commit. Two separate facts do not prove that.
+
+### Pipeline monitors
+
+The framework stores the state of a pipeline run. It starts no timer and calls no
+server. A scheduled task in your agent host does that with its own tools.
+
+| Command | Input and effect |
+| --- | --- |
+| `monitor attach` | `{identity,origin,schedulerAvailable,readAvailable,…}`. Starts a record. `identity` has `provider`, `connection`, `scopeRef`, `executionRef` and optional `definitionRef`, `attemptRef`. For a pull request check add `prRecordId`, `checkId`, `sourceRevision`, `targetRevision`. |
+| `monitor associate` | `{runKey,workItemId,prRecordId,checkId,sourceRevision,targetRevision,evidenceRef}`. Links a run to a pull request check later. |
+| `monitor refresh-capabilities` | `{runKey,schedulerAvailable,readAvailable,evidenceRef}`. Updates whether polling is possible. |
+| `monitor due` | Lists the runs that need a poll |
+| `monitor claim` | `{runKey,workerId,replaceInterrupted?}`. Reserves a run for one worker and returns `claimGeneration`. |
+| `monitor begin-poll` | `{runKey,workerId,claimGeneration}`. One poll at a time, every 300 seconds. |
+| `monitor observe` | The claim, the identity, and `status` with `evidenceRef`, or `error`. Status: `queued`, `running`, `waiting-approval`, `succeeded`, `failed`, `cancelled`. `--evidence-file FILE` attaches a report. |
+| `monitor link` | `{runKey,adapterId,observation,evidenceRef}`. Verifies the web link of the run through its adapter. |
+| `monitor notice` | `{runKey,deliveredRef?,noticeGeneration?}`. Returns the message for the user, or records that this message was shown. |
+| `monitor interrupt` | `{runKey,reason}`. Records that nobody polls any more. |
+| `monitor prune` | `{runKey}`. Archives a finished run after its notice was shown. |
+
+Without a scheduler or read access a monitor is `blocked`, never "active".
+
+## Configuration
+
+`.sdlc/config.json` is optional, except that an unattended run needs `defaultBranch`
+unless a provider adapter supplies it. The agent writes it when it is missing.
 
 ```json
 {
-  "schemaVersion":1,
-  "defaultBranch":"refs/heads/resolved-default",
-  "commands":[
-    {"command":"npm test","action":{"class":"test","environment":"local",
-      "testId":"T-01","owner":"agent","host":"local"}}
+  "schemaVersion": 1,
+  "defaultBranch": "refs/heads/main",
+  "commands": [
+    {"command": "npm test", "action": {"class": "test", "environment": "local",
+      "testId": "T-01", "owner": "agent", "host": "local"}}
   ],
-  "environments":{
-    "DEV":{"target":"resolved-dev-target","configDigest":"resolved-config-revision",
-      "allowedStages":["pre-production"],"pr":{"required":false,"validation":false}},
-    "STAGING":{"target":"resolved-staging-target",
-      "configDigest":"resolved-config-revision",
-      "allowedStages":["staging-deploy"],
-      "execution":{"owner":"user","locations":["secured-runner"]}}
+  "environments": {
+    "DEV": {"target": "reports-dev", "configDigest": "dev-config-revision",
+      "allowedStages": ["pre-production"], "pr": {"required": false, "validation": false}},
+    "STAGING": {"target": "reports-staging", "configDigest": "staging-config-revision",
+      "allowedStages": ["staging-deploy"],
+      "execution": {"owner": "user", "locations": ["secured-runner"]}}
   },
-  "environmentMappings":[
-    {"provider":"ci-provider","pipeline":"application-delivery",
-      "label":"pre-production","environment":"DEV",
-      "target":"resolved-dev-target",
-      "configDigest":"resolved-config-revision"}
+  "environmentMappings": [
+    {"provider": "ci-provider", "pipeline": "application-delivery",
+      "label": "pre-production", "environment": "DEV",
+      "target": "reports-dev", "configDigest": "dev-config-revision"}
   ],
-  "toolAdapters":[
-    {"toolName":"provider_exact_read_tool","match":{"action":"get"},
-      "action":{"class":"read"}}
+  "toolAdapters": [
+    {"toolName": "provider_exact_read_tool", "match": {"action": "get"},
+      "action": {"class": "read"}}
   ]
 }
 ```
 
-Commands match the **entire** command string, not a prefix. Tool adapters match
-the exact tool and declared selector fields. Configure them from verified provider
-schemas, not guessed tool names. Never label a DEV contact as local/read or omit
-implicit deployment stages. Deployment-capable actions must identify exactly one
-canonical DEV/STAGING/PROD environment. Provider-specific labels require an
-exact repository/provider/pipeline/target/configuration mapping; unresolved or
-conflicting labels remain unmanaged. Pipeline stages are separately checked
-against the resolved environment's `allowedStages`. Compatible local
-instructions take precedence; the agent surfaces semantic conflicts.
-STAGING execution owner is `user`, `agent`, `provider`, or `external-system`;
-locations are nonempty provider-defined identifiers. Missing policy is
-unresolved. A different owner/location requires an updated contract or an exact
-cycle-scoped `staging-execution-contract` override.
-
-`conflict add`: `{workItemId,id?,reason,scope?,references}` referencing both
-opposing rules. `conflict resolve`: `{workItemId,conflictId,eventId}` for the exact
-scoped override, or `correctionRef` for a verifiable actual configuration correction.
-Correction references use `repository:path@sha256:<current-content-digest>`.
-Unrelated operations may proceed; an override of one rule does not waive others.
-
-### Audit and conformance
-
-`audit format` with optional eventIds emits complete SDLC-Work-Item, SDLC-Event
-(base64url canonical sanitized event) and SDLC-Applied trailers. Commit through
-the agent's authorized Git tool with a meaningful subject/body.
-`audit record` verifies a full reachable commit ID and exact trailers.
-`audit replay` deduplicates member copies, detects digest/sequence conflicts and
-restores only recorded authority. Same-commit events are valid. Git cannot prove
-when code was written or recover unaudited local records that were lost.
-
-`check artifacts|state|history|evidence|all` emits all findings:
-Ordinary responses retain the complete existing JSON shape and exit code. An
-oversized response, or an explicit `--offset N --limit N` request, emits a page
-with the original aggregate `verdict`, `exitCode`, and `summary`, plus
-`findingsDigest`, `total`, `count`, `offset`, `nextOffset`, `omittedDigest`, and
-`findings`. Follow `detailCommand` until `nextOffset` is null. The page size
-shrinks automatically when necessary to stay within 256 KiB including the
-output newline. An individual finding larger than half that budget carries
-its rule, verdict, byte count, and digest instead of unsafe/unbounded text;
-the notice explicitly identifies this substitution. Digest and page counts
-describe the full finding set, never just the displayed page. A page with no
-visible violation does not change the full aggregate verdict or exit code.
-Credential-like or raw-payload fields in otherwise small legacy findings
-also use the digest-only representation.
-
-| Verdict | Exit contribution |
+| Key | Meaning |
 | --- | --- |
-| satisfied / not-applicable / authorized-deviation | 0 |
-| violation | 2 |
-| unverified | 3 |
-| error | 4 |
+| `defaultBranch` | Branch that pull requests target, as a full ref |
+| `commands` | What a command does. The whole command must match. |
+| `environments` | Target, configuration, allowed pipeline stages and pull request rules of DEV, STAGING and PROD |
+| `environments.STAGING.execution` | The STAGING execution contract: the owner (`user`, `agent`, `provider` or `external-system`) and the locations of the tests. A different owner or location needs a changed contract or a `staging-execution-contract` override for the cycle. |
+| `environmentMappings` | Which environment a provider's label means |
+| `toolAdapters` | What a tool call does, by exact tool name and fields |
 
-Aggregate precedence: error, violation, unverified, authorized-deviation,
-satisfied/not-applicable. Unknown required evidence never returns success.
-Plain external references remain declarations until actual provider evidence is
-supplied/rechecked; fixture tests do not certify live access. Markdown artifact
-checks use stable FR/AC headings and the documented test table (JSON test
-documents are also accepted). Semantic DoD quality and completeness of broad
-coverage claims require human/agent review.
+Take tool names and fields from the provider's documentation. A command or label that
+is not listed or is ambiguous stays unmanaged: it runs, but earns no credit.
 
-## Storage, limits and recovery boundaries
+## Check and audit
 
-Portable manifest: coordinator `.sdlc/work-items/<id>.json`.
-Machine-local data: `<COPILOT_HOME>/sdlc/runtime/{registry.json,sessions,
-work-items,pipeline-monitors}`. Per-work-item records are separate from the
-16-KiB checkpoint; snapshot-bearing decisions/events have 64-KiB limits while
-operations and ordinary records have 4-KiB
-limits. Validation-cycle records use the 256-KiB active-record budget rather
-than the 16-KiB checkpoint limit.
-There are at most 20 unresolved operations and 20 open blockers. Orientation
-summary is limited to 1.5 KiB. Immutable document snapshots and archived execution
-evidence are outside active context. Limits fail explicitly, never truncate.
+### check
 
-Locks use exclusive creation, host/PID/token ownership and bounded waits. Age
-alone never makes a lock reclaimable. Unverifiable ownership requires explicit
-recovery. Lock order is registry → work item → session. Writes use unique
-same-directory temporary files, file flush, atomic replacement and directory
-flush where supported. Unusual/network filesystem and power-loss guarantees
-are not inferred from ordinary process-crash tests.
+`check artifacts|state|history|evidence|all` returns every finding.
 
-The supported managed path is deterministic, not tamper-proof. Unregistered tool
-forms, real provider policies, host scheduling, external artifact retrieval and
-cross-platform integration must be verified where used. The framework will not
-invent that evidence or silently change targets to obtain a pass.
+| Verdict | Exit code |
+| --- | --- |
+| `satisfied`, `not-applicable`, `authorized-deviation` | 0 |
+| `violation` | 2 |
+| `unverified` | 3 |
+| `error` | 4 |
+
+The worst verdict decides, in the order error, violation, unverified. Missing evidence
+never counts as success.
+
+Large results come in pages, as with `status`; every page repeats the overall verdict.
+A finding that is too long or could contain a secret appears as a digest.
+`check KIND --finding N` returns its cleaned text in parts of up to 65,536 characters.
+
+`check` verifies structure: headings, IDs, tables and digests. Whether a requirement is
+sensible is for reviewers to judge.
+
+### audit format, record and replay
+
+- **`audit format`** `{eventIds?}` returns the `SDLC-Work-Item` and `SDLC-Event`
+  trailers for a commit message.
+- **`audit record --commit FULL_SHA`** verifies the commit and its trailers.
+- **`audit replay`** reads the trailers again and restores the decisions that they
+  hold.
+
+Records that were lost before they were committed cannot be restored. Git does not
+prove when code was written.
+
+## Hooks and the gate
+
+`hooks/sdlc.json` in the home folder connects Copilot to the framework. `hook EVENT`
+reads the event as JSON. The fields follow the
+[Copilot hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference).
+
+| Event | What the framework does |
+| --- | --- |
+| `sessionStart` | Decides the [mode](#unattended-mode) and gives the agent the state of its work |
+| `userPromptSubmitted` | Captures the message as a receipt |
+| `preToolUse` (`gate`) | Links a tool call to a prepared operation or review |
+| `postToolUse`, `postToolUseFailure` | Records answers of `ask_user`, reviewers and operations |
+| `preCompact`, `agentStop`, `sessionEnd` | Keeps the state for the next session |
+
+**The gate is advisory.** It gives credit to actions that it recognizes and blocks
+nothing. An unknown command, an error or a timeout falls through to Copilot's normal
+permissions. The hooks and the local records are not a security boundary against a
+program that can write to your files.
+
+### Unattended mode
+
+`sessionStart` reads the first message of the session from `initialPrompt` and decides
+the mode of that session:
+
+```text
+/sdlc-unattended [--reviewer-model ID] [--reviewer-effort LEVEL] [task]
+```
+
+| Part | Rule |
+| --- | --- |
+| `/sdlc-unattended` | The message must start with it. Upper and lower case are equal. Anywhere else, or as part of another word, it changes nothing. |
+| `--reviewer-model ID` | Model for the reviewers. Default: the model of the session. |
+| `--reviewer-effort LEVEL` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Default: that of the session. |
+| Task | Everything else. Without it the agent asks for the task. Options after the first word of the task belong to the task. |
+
+- In its window Copilot adds the text of the `sdlc-unattended` skill to the message. The
+  framework removes it again before it applies the rule.
+- A start without `initialPrompt` is attended. A resumed session is decided again from
+  the message that it is resumed with.
+- The mode is saved with the session, so `status` and `resume` show it after a
+  compaction. It is not saved anywhere else.
+- If a reviewer option is not valid, or Copilot refuses it when a review starts, that
+  review uses the model and effort of the session. The record gives the reason.
+
+## Storage and limits
+
+| Where | What |
+| --- | --- |
+| `.sdlc/work-items/<id>.json` in the repository | Portable manifest of a work item |
+| `.sdlc/config.json` in the repository | [Configuration](#configuration) |
+| `<home>/sdlc/runtime/` | Sessions, work items, records and monitors of this machine |
+
+| Limit | Value |
+| --- | --- |
+| Input of one command | 1 MiB |
+| Checkpoint; decision; operation or other record | 16 KiB; 64 KiB; 4 KiB |
+| Validation cycle; one stored evidence object | 256 KiB; 4 MiB |
+| Tests stored inside a cycle | 100 |
+| Open operations; open conflicts | 20; 20 |
+
+A command that exceeds a limit fails. It does not cut off data. Writes are atomic, and
+locks belong to one process. An old lock is not removed because of its age alone.
+Network file systems and power failures are not covered by the tests.

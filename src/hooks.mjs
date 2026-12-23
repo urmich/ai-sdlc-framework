@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { LIMITS, digest, fingerprint, id, now, object, requireThat, safeRecord, text } from './core.mjs';
 import { canonicalPath, immutableJson, readJson, updateJson } from './files.mjs';
-import { classifyTool, isReadOnlyHook, normalizeCommandHook,
+import { classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
   normalizeHook, publicHookInvocationEvents } from './gate.mjs';
 import { pruneWork, recordOperation } from './operations.mjs';
 import { currentCycle } from './authority.mjs';
@@ -9,6 +9,18 @@ import { invalidateCycleAssurance, invalidateEnvironmentAssurance, startCycle } 
 import { loadConfig } from './artifacts.mjs';
 import { resolveActionEnvironment } from './policy.mjs';
 import { matchHostInvocation } from './host-invocations.mjs';
+import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionStartContext, isAutonomousDocReviewActive,
+  docReviewStartupIsCurrent, extractDocReviewAttemptId, failOpenDocReviewAttempt,
+  markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, persistSessionGeneration,
+  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, unattendedGuide, withSessionStartupLock } from './doc-review.mjs';
+import { isHostContinuation, sessionMode, typedMessage } from './unattended.mjs';
+
+// Copilot runs the session-start and first-prompt hooks together, and both update
+// the session record. If either gave up, the session would silently start without
+// unattended mode or without the user's instruction. A busy disk can hold the lock for
+// a while. The time limits in assets/hooks/sdlc.json leave room for every wait.
+const SESSION_LOCK = { waitMs: 3000 };
+const HOST_ANSWER = /^\s*(?:User responded: )?The user is not available to respond\b/u;
 
 async function persistReceipt(store, input, captureProvenance) {
   object(input, ['sessionId', 'source', 'input', 'timestamp', 'pendingDecisionId', 'sourceRef'],
@@ -34,7 +46,7 @@ async function persistReceipt(store, input, captureProvenance) {
     await immutableJson(path.join(store.runtime, 'sessions', input.sessionId, 'receipts', `${receipt.id}.json`), receipt);
     session.lastReceiptId = receipt.id;
     return session;
-  });
+  }, SESSION_LOCK);
   return receipt;
 }
 
@@ -62,7 +74,7 @@ async function completeInputHookInvocation(store, event, hook) {
   });
 }
 
-export async function handleHook(store, event, payload) {
+export async function handleHook(store, event, payload, options = {}) {
   const rawNormalized = normalizeHook(payload);
   const sessionId = rawNormalized.sessionId;
   requireThat(sessionId, 'HOOK', 'Hook payload needs a session ID');
@@ -97,23 +109,59 @@ export async function handleHook(store, event, payload) {
     throw error;
   }
   if (['sessionStart', 'preCompact', 'sessionEnd'].includes(event)) {
-    await store.invalidateSession(sessionId, event);
-    if (event === 'sessionStart') return { additionalContext: 'AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with Copilot and host/external controls. Reported pipeline monitoring alone needs no development work item.' };
+    const startupToken = event === 'sessionStart' ? await markDocReviewStartup(store, sessionId) : null;
+    await store.invalidateSession(sessionId, event, startupToken ?
+      () => docReviewStartupIsCurrent(store, sessionId, startupToken) : undefined, SESSION_LOCK);
+    if (event === 'sessionStart') {
+      const settings = options.startup ?? sessionMode(payload?.initialPrompt);
+      let autoContext = '';
+      await withSessionStartupLock(store, sessionId, async () => {
+        await updateJson(store.sessionPath(sessionId), {
+          schemaVersion: 1,
+          revision: 0,
+          sessionId,
+          orientationGeneration: 1,
+          acknowledgedToken: null,
+        }, async session => {
+          if (!await docReviewStartupIsCurrent(store, sessionId, startupToken)) return session;
+          const credited = !(session.unmanagedInputHookRequests?.length ||
+            session.unmanagedInputHookOverflow);
+          const rawSource = typeof payload?.source === 'string' ? payload.source : undefined;
+          const result = applySessionStartupConfig(session, settings, {
+            source: rawSource ?? 'startup',
+            clock: store.clock,
+            credited,
+          });
+          if (result?.credited && result.activeGeneration) {
+            await persistSessionGeneration(store, sessionId, result.activeGeneration);
+            session.docReviewStartupToken = startupToken;
+          }
+          autoContext = autonomousSessionStartContext(session, unattendedGuide(store));
+          return session;
+        }, SESSION_LOCK);
+      }, { waitMs: 1000 });
+      if (autoContext && !await docReviewStartupIsCurrent(store, sessionId, startupToken)) autoContext = '';
+      const baseContext = 'AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with Copilot and host/external controls. Reported pipeline monitoring alone needs no development work item.';
+      return { additionalContext: `${baseContext}${autoContext}` };
+    }
     return {};
   }
   if (event === 'userPromptSubmitted') {
     const prompt = normalized.prompt;
     requireThat(typeof prompt === 'string', 'HOOK', 'userPromptSubmitted requires the actual user prompt');
+    if (isHostContinuation(prompt)) return {};
     const timestamp = typeof normalized.timestamp === 'number' ?
       new Date(normalized.timestamp).toISOString() :
       normalized.timestamp ?? now(store.clock);
-    await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: prompt, timestamp },
+    await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: typedMessage(prompt), timestamp },
       'supported-input-hook');
     return {};
   }
   if (event === 'postToolUse' && normalized.toolName === 'ask_user') {
     const result = normalized.toolResult?.textResultForLlm ?? normalized.toolResult?.text_result_for_llm;
     requireThat(typeof result === 'string', 'HOOK', 'Unsupported ask_user response payload; use a plain user prompt instead');
+    // Without a person, Copilot answers the question itself. That is not user input.
+    if (HOST_ANSWER.test(result) || isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId))) return {};
     await persistReceipt(store, { sessionId, source: 'ask_user', input: result },
       'supported-input-hook');
     return {};
@@ -168,6 +216,640 @@ export async function handleHook(store, event, payload) {
       status: 'uncertain',
     });
   }
+  const reviewTextFields = ['textResultForLlm', 'text_result_for_llm', 'content', 'text', 'output', 'message', 'summary'];
+  const reviewTextParts = value => Array.isArray(value) ? value
+    .map(item => typeof item === 'string' ? item : item?.text)
+    .filter(part => typeof part === 'string') : [];
+  const extractReviewTextSources = value => {
+    if (!value || typeof value !== 'object') return { groups: [[String(value ?? '')]], blocks: [] };
+    const groups = [];
+    const blocks = [];
+    let primaryField;
+    for (const field of reviewTextFields) {
+      const entry = value[field];
+      const parts = typeof entry === 'string' ? [entry] : reviewTextParts(entry);
+      if (parts.length) {
+        primaryField ??= field;
+        groups.push(parts);
+      }
+      if (Array.isArray(entry)) {
+        for (const item of entry) if (item && typeof item === 'object') blocks.push(item);
+      }
+    }
+    return { groups, blocks, primaryField };
+  };
+  const parseJsonObjectFromText = raw => {
+    if (typeof raw !== 'string') return null;
+    let candidate = raw.trim();
+    if (!candidate) return null;
+    const fence = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```\s*$/iu.exec(candidate);
+    if (fence) candidate = fence[1].trim();
+    if (!candidate.startsWith('{') || !candidate.endsWith('}')) return null;
+    try {
+      const parsed = JSON.parse(candidate);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  const VALID_VERDICTS = new Set(['Passed', 'ChangesRequired', 'Blocked']);
+  const NONTERMINAL_REVIEW_STATUSES = new Set(['running', 'pending', 'queued', 'started']);
+  const FAILED_REVIEW_STATUSES = new Set(['failed', 'error', 'cancelled', 'canceled', 'timed_out', 'timeout']);
+  const COMPLETED_REVIEW_STATUSES = new Set(['completed', 'done', 'finished', 'success', 'succeeded', 'idle']);
+  const reviewExecutionState = value => {
+    const status = typeof value === 'string' ? value.toLowerCase() : '';
+    if (NONTERMINAL_REVIEW_STATUSES.has(status)) return 'running';
+    if (FAILED_REVIEW_STATUSES.has(status)) return 'failed';
+    if (status === 'interrupted') return 'interrupted';
+    if (COMPLETED_REVIEW_STATUSES.has(status)) return 'completed';
+    return null;
+  };
+  const isUnsuccessfulReviewState = state => state === 'failed' || state === 'interrupted';
+  const hasDeclaredVerdict = value => value?.verdict !== undefined || VALID_VERDICTS.has(value?.status);
+  const hasReviewFields = value => hasDeclaredVerdict(value) ||
+    value?.findingsCount !== undefined || value?.findings !== undefined;
+  const structuredReviewStates = value => [
+    reviewExecutionState(value?.status), ...(value?.background === true ? ['running'] : []),
+  ].filter(Boolean);
+  const transportAliases = {
+    agentId: ['agent_id', 'agentId'],
+    agentType: ['agent_type', 'agentType'],
+    model: ['model'],
+    reasoningEffort: ['reasoning_effort', 'reasoningEffort'],
+  };
+  const nativeFields = new Map(Object.entries(transportAliases).flatMap(([field, aliases]) =>
+    aliases.map(alias => [alias.toLowerCase(), field])));
+  nativeFields.set('reasoning effort', 'reasoningEffort');
+  nativeFields.set('effort', 'reasoningEffort');
+  nativeFields.set('status', 'status');
+  const reportedValues = (sources, field) => sources.flatMap(source =>
+    transportAliases[field].map(alias => source?.[alias]).filter(value => value !== undefined));
+  const agreesWith = (reported, expected) => reported.every(value =>
+    typeof value === 'string' && value.length > 0 && value === (expected ?? reported[0]));
+  const nativeTurnFrame = /^(?:\r?\n)*\[Turn 0\](?:\r?\n([\s\S]*))?$/u;
+  const readNativeReviewTransport = raw => {
+    if (typeof raw !== 'string') return null;
+    const text = raw.trim();
+    const shortAck = /^(?:Agent )?(?:started|running|dispatched) in background \(\s*agent_id:\s*([A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127})\s*\)[.!]?$/iu.exec(text) ??
+      /^Agent started in background with agent_id: ([A-Za-z0-9:-](?:[A-Za-z0-9._:-]{0,126}[A-Za-z0-9:-])?)\.(?:\s|$)/u.exec(text);
+    if (shortAck) return {
+      fields: { agentId: shortAck[1] }, ack: true, status: 'running',
+      executionStates: ['running'], invalid: false, diagnostics: [],
+    };
+    const ack = /^Agent moved to background \(([^()\r\n]*)\)\. The agent is actively working \(([^()\r\n]*)\)/u.exec(text);
+    const collection = !ack && /^Agent (is [^\r\n.]+|completed|failed)\. ((?=[\w ]+:)[^\r\n]+)(?:\r?\n([\s\S]*))?$/u.exec(text);
+    if (!ack && !collection) return null;
+    const prefix = collection?.[1]?.replace(/^is /u, '');
+    const prefixStatus = ack || /^(?:(?:currently|actively) )?working\b/u.test(prefix ?? '') ?
+      'running' : prefix?.split(/[\s(]/u, 1)[0];
+    const executionStates = [reviewExecutionState(prefixStatus)];
+    const fields = {};
+    const diagnostics = [];
+    let invalid = false;
+    const header = ack ? `${ack[1]}, ${ack[2]}` : collection[2];
+    for (const part of header.split(',')) {
+      const match = /^\s*([\w ]+):[ \t]*(.*)$/u.exec(part);
+      if (!match) continue;
+      const name = match[1].trim().toLowerCase();
+      const rawValue = match[2];
+      const value = rawValue.trim();
+      if (['error', 'reason', 'message'].includes(name)) diagnostics.push(value);
+      const field = nativeFields.get(name);
+      if (!field) continue;
+      const pattern = field === 'agentId' ? /^[A-Za-z0-9._:-]{1,128}$/u :
+        field === 'model' ? /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u : /^[\w.-]+$/u;
+      if (Object.hasOwn(fields, field) || !pattern.test(value)) invalid = true;
+      fields[field] = field === 'status' ? value.toLowerCase() : value;
+      if (field === 'status') executionStates.push(reviewExecutionState(value));
+    }
+    if (!fields.agentId || (collection && (!fields.agentType || !reviewExecutionState(fields.status)))) invalid = true;
+    if (ack && Object.hasOwn(fields, 'status') && !reviewExecutionState(fields.status)) invalid = true;
+    const turn = nativeTurnFrame.exec(collection?.[3] ?? '');
+    const terminalCollection = (collection?.[1] === 'completed' && COMPLETED_REVIEW_STATUSES.has(fields.status)) ||
+      (/^is idle(?: \([^\r\n]+\))?$/u.test(collection?.[1] ?? '') && fields.status === 'idle');
+    return {
+      fields, ack: Boolean(ack), status: ack ? 'running' : fields.status, executionStates, invalid,
+      body: turn ? turn[1] ?? '' : undefined, diagnostics, terminalCollection,
+    };
+  };
+  const startsJsonEnvelope = text => /^(?:\{|```(?:json)?(?:\s|$))/iu.test(text.trimStart());
+  const finishJsonEnvelope = (parts, end, text) => {
+    if (!startsJsonEnvelope(text) || parseJsonObjectFromText(text)) return end;
+    let candidate = text;
+    for (let index = end; index < parts.length; index++) {
+      candidate += `\n${parts[index]}`;
+      if (parseJsonObjectFromText(candidate)) return index + 1;
+    }
+    return end;
+  };
+  const nextReviewTextPart = (parts, start) => parts.findIndex((part, index) => index >= start && part.trim());
+  const partitionReviewText = parts => {
+    const first = nextReviewTextPart(parts, 0);
+    if (first < 0) return { text: parts.join('\n'), native: null, supplemental: [] };
+    let end = first + 1;
+    let text = parts.slice(0, end).join('\n');
+    let native = readNativeReviewTransport(text);
+    let diagnostic;
+    // Only an incomplete JSON object or a native turn frame consumes continuation blocks.
+    if (native && !native.ack) {
+      const next = nextReviewTextPart(parts, end);
+      if (native.body === undefined && nativeTurnFrame.test(parts[next] ?? '')) {
+        end = next + 1;
+        text = parts.slice(0, end).join('\n');
+        native = readNativeReviewTransport(text);
+      }
+      if (native.body !== undefined) {
+        if (!native.body.trim()) {
+          const body = nextReviewTextPart(parts, end);
+          if (body >= 0) {
+            end = body + 1;
+            text = parts.slice(0, end).join('\n');
+            native = readNativeReviewTransport(text);
+          }
+        }
+        const bodyEnd = finishJsonEnvelope(parts, end, native.body);
+        if (bodyEnd > end) {
+          end = bodyEnd;
+          text = parts.slice(0, end).join('\n');
+          native = readNativeReviewTransport(text);
+        }
+      } else if (native.executionStates.includes('failed') && native.diagnostics.length === 0 && next >= 0 &&
+          !startsJsonEnvelope(parts[next]) && !readNativeReviewTransport(parts[next])) {
+        diagnostic = parts[next];
+        end = next + 1;
+      }
+    } else if (!native) {
+      end = finishJsonEnvelope(parts, end, text);
+      text = parts.slice(0, end).join('\n');
+    }
+    return { text, native, diagnostic, supplemental: parts.slice(end) };
+  };
+  const failureAliases = ['cause', 'error', 'toolError', 'detail', 'reason'];
+  const readReviewFailure = (roots, {
+    metadataAliases = [], textGroups = [], blocks = [], ackAliasMetadataOnly = false, rootsAreAliases = false,
+    readDiagnostics = true,
+  } = {}) => {
+    const sources = [];
+    const executionStates = [];
+    const messages = new Set();
+    const visitedByRole = { plain: new Map(), block: new Map(), alias: new Map() };
+    let invalid = false;
+    const visit = (value, includeText, role = 'plain') => {
+      const visitChild = child => visit(child, includeText);
+      const visitSameRole = child => visit(child, includeText, role);
+      if (typeof value === 'string') {
+        const native = readNativeReviewTransport(value);
+        if (native) {
+          sources.push(native.fields);
+          executionStates.push(...native.executionStates);
+          invalid ||= native.invalid;
+          if (!ackAliasMetadataOnly && native.executionStates.includes('failed')) native.diagnostics.forEach(visitChild);
+          return;
+        }
+        const parsed = parseJsonObjectFromText(value);
+        if (parsed) return visitSameRole(parsed);
+        if (includeText && value.trim()) messages.add(value.trim());
+        return;
+      }
+      if (!value || typeof value !== 'object') return;
+      const states = structuredReviewStates(value);
+      const declaredVerdict = hasDeclaredVerdict(value);
+      if (declaredVerdict) includeText = false;
+      const visited = visitedByRole[role];
+      const previous = visited.get(value);
+      if (previous === true || previous === includeText) return;
+      visited.set(value, includeText);
+      if (Array.isArray(value)) return value.forEach(visitSameRole);
+      failureAliases.forEach(field => visit(value[field], includeText, 'alias'));
+      // A statusless verdict cannot establish transport metadata, but its nested blocks can veto it.
+      if (!declaredVerdict || states.length || role === 'block' || ackAliasMetadataOnly) sources.push(value);
+      if (ackAliasMetadataOnly) return;
+      // Alternate representations can contradict the failure but cannot classify it.
+      let primary = true;
+      for (const field of reviewTextFields) {
+        if (role === 'block' && field === 'text') continue;
+        const entry = value[field];
+        if (typeof entry !== 'string' && (!entry || typeof entry !== 'object')) continue;
+        if (Array.isArray(entry) && !entry.length) continue;
+        const parts = reviewTextParts(entry);
+        if (parts.length) {
+          visitTextParts(parts, includeText && primary);
+          entry.forEach(visitBlockMetadata);
+        } else {
+          visit(entry, includeText && primary);
+        }
+        primary = false;
+      }
+    };
+    const visitTextParts = (parts, includeText) => {
+      while (parts.length) {
+        const part = partitionReviewText(parts);
+        visit(part.text, includeText);
+        visit(part.diagnostic, includeText);
+        parts = part.supplemental;
+        includeText = false;
+      }
+    };
+    const visitBlockMetadata = item => {
+      if (item && typeof item === 'object') visit(item, false, typeof item.text === 'string' ? 'block' : 'plain');
+    };
+    roots.forEach(root => visit(root, readDiagnostics && !ackAliasMetadataOnly, rootsAreAliases ? 'alias' : 'plain'));
+    metadataAliases.forEach(alias => visit(alias, false, 'alias'));
+    textGroups.forEach(parts => visitTextParts(parts, false));
+    blocks.forEach(visitBlockMetadata);
+    return { sources, executionStates, text: [...messages].join(': '), invalid };
+  };
+  const adviseReviewFallback = async failed => {
+    await store.clearAssurancePending(session.workItemId, assuranceToken);
+    const model = failed.fallbackModel ? `model=${failed.fallbackModel}` : 'no model override';
+    return {
+      additionalContext: `Automatic document review ${failed.attemptId} encountered ${failed.fallbackCategory}. Retry this attempt once with ${model}, no reasoning_effort override, and the same complete prompt. Finalize with fallbackUsed=true, fallbackCategory=${failed.fallbackCategory}, and fallbackReason. A failed retry is Blocked.`,
+    };
+  };
+  const settleReviewRuntimeFailure = async (error, correlation) => {
+    const failed = await failOpenDocReviewAttempt(store, session.workItemId, sessionId, error, correlation);
+    if (failed?.retryFallback) return adviseReviewFallback(failed);
+    if (failed?.blocked) {
+      await store.clearAssurancePending(session.workItemId, assuranceToken);
+      return {
+        additionalContext: `Automatic document review attempt ${failed.attemptId} failed at runtime and was recorded as Blocked; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
+      };
+    }
+    if (failed?.queuedForRecovery) {
+      return {
+        additionalContext: `Automatic document review attempt ${failed.attemptId} failed while recovery was in progress; the failure was durably queued and will be settled during sdlc resume before delegated advancement is permitted.`,
+      };
+    }
+    return null;
+  };
+  const normalizeReviewEnvelope = (result, { collectionAgentId, dispatch, isBackgroundMode }) => {
+    const { groups: [primaryParts = [], ...alternateGroups], blocks, primaryField } =
+      extractReviewTextSources(result);
+    const { text: primaryText, native: nativeEnvelope, diagnostic, supplemental: trailingParts } =
+      partitionReviewText(primaryParts);
+    const hostText = [result?.textResultForLlm, result?.text_result_for_llm]
+      .find(value => typeof value === 'string');
+    const native = nativeEnvelope?.ack === !collectionAgentId ? nativeEnvelope : null;
+    const matchesCollection = Boolean(collectionAgentId && native?.fields.agentId === collectionAgentId);
+    const parsedEnvelope = parseJsonObjectFromText(native ?
+      (matchesCollection ? native.body : null) : primaryText);
+    const outerStatus = typeof result?.status === 'string' ? result.status : '';
+    const innerStatus = typeof parsedEnvelope?.status === 'string' ? parsedEnvelope.status : '';
+    const structuredStatus = outerStatus.toLowerCase();
+    const outerExecutionState = reviewExecutionState(outerStatus);
+    const failureCallback = event === 'postToolUseFailure';
+    const innerExecutionState = native ? null : reviewExecutionState(innerStatus);
+    const innerAcknowledgment = innerExecutionState === 'running' ||
+      (!nativeEnvelope && parsedEnvelope?.background === true);
+    const acknowledgedRunning = result?.background === true || innerAcknowledgment;
+    const statuses = [outerStatus, nativeEnvelope?.status, !native && innerStatus, acknowledgedRunning && 'running']
+      .filter(Boolean).map(status => status.toLowerCase());
+    const statusLower = statuses.find(status => FAILED_REVIEW_STATUSES.has(status)) ??
+      statuses.find(status => reviewExecutionState(status)) ?? '';
+    const executionState = reviewExecutionState(statusLower);
+    const outerHostFailure = isUnsuccessfulReviewState(outerExecutionState);
+    const innerHostFailure = isUnsuccessfulReviewState(innerExecutionState);
+    const nativeFailure = native?.executionStates.some(isUnsuccessfulReviewState) === true;
+    const outerAgentId = result?.agent_id ?? result?.agentId;
+    const echoedCollection = Boolean(collectionAgentId && outerAgentId === collectionAgentId);
+    const wrappedReviewFields = !native && hasReviewFields(parsedEnvelope);
+    const resultDeclaresVerdict = hasDeclaredVerdict(result);
+    const parsedDeclaresVerdict = hasDeclaredVerdict(parsedEnvelope);
+    const primaryIds = reportedValues(nativeEnvelope ? [] : [parsedEnvelope], 'agentId');
+    // An explicit execution status is transport metadata even when the envelope carries a verdict.
+    const structuredPrimary = !nativeEnvelope && parsedEnvelope && (innerExecutionState || innerAcknowledgment ||
+      (!parsedDeclaresVerdict &&
+        Object.values(transportAliases).some(aliases => aliases.some(alias => Object.hasOwn(parsedEnvelope, alias)))));
+    const correlatedOuterCompletion = !failureCallback && outerExecutionState === 'completed';
+    const correlatedNativeCompletion = matchesCollection && !native.invalid &&
+      native.executionStates[0] === 'completed' && COMPLETED_REVIEW_STATUSES.has(native.status);
+    const correlatedCompletion = correlatedOuterCompletion || correlatedNativeCompletion ||
+      (!failureCallback && innerExecutionState === 'completed');
+    // A wrapper or a saved collection handle separates outer model metadata from the verdict.
+    const unreportedTransportCompletion = !failureCallback && outerExecutionState === null &&
+      (wrappedReviewFields || (Boolean(collectionAgentId) && hasReviewFields(result)));
+    // Only the primary host envelope can supply a collectable handle.
+    const parsedAck = innerAcknowledgment || !parsedDeclaresVerdict ? parsedEnvelope : null;
+    const effectiveAgentId = nativeEnvelope?.fields.agentId ?? outerAgentId ??
+      parsedAck?.agent_id ?? parsedAck?.agentId ?? null;
+    const backgroundDispatch = !collectionAgentId && (!executionState || executionState === 'running') && (
+        executionState === 'running' ||
+        (isBackgroundMode && !resultDeclaresVerdict && !parsedDeclaresVerdict &&
+          typeof effectiveAgentId === 'string' &&
+          (result?.background === true || parsedEnvelope?.background === true || !primaryText.trim() ||
+            Boolean(parsedEnvelope) || /\b(?:started|running|dispatched) in background\b/iu.test(primaryText)))
+      );
+    const structuredHostResult = outerExecutionState !== null ||
+      (Boolean(outerAgentId) && (Boolean(collectionAgentId) || result.background === true));
+    const wrappedResult = hostText !== undefined || nativeEnvelope || backgroundDispatch || structuredHostResult ||
+      wrappedReviewFields || structuredPrimary;
+    const explicitHostFailure = outerHostFailure || innerHostFailure || nativeFailure;
+    const includeResultFailure = explicitHostFailure || (failureCallback && !resultDeclaresVerdict);
+    const readResultAliasDiagnostics = wrappedResult || includeResultFailure;
+    const validateOuterTransport = readResultAliasDiagnostics || unreportedTransportCompletion;
+    const resultFailureAliases = failureAliases.map(field => result?.[field]);
+    const wrappedFailureAliases = !nativeEnvelope && parsedEnvelope ?
+      failureAliases.map(field => parsedEnvelope[field]) : [];
+    // Statusless verdicts do not establish transport identity, but their wrapper metadata can veto it.
+    const decodedText = !nativeEnvelope && parsedEnvelope ?
+      extractReviewTextSources(parsedEnvelope) : { groups: [], blocks: [] };
+    const nativeModel = matchesCollection ? native.fields.model : undefined;
+    const outerReportedModel = correlatedCompletion || unreportedTransportCompletion ? result?.model : undefined;
+    const terminalReportedModel = nativeModel ?? outerReportedModel ??
+      (structuredPrimary ? parsedEnvelope.model : undefined);
+    const primaryFailure = readReviewFailure(includeResultFailure ? [primaryText, diagnostic] : [], {
+      readDiagnostics: !resultDeclaresVerdict || (primaryField !== 'message' && primaryField !== 'summary'),
+    });
+    const errors = readReviewFailure([
+      payload?.error, payload?.toolError, payload?.reason,
+      ...(readResultAliasDiagnostics ? resultFailureAliases : []),
+      ...(innerHostFailure ? wrappedFailureAliases : []),
+    ], {
+      metadataAliases: innerHostFailure ? [] : wrappedFailureAliases,
+      rootsAreAliases: true,
+      readDiagnostics: failureCallback || explicitHostFailure,
+    });
+    const inspectAcknowledgment = !collectionAgentId && (backgroundDispatch || acknowledgedRunning);
+    // Supplemental metadata can veto a verdict or handle, but cannot supply a rejection reason.
+    const supplemental = readReviewFailure([], {
+      metadataAliases: readResultAliasDiagnostics ? [] : resultFailureAliases,
+      textGroups: [trailingParts, ...alternateGroups, ...decodedText.groups],
+      blocks: [...blocks, ...decodedText.blocks],
+    });
+    const primarySources = [
+      ...(validateOuterTransport ? [result] : []),
+      ...(nativeEnvelope ? [nativeEnvelope.fields] : structuredPrimary ? [parsedEnvelope] : []),
+      ...primaryFailure.sources,
+    ];
+    const supplementalSources = [
+      ...supplemental.sources,
+      ...errors.sources,
+    ];
+    const reportedStates = ({ executionStates, sources }) =>
+      [...executionStates, ...sources.flatMap(structuredReviewStates)].filter(Boolean);
+    const errorStates = reportedStates(errors);
+    const supplementalStates = [...reportedStates(supplemental), ...errorStates];
+    // The notification rules out success or running but does not override a reported interruption.
+    const callbackInterrupted = (executionState ?? (errorStates.includes('interrupted') ? 'interrupted' : null)) ===
+      'interrupted';
+    const callbackState = failureCallback ? (callbackInterrupted ? 'interrupted' : 'failed') : null;
+    const primaryStates = new Set([
+      callbackState,
+      outerExecutionState,
+      innerExecutionState,
+      ...(acknowledgedRunning ? ['running'] : []),
+      ...(nativeEnvelope?.executionStates ?? []),
+      ...primaryFailure.executionStates,
+      ...primarySources.flatMap(structuredReviewStates),
+    ].filter(Boolean));
+    const executionStates = new Set([...primaryStates, ...supplementalStates]);
+    const allowsExecutionState = expected =>
+      executionStates.size === 0 || (executionStates.size === 1 && executionStates.has(expected));
+    const matchesTransport = (sources, additionalIds = [], expectedModel = dispatch?.model) =>
+      agreesWith([...reportedValues(sources, 'agentId'), ...additionalIds], collectionAgentId) &&
+      agreesWith(reportedValues(sources, 'agentType'), dispatch?.agentType) &&
+      agreesWith(reportedValues(sources, 'model'), expectedModel) &&
+      agreesWith(reportedValues(sources, 'reasoningEffort'), dispatch?.effort);
+    const primaryCollectionUnambiguous = !nativeEnvelope?.invalid && primaryStates.size <= 1 &&
+      agreesWith([...reportedValues(primarySources, 'agentId'), ...primaryIds], collectionAgentId) &&
+      agreesWith(reportedValues(primarySources, 'model'));
+    const primaryCompletion = (correlatedCompletion && primaryStates.has('completed')) ||
+      (unreportedTransportCompletion && primaryStates.size === 0);
+    // An exact completed collection's independently wrong model still blocks if echoed in supplemental metadata.
+    const primaryModelMismatch = Boolean(collectionAgentId && primaryCollectionUnambiguous && primaryCompletion &&
+      typeof dispatch?.model === 'string' && typeof terminalReportedModel === 'string' &&
+      dispatch.model !== terminalReportedModel && matchesTransport(primarySources, primaryIds, terminalReportedModel));
+    const allSources = [...primarySources, ...supplementalSources];
+    const identitiesAgree = matchesTransport(allSources, primaryIds);
+    // Explicit ACK aliases can veto a handle but cannot classify a terminal response.
+    const ackMetadata = inspectAcknowledgment && !failureCallback ?
+      readReviewFailure([...resultFailureAliases, ...wrappedFailureAliases], { ackAliasMetadataOnly: true }) : null;
+    const ackSources = [...supplementalSources, ...(ackMetadata?.sources ?? [])];
+    const ackAliasVeto = ackMetadata && (ackMetadata.invalid ||
+      !matchesTransport(ackSources) ||
+      Object.keys(transportAliases).some(field => {
+        const aliases = reportedValues(ackSources, field);
+        return aliases.length > 0 && !agreesWith([
+          ...reportedValues(primarySources, field), ...(field === 'agentId' ? primaryIds : []), ...aliases,
+        ]);
+      }) ||
+      [...ackMetadata.executionStates, ...ackMetadata.sources.flatMap(structuredReviewStates)]
+        .some(state => state !== 'running'));
+    const supplementalAgrees = primaryModelMismatch ?
+      matchesTransport(allSources, primaryIds, terminalReportedModel) : matchesTransport(supplementalSources);
+    const expectedState = callbackState ?? executionState ??
+      (backgroundDispatch ? 'running' : hasReviewFields(result) || hasReviewFields(parsedEnvelope) ? 'completed' : null);
+    const supplementalVeto = errors.invalid || supplemental.invalid || ackAliasVeto ||
+      supplementalStates.some(state => state !== expectedState) ||
+      !supplementalAgrees ||
+      (!identitiesAgree && matchesTransport(primarySources, primaryIds));
+    const identityMatches = !nativeEnvelope?.invalid && !primaryFailure.invalid && !supplementalVeto &&
+      executionStates.size <= 1 && identitiesAgree;
+    const verdicts = [result?.verdict, parsedEnvelope?.verdict,
+      ...[outerStatus, innerStatus].filter(status => VALID_VERDICTS.has(status))]
+      .filter(value => value !== undefined);
+    const counts = [result?.findingsCount, parsedEnvelope?.findingsCount]
+      .filter(value => value !== undefined);
+    const outerFindings = result?.findings;
+    const innerFindings = parsedEnvelope?.findings;
+    const findings = outerFindings === undefined ? innerFindings : innerFindings === undefined ? outerFindings :
+      Array.isArray(outerFindings) && Array.isArray(innerFindings) &&
+      outerFindings.length === innerFindings.length &&
+      outerFindings.every((finding, index) => finding === innerFindings[index]) ? outerFindings : null;
+    const [status] = verdicts;
+    const [findingsCount] = counts;
+    const verdict = identityMatches && allowsExecutionState('completed') &&
+      VALID_VERDICTS.has(status) && verdicts.every(value => value === status) &&
+      Number.isSafeInteger(findingsCount) && findingsCount >= 0 &&
+      counts.every(value => value === findingsCount) &&
+      (status !== 'Passed' || findingsCount === 0) &&
+      (status !== 'ChangesRequired' || findingsCount > 0) ?
+      { status, findingsCount, ...(findings !== undefined ? { findings } : {}) } : null;
+    // A correlated terminal model can invalidate an inherited dispatch without confirming the effective model.
+    const terminalModel = dispatch?.model === null && verdict && !failureCallback && !backgroundDispatch &&
+      terminalReportedModel !== undefined ? {
+        value: terminalReportedModel,
+        canConfirm: nativeModel !== undefined ?
+          native.terminalCollection && !native.diagnostics.length &&
+            (!outerStatus || COMPLETED_REVIEW_STATUSES.has(structuredStatus)) :
+          outerReportedModel !== undefined && correlatedOuterCompletion && wrappedReviewFields &&
+            (!collectionAgentId || echoedCollection),
+      } : null;
+    const failureText = failureCallback || explicitHostFailure ?
+      [primaryFailure.text, errors.text].filter(Boolean).join(': ') : '';
+    return {
+      verdict,
+      terminalModel,
+      effectiveAgentId,
+      backgroundDispatch: identityMatches && backgroundDispatch && allowsExecutionState('running'),
+      running: executionStates.has('running'),
+      identityMatches,
+      supplementalVeto,
+      reportedFailure: explicitHostFailure || [...executionStates].some(isUnsuccessfulReviewState),
+      hostFailed: explicitHostFailure,
+      correlatedHostFailure: (matchesCollection && nativeFailure) || (outerHostFailure && echoedCollection) ||
+        (innerHostFailure && Boolean(collectionAgentId) && primaryIds.includes(collectionAgentId)),
+      failureText,
+      rejectionText: executionStates.has('interrupted') ? '' : failureText,
+    };
+  };
+  const preparedReviewAttempt = correlation => {
+    const attemptId = extractDocReviewAttemptId(correlation.attemptId, correlation.prompt);
+    const attempt = state.records.find(record => record.id === attemptId);
+    return attempt?.sessionId === sessionId && attempt.workItemId === session.workItemId &&
+      matchesPreparedReviewDispatch(attempt, correlation.dispatch) ? attempt : null;
+  };
+  const settleCompletedReviewResult = async (envelope, correlation) => {
+    const {
+      verdict,
+      terminalModel,
+      effectiveAgentId: bgAgentId,
+      backgroundDispatch: isBackgroundDispatch,
+      identityMatches,
+      supplementalVeto,
+      reportedFailure,
+      hostFailed,
+      correlatedHostFailure,
+      failureText,
+      rejectionText,
+    } = envelope;
+    if (supplementalVeto || (reportedFailure && !identityMatches)) return null;
+    const attemptId = extractDocReviewAttemptId(correlation.attemptId, correlation.prompt);
+    if (isBackgroundDispatch && preparedReviewAttempt(correlation) && typeof bgAgentId === 'string' &&
+        /^[A-Za-z0-9.:-][A-Za-z0-9._:-]{0,127}$/u.test(bgAgentId)) {
+      try {
+        await updateJson(store.sessionPath(sessionId), {}, current => {
+          if (current.workItemId !== session.workItemId) return current;
+          const map = current.backgroundDocReviewAgents && typeof current.backgroundDocReviewAgents === 'object' ?
+            { ...current.backgroundDocReviewAgents } : {};
+          if (Object.hasOwn(map, bgAgentId)) return current;
+          map[bgAgentId] = { attemptId, dispatch: correlation.dispatch };
+          const keys = Object.keys(map);
+          while (keys.length > 32) delete map[keys.shift()];
+          current.backgroundDocReviewAgents = map;
+          return current;
+        });
+        return null;
+      } catch (error) {
+        if (error.code !== 'LOCK_BUSY') throw error;
+      }
+    }
+    if (correlation.failureOnly && !hostFailed) return null;
+    if (hostFailed) {
+      const rejectionCorrelated = correlation.collectionAgentId ? correlatedHostFailure : hostFailed;
+      return settleReviewRuntimeFailure(
+        failureText || 'Review subagent reported unsuccessful terminal execution',
+        { ...correlation, rejectionReason: correlation.failureOnly || !rejectionCorrelated ? '' : rejectionText },
+      );
+    }
+    if (verdict && !isBackgroundDispatch) {
+      if (!correlation.collectionAgentId) {
+        const currentAttempt = preparedReviewAttempt(correlation);
+        if (currentAttempt && Object.values(reviewSession.backgroundDocReviewAgents ?? {}).some(entry =>
+          entry?.attemptId === attemptId && matchesPreparedReviewDispatch(currentAttempt, entry.dispatch))) return null;
+      }
+      try {
+        const observed = await recordObservedReviewVerdict(
+          store, session.workItemId, sessionId, attemptId, verdict, correlation.dispatch, terminalModel);
+        if (observed?.findingsPartial) {
+          await store.clearAssurancePending(session.workItemId, assuranceToken);
+          return {
+            additionalContext: `Review ${attemptId} reported ${observed.findingsCount} blocking findings, but some details could not be retained (${observed.findingsOmitted} omitted; others may be redacted or shortened). Fix every finding from the reviewer's reply now. The next review covers the complete scope.`,
+          };
+        }
+        return null;
+      } catch (error) {
+        if (!['ID_CONFLICT', 'PROVENANCE'].includes(error.code)) throw error;
+      }
+    }
+    if (attemptId) {
+      const failed = await failOpenDocReviewAttempt(
+        store,
+        session.workItemId,
+        sessionId,
+        !identityMatches ? 'Review subagent identity conflicted with the correlated review' :
+          isBackgroundDispatch ? 'Review subagent returned no collectable background handle' :
+          verdict ? 'Reviewer dispatch or verdict conflicted with the prepared attempt' :
+          'Review subagent completed without a valid verdict (Passed|ChangesRequired|Blocked)',
+        correlation,
+      );
+      if (failed?.blocked) {
+        await store.clearAssurancePending(session.workItemId, assuranceToken);
+        return {
+          additionalContext: `Automatic document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch and was recorded as Blocked; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
+        };
+      }
+      if (failed?.queuedForRecovery) {
+        return {
+          additionalContext: `Automatic document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch while recovery was in progress; the failure was durably queued and will be settled during sdlc resume before delegated advancement is permitted.`,
+        };
+      }
+    }
+    return null;
+  };
+  const reviewSession = ['task', 'read_agent'].includes(normalized.toolName) ?
+    await readDocReviewSession(store, sessionId) : null;
+  const trustedReviewCallback = reviewSession?.workItemId === session.workItemId &&
+    !reviewSession.unmanagedInputHookRequests?.length && !reviewSession.unmanagedInputHookOverflow;
+  const activeGeneration = activeStartupGeneration(reviewSession);
+  const isCurrentReviewAttempt = attempt => activeGeneration?.enabled === true &&
+    attempt.startupGenerationId === activeGeneration.generationId &&
+    attempt.startupConfigDigest === activeGeneration.configDigest;
+  const reviewTask = trustedReviewCallback && (isReadOnlyReviewTask(normalized) ||
+    await matchesSelectedReviewDispatch(store, normalized, { allowInvalidBreadth: true }));
+  const taskCorrelation = trustedReviewCallback && normalized.toolName === 'task' ? {
+    attemptId: normalized.toolArgs?.attemptId ?? null,
+    prompt: normalized.toolArgs?.prompt ?? '',
+    dispatch: reviewDispatchFromToolArgs(normalized.toolArgs),
+    isBackgroundMode: normalized.toolArgs?.mode === 'background',
+  } : null;
+  const taskAttempt = taskCorrelation && preparedReviewAttempt(taskCorrelation);
+  const delayedTask = Boolean(taskAttempt && !isCurrentReviewAttempt(taskAttempt));
+  if (reviewTask || (delayedTask && taskAttempt.reviewer)) {
+    const envelope = normalizeReviewEnvelope(normalized.toolResult, taskCorrelation);
+    if (event === 'postToolUse') {
+      const settled = await settleCompletedReviewResult(envelope, { ...taskCorrelation, failureOnly: delayedTask });
+      if (settled) return settled;
+    } else if (event === 'postToolUseFailure' && envelope.identityMatches) {
+      const settled = await settleReviewRuntimeFailure(
+        envelope.failureText || 'Review subagent failed at runtime (postToolUseFailure)',
+        { ...taskCorrelation, rejectionReason: delayedTask ? '' : envelope.rejectionText },
+      );
+      if (settled) return settled;
+    }
+  }
+  if (trustedReviewCallback && normalized.toolName === 'read_agent') {
+    const { agent_id: nativeId, agentId: alternateId } = normalized.toolArgs ?? {};
+    const readAgentId = nativeId ?? alternateId;
+    const backgroundAgents = reviewSession.backgroundDocReviewAgents ?? {};
+    const bgEntry = typeof readAgentId === 'string' &&
+      (nativeId === undefined || alternateId === undefined || nativeId === alternateId) &&
+      Object.hasOwn(backgroundAgents, readAgentId) ? backgroundAgents[readAgentId] : null;
+    const attempt = bgEntry?.attemptId && preparedReviewAttempt(bgEntry);
+    if (attempt) {
+      const failureOnly = !isCurrentReviewAttempt(attempt);
+      const correlation = { ...bgEntry, collectionAgentId: readAgentId, failureOnly };
+      const envelope = normalizeReviewEnvelope(normalized.toolResult, correlation);
+      // A failed collection call does not prove an old-generation agent itself failed.
+      const admissible = failureOnly ? envelope.identityMatches && envelope.correlatedHostFailure :
+        envelope.identityMatches || (event === 'postToolUse' && !envelope.reportedFailure);
+      const collectionFailure = event === 'postToolUseFailure' && !failureOnly;
+      if (!envelope.supplementalVeto && admissible && !envelope.running) {
+        const settled = collectionFailure ? await settleReviewRuntimeFailure(
+          envelope.failureText || 'Background review agent collection failed (postToolUseFailure)',
+          { ...bgEntry, rejectionReason: envelope.correlatedHostFailure ? envelope.rejectionText : '' },
+        ) : await settleCompletedReviewResult(envelope, correlation);
+        if (settled || !failureOnly) {
+          await updateJson(store.sessionPath(sessionId), {}, current => {
+            const entry = current.backgroundDocReviewAgents?.[readAgentId];
+            if (entry && digest(entry) === digest(bgEntry)) delete current.backgroundDocReviewAgents[readAgentId];
+            return current;
+          });
+        }
+        if (settled) return settled;
+      }
+    }
+  }
   if (['postToolUse', 'postToolUseFailure'].includes(event)) {
     const cycle = currentCycle(state.records, state.checkpoint);
     if (cycle) {
@@ -219,14 +901,16 @@ export async function handleHook(store, event, payload) {
         }
         let result;
         try {
-          result = await startCycle(store, { workItemId: session.workItemId,
+          result = await startCycle(store, { workItemId: session.workItemId, sessionId,
             configDigest: cycle.configDigest, cause, assuranceToken });
         } catch (error) {
           await invalidateCycleAssurance(store, session.workItemId,
             `Candidate verification failed after tool execution (${error.code ?? 'ERROR'})`);
           return { additionalContext: 'AI SDLC could not re-derive the candidate or Test Plan after the tool action. Previous tests, artifacts, deployments and /review are now historical/unverified. Repair the artifacts and start a new validation cycle; the completed tool action was not blocked.' };
         }
-        if (result.reset) return { additionalContext: 'Candidate or Test Plan changed: current tests reset to NotRun and prior /review evidence is stale. Run the full local unit suite first, then remaining local tests and /review. No remote pipelines were queued.' };
+        if (result.reset) return { additionalContext: result.cycle.automaticReview ?
+          'Validation inputs changed: run the unit-first local checkpoint and independently review the new candidate. Previous results are historical; no remote pipelines were queued.' :
+          'Candidate or Test Plan changed: current tests reset to NotRun and prior /review evidence is stale. Run the full local unit suite first, then remaining local tests and /review. No remote pipelines were queued.' };
       }
     } else {
       await store.clearAssurancePending(session.workItemId, assuranceToken);

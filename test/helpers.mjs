@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
+import { ownedReservationPreload } from './fixtures/owned-reservations.mjs';
 import { Store } from '../src/store.mjs';
 import { registerArtifact, resolveTestSpecification } from '../src/artifacts.mjs';
 import { prepareDecision, applyDecision } from '../src/decisions.mjs';
@@ -157,7 +158,7 @@ export async function captureUserInput(store, { sessionId, input,
   return JSON.parse(await fs.readFile(path.join(store.runtime, 'sessions',
     sessionId, 'receipts', `${session.lastReceiptId}.json`), 'utf8'));
 }
-export async function fixture(t, { initialize = true, compactPath = false } = {}) {
+export async function fixture(t, { initialize = true, compactPath = false, linkedWorktree = false } = {}) {
   const parent = path.resolve('.test-data');
   await fs.mkdir(parent, { recursive: true });
   const root = compactPath ? await fs.mkdtemp(path.join(parent, 'b')) : path.join(parent, randomUUID());
@@ -168,14 +169,22 @@ export async function fixture(t, { initialize = true, compactPath = false } = {}
     await assert.rejects(fs.stat(root), { code: 'ENOENT' });
   });
   const repo = path.join(root, compactPath ? 'r s' : 'repository with spaces');
+  const mainRepo = linkedWorktree ? path.join(root, compactPath ? 'main' : 'main checkout') : repo;
   const home = path.join(root, compactPath ? 'h s' : 'isolated copilot home');
-  await fs.mkdir(repo);
-  const runGit = async (...args) => (await execute('git', args, { cwd: repo,
+  await fs.mkdir(mainRepo);
+  const gitAt = async (cwd, ...args) => (await execute('git', args, { cwd,
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'Fixture',
       GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
       GIT_TERMINAL_PROMPT: '0' } })).stdout.trim();
-  await runGit('init', '-q', '-b', 'feature/fixture');
-  await runGit('remote', 'add', 'origin', 'https://example.invalid/repository.git');
+  const runGit = (...args) => gitAt(repo, ...args);
+  await gitAt(mainRepo, 'init', '-q', '-b', linkedWorktree ? 'main' : 'feature/fixture');
+  await gitAt(mainRepo, 'remote', 'add', 'origin', 'https://example.invalid/repository.git');
+  if (linkedWorktree) {
+    await gitAt(mainRepo, 'commit', '--allow-empty', '-qm', 'Owned worktree base');
+    await gitAt(mainRepo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    await gitAt(mainRepo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    await gitAt(mainRepo, 'worktree', 'add', '-qb', 'feature/fixture', repo);
+  }
   const clock = { value: Date.parse('2026-09-08T00:00:00Z'), now() { return this.value; }, advance(ms) { this.value += ms; } };
   const repositoryVerifications = new Map();
   const providerRequests = new Map();
@@ -209,15 +218,16 @@ export async function fixture(t, { initialize = true, compactPath = false } = {}
     await captureUserInput(store, { sessionId: 'session-a', input: 'Create the isolated component fixture work item.' });
     await store.init({ workItemId: 'wi-test', repositoryId: 'primary', cwd: repo, sessionId: 'session-a' });
   }
-  return { root, repo, home, store, clock, runGit, repositoryVerifications,
+  return { root, repo, mainRepo, home, store, clock, runGit, repositoryVerifications,
     providerRequests, providerResults, providerExecutions, artifactVerifications,
     workItemId: 'wi-test', sessionId: 'session-a' };
 }
 export async function observeFixtureRepository(f, { remoteName = 'origin',
   provider = 'fixture', connection = 'fixture-connection',
   repositoryRef, revision, defaultBranchRef = 'refs/heads/main',
-  verifiedBranch } = {}) {
-  const remoteRepositoryURL = await f.runGit('remote', 'get-url', remoteName);
+  verifiedBranch, pushURL = false } = {}) {
+  const remoteRepositoryURL = await f.runGit('remote', 'get-url',
+    ...(pushURL ? ['--push'] : []), remoteName);
   const observedRevision = revision ?? await f.runGit('rev-parse', 'HEAD');
   const observedAt = new Date(f.clock.now()).toISOString();
   const evidenceRef = `fixture:repository:${remoteName}:${observedAt}`;
@@ -238,6 +248,7 @@ export async function observeFixtureRepository(f, { remoteName = 'origin',
   return f.store.observeRepository({
     workItemId: f.workItemId, repositoryId: 'primary',
     selectedRemoteName: remoteName, localRepositoryPath: f.repo,
+    ...(pushURL ? { pushURL } : {}),
     remoteRepositoryURL, provider, connection,
     repositoryRef: verifiedRepositoryRef, revision: observedRevision,
     defaultBranchRef, ...(verifiedBranch === undefined ? {} : { verifiedBranch }),
@@ -453,7 +464,7 @@ export async function artifact(f, role, contents) {
 }
 export async function cli(f, args, input) {
   return new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [path.resolve('bin/sdlc.mjs'), ...args], {
+    const child = execFile(process.execPath, [...ownedReservationPreload, path.resolve('bin/sdlc.mjs'), ...args], {
       cwd: f.repo, env: { ...process.env, COPILOT_HOME: f.home, SDLC_SESSION_ID: f.sessionId },
       maxBuffer: 2 * 1024 * 1024,
     }, (error, stdout, stderr) => {
@@ -478,10 +489,10 @@ export async function grant(f, kind, effect, { prepared = false, sessionId = f.s
     ...(decision ? { decisionId: decision.id } : {}) };
   return { ...(await applyDecision(f.store, request)), request, receipt, decision };
 }
-export async function coding(f) {
+export async function coding(f, { testPlan } = {}) {
   for (const [role, content] of [
     ['requirements', '# Requirements\n### FR-001 - Safe work\n**Definition of Done**\n- AC-001.1: A request is safely handled.\n'],
-    ['test-plan', '# Plan\n| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n' +
+    ['test-plan', testPlan ?? '# Plan\n| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n' +
       testDefinitions().map(test => `| ${test.id} | FR-001 | AC-001.1 | ${test.environment} | ${test.level} | ${test.checkpoint} | ${test.mode} | ${test.owner} | ${test.location} | ${test.expected} | ${test.implementation} | NotRun |`).join('\n') + '\n'],
     ['technical-design', '# Technical Design\nUse an offline ledger.\n'],
   ]) {

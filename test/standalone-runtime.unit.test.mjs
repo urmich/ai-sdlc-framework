@@ -3,6 +3,10 @@ export const validationDeclarations = {
   "surfaces": [
     {"coverage": "direct", "paths": ["packaging/standalone/runtime.mjs", "packaging/standalone/protocol.mjs", "src/cli-arguments.mjs"]}
   ],
+  "plannedCases": [{"id": "T-227", "selectors": [{
+    "name": "standalone activation reuses the current dispatcher while freshly verifying the exact activated version",
+    "parents": []
+  }]}],
   "applicability": [
     {"names": ["standalone activation reuses the current dispatcher while freshly verifying the exact activated version"], "platforms": ["windows-x64", "macos-arm64", "macos-x64"], "owner": "maintainer", "reason": "Controlled supported-platform activation and launch dispatch; Linux standalone remains excluded.", "prerequisites": ["Protocol-only archive; child dispatch is observed, not native launcher execution"]}
   ]
@@ -215,6 +219,17 @@ test('standalone activation reuses the current dispatcher while freshly verifyin
       assert.equal(verifications.length, 3);
       assert.equal(verifications[0].root, await fs.realpath(f.source));
       assert.equal(verifications[2].root, path.join(f.channelRoot, 'versions', version));
+    }
+    const current = path.join(f.channelRoot, process.platform === 'win32' ? 'current.ps1' : 'current');
+    const readCurrent = () => process.platform === 'win32' ? fs.readFile(current) : fs.readlink(current);
+    const originalCurrent = await readCurrent();
+    for (const extra of [[], ['--channel-only']]) {
+      events.length = 0;
+      await assert.rejects(runtime.main(argv(f, 'update', [...extra, '--input-json', '{}'])),
+        { code: 'INPUT', message: /--input-json/u });
+      assert.deepEqual(events, []);
+      assert.deepEqual(await readCurrent(), originalCurrent);
+      assert.deepEqual(await fs.readdir(path.join(f.channelRoot, 'versions')), [version]);
     }
     const active = path.join(f.channelRoot, 'versions', version);
     await fs.appendFile(path.join(active, 'package', 'src', 'install.mjs'), '\n// tampered\n');

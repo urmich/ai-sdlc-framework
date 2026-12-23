@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { LIMITS, SUMMARY_MAX_OFFSET, SUMMARY_PAGE_LIMIT, parseJson, requireThat, safeSummary, SdlcError } from './core.mjs';
+import { LIMITS, SUMMARY_MAX_OFFSET, SUMMARY_PAGE_LIMIT, object, parseJson, requireThat, safeSummary, SdlcError } from './core.mjs';
 import { canonicalPath, readBytes, readJson } from './files.mjs';
 import { Store } from './store.mjs';
 import { loadConfig, registerArtifact } from './artifacts.mjs';
@@ -9,7 +9,7 @@ import { preparePr, preparePrDescription, adoptPr, updatePrFacts, evaluateReadin
 import { associateMonitor, attachMonitor, refreshMonitorCapabilities, claimMonitor, beginPoll, observeMonitor, verifyMonitorLink, monitorNotice, interruptMonitor, dueMonitors, pruneMonitor } from './monitors.mjs';
 import { formatAudit, recordAudit, replayAudit } from './audit.mjs';
 import { status, resume, acknowledgeContext } from './recovery.mjs';
-import { startCycle, recordTest, recordTests, recordArtifact, stagingHandoff } from './validation.mjs';
+import { committedSourceSnapshot, startCycle, recordTest, recordTests, recordArtifact, stagingHandoff } from './validation.mjs';
 import { readTestEvidence, retainTestEvidence } from './validation-evidence.mjs';
 import { gate } from './gate.mjs';
 import { handleHook } from './hooks.mjs';
@@ -21,8 +21,14 @@ import { requireCurrentSourceRevision } from './current-evidence.mjs';
 import { selectedFetchRemote } from './git.mjs';
 import { sameNativePath } from './platform.mjs';
 import { runCoverageCommand } from './coverage-cli.mjs';
+import { runPlannedTests } from './planned-tests.mjs';
 import { runReadinessCommand } from './readiness-cli.mjs';
-import { parseArguments } from './cli-arguments.mjs';
+import { latestRuntimeDraftReport, recordRuntimeDraftReport,
+  runtimeDraftPreparationCurrent } from './runtime-validation.mjs';
+import { parseArguments, validateCommandOptions } from './cli-arguments.mjs';
+import { automaticReviewMode, candidateReviewStatus, docReviewStatus, finalizeDocReview,
+  inspectAutomaticCandidateReview, isAutonomousDocReviewActive, prepareDocReview,
+  readDocReviewSession } from './doc-review.mjs';
 export { parseArguments };
 async function stdinJson(stream) {
   if (stream.isTTY) return {};
@@ -42,13 +48,17 @@ Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--hum
 Commands:
   doctor | install [--purge-existing] | update | uninstall [--purge] | maintenance select
   init | create | adopt | member bind | artifact register
+  worktree list|release (unattended reservations of this repository)
   status [--offset N --limit N] | resume | context ack
-  receipt latest|capture | decision prepare|apply
+  receipt latest|capture | decision prepare|apply [--delegated]
+  doc-review prepare|finalize|status [--scope per-doc|final-3doc] [--role ROLE]
+  candidate-review prepare|finalize|status (unattended mode; code that passed its local tests)
   op show|prepare|mark-dispatching|record|reconcile | conflict add|resolve
   cycle start | evidence test|tests|retain|show|artifact | handoff staging
+  test run [--test ID ...] [--artifact PATH] [--timeout-minutes N] (planned local tests; records the outcome)
   coverage prepare|inspect (in-memory PR-description metadata; no provider write)
   readiness evaluate|report (offline; origin gaps remain NotRun without a trusted host)
-  pr description-prepare|prepare|create-result|adopt|update|evaluate
+  pr description-prepare|prepare|create-result|adopt|update|evaluate|runtime-report
   repository observe (requires a verified hosting-service observation)
   monitor attach|associate|refresh-capabilities|claim|begin-poll|observe [--evidence-file FILE]|link|notice|interrupt|due|prune
   audit format|record|replay | gate | hook EVENT
@@ -58,7 +68,8 @@ Use --home for isolated COPILOT_HOME; --cwd, --session, --repository identify co
 See docs/reference/cli.md (installed: <COPILOT_HOME>/sdlc/cli.md) for contracts.`;
 
 export async function runCli(argv = process.argv.slice(2), io = process, { createStore } = {}) {
-  const { flags, words } = parseArguments(argv);
+  const parsed = parseArguments(argv);
+  const { flags, words } = parsed;
   const [command, subcommand] = words;
   if (!command || flags.help || command === 'help') return { result: { help: HELP }, exitCode: 0, human: true };
   requireThat(words.length <= 2, 'INPUT', 'Unexpected positional arguments');
@@ -76,6 +87,8 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     '--offset and --limit are supported only with status and check');
   requireThat(flags.finding === undefined || command === 'check', 'INPUT',
     '--finding is supported only with check');
+  validateCommandOptions(parsed);
+  const inlineInput = flags['input-json'];
   const pageNumber = (name, fallback, maximum, minimum) => {
     const value = flags[name];
     if (value === undefined) return fallback;
@@ -135,13 +148,15 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   await store.ready();
   const cwd = path.resolve(flags.cwd ?? process.cwd());
   const sessionId = flags.session ?? process.env.SDLC_SESSION_ID;
-  const needsInput = ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
-  const body = needsInput ? flags['input-file'] ? parseJson((await readBytes(path.resolve(cwd, flags['input-file']))).toString('utf8')) : await stdinJson(io.stdin) : {};
+  const needsInput = (command === 'worktree' && subcommand === 'release') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
+  const body = !needsInput ? {} : inlineInput ? parseJson(inlineInput) :
+    flags['input-file'] ? parseJson((await readBytes(path.resolve(cwd, flags['input-file']))).toString('utf8')) :
+      await stdinJson(io.stdin);
   requireThat(body && typeof body === 'object' && !Array.isArray(body), 'INPUT', 'Command input must be a JSON object');
   if (command === 'gate') return { result: await gate(store, body), exitCode: 0 };
   if (command === 'hook') return { result: await handleHook(store, subcommand, body), exitCode: 0 };
   let workItemId = flags['work-item'] ?? body.workItemId;
-  const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance'].includes(command);
+  const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance', 'worktree'].includes(command);
   if (!independent && !workItemId) {
     requireThat(sessionId || body.sessionId, 'INPUT', 'Use --session (or SDLC_SESSION_ID) and bind the work item, or provide --work-item');
     workItemId = (await store.resolve(cwd, sessionId ?? body.sessionId)).workItemId;
@@ -160,8 +175,20 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
         ...(command === 'adopt' || flags.adopt ? { adopt: true } : {}) }); break;
     case 'member': requireThat(subcommand === 'bind', 'INPUT', 'Use member bind');
       result = await store.bindMember({ ...session, cwd: body.cwd ?? cwd, repositoryId: body.repositoryId ?? flags.repository }); break;
-    case 'artifact': requireThat(subcommand === 'register', 'INPUT', 'Use artifact register'); result = await registerArtifact(store, work); break;
-    case 'status': result = await status(store, workItemId, pageOptions); break;
+    case 'worktree':
+      if (subcommand === 'list') result = await store.listReservations(cwd);
+      else if (subcommand === 'release') {
+        const actors = [body.sessionId, sessionId, process.env.COPILOT_AGENT_SESSION_ID].filter(Boolean);
+        const sessions = await Promise.all(actors.map(actor => readDocReviewSession(store, actor)));
+        requireThat(!body.abandon || !sessions.some(isAutonomousDocReviewActive), 'AUTHORITY',
+        'Only a person can abandon a work item; run this command outside unattended mode');
+        const { sessionId: ignored, ...release } = body;
+        result = await store.releaseReservation({ ...release, cwd: body.cwd ?? cwd });
+      } else throw new SdlcError('INPUT', 'Use worktree list|release');
+      break;
+    case 'artifact': requireThat(subcommand === 'register', 'INPUT', 'Use artifact register'); result = await registerArtifact(store, work, { sessionId }); break;
+    case 'status': result = await status(store, workItemId,
+      pageOptions || sessionId ? { ...(pageOptions ?? {}), ...(sessionId ? { sessionId } : {}) } : undefined); break;
     case 'resume': result = await resume(store, { workItemId, sessionId, cwd }); break;
     case 'context': requireThat(subcommand === 'ack', 'INPUT', 'Use context ack'); result = await acknowledgeContext(store, { ...session, cwd, token: flags.token ?? body.token }); break;
     case 'receipt':
@@ -173,7 +200,32 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       break;
     case 'decision':
       requireThat(['prepare', 'apply'].includes(subcommand), 'INPUT', 'Use decision prepare|apply');
-      result = await (subcommand === 'prepare' ? prepareDecision : applyDecision)(store, session); break;
+      result = await (subcommand === 'prepare' ? prepareDecision : applyDecision)(store, {
+        ...session,
+        ...(flags.delegated ? { delegated: true } : {}),
+      }); break;
+    case 'doc-review':
+      if (subcommand === 'prepare') {
+        const scope = flags.scope ?? session.scope;
+        requireThat(scope !== 'candidate', 'INPUT', 'Use candidate-review prepare for code review');
+        result = await prepareDocReview(store, {
+          ...session,
+          scope,
+          ...(flags.role ? { role: flags.role } : {}),
+        });
+      } else if (subcommand === 'finalize') {
+        result = await finalizeDocReview(store, session, { requireObservedVerdict: true, candidate: false });
+      } else if (subcommand === 'status') {
+        result = await docReviewStatus(store, workItemId, body.sessionId ?? sessionId);
+      } else throw new SdlcError('INPUT', 'Use doc-review prepare|finalize|status');
+      break;
+    case 'candidate-review':
+      if (subcommand === 'prepare') result = await prepareDocReview(store, { ...session, scope: 'candidate' });
+      else if (subcommand === 'finalize') {
+        result = await finalizeDocReview(store, session, { requireObservedVerdict: true, candidate: true });
+      } else if (subcommand === 'status') result = await candidateReviewStatus(store, workItemId);
+      else throw new SdlcError('INPUT', 'Use candidate-review prepare|finalize|status');
+      break;
     case 'op':
       if (subcommand === 'show') {
         const operationId = flags.operation ?? body.operationId;
@@ -188,7 +240,10 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     case 'conflict':
       requireThat(['add', 'resolve'].includes(subcommand), 'INPUT', 'Use conflict add|resolve');
       result = await (subcommand === 'add' ? addConflict : resolveConflict)(store, work); break;
-    case 'cycle': requireThat(subcommand === 'start', 'INPUT', 'Use cycle start'); result = await startCycle(store, work); break;
+    case 'cycle':
+      requireThat(subcommand === 'start', 'INPUT', 'Use cycle start');
+      result = await startCycle(store, { ...work, ...(session.sessionId ? { sessionId: session.sessionId } : {}) });
+      break;
     case 'evidence':
       requireThat(['test', 'tests', 'retain', 'show', 'artifact'].includes(subcommand), 'INPUT', 'Use evidence test|tests|retain|show|artifact');
       result = await ({ test: recordTest, tests: recordTests, retain: retainTestEvidence,
@@ -202,16 +257,42 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
           detail: 'Use evidence show with each required testId; batch recording does not grant lifecycle completion.' };
       }
       break;
+    case 'test': {
+      requireThat(subcommand === 'run', 'INPUT', 'Use test run');
+      const execution = await runPlannedTests(store, { workItemId,
+        ...(flags.test ? { testIds: flags.test } : {}), ...(flags.artifact ? { artifact: flags.artifact } : {}),
+        ...(flags['timeout-minutes'] ? { timeoutMinutes: Number(flags['timeout-minutes']) } : {}) });
+      return { ...execution, human: flags.human };
+    }
     case 'handoff': requireThat(subcommand === 'staging', 'INPUT', 'Use handoff staging'); result = await stagingHandoff(store, workItemId); break;
     case 'pr':
       if (subcommand === 'description-prepare') result = await preparePrDescription(store, work);
-      else if (subcommand === 'prepare') result = await preparePr(store, work);
+      else if (subcommand === 'prepare') result = await preparePr(store, session);
       else if (['adopt', 'create-result'].includes(subcommand)) result = await adoptPr(store, work);
       else if (subcommand === 'update') result = await updatePrFacts(store, work);
+      else if (subcommand === 'runtime-report') result = await recordRuntimeDraftReport(store, {
+        ...work, ...(session.sessionId ? { sessionId: session.sessionId } : {}),
+      });
       else if (subcommand === 'evaluate') {
-        const { workItemId: ignored, ...evaluation } = work;
+        const { workItemId: ignored, sessionId: inputSessionId, ...evaluation } = work;
         const state = await store.load(workItemId);
         const cycle = currentCycle(state.records, state.checkpoint);
+        const evaluatingSession = evaluation.purpose === 'sign-off' && (inputSessionId ?? sessionId) ?
+          await readDocReviewSession(store, inputSessionId ?? sessionId) : null;
+        const automatic = cycle?.automaticReview === true ||
+          automaticReviewMode(state.records, state.checkpoint, cycle, evaluatingSession);
+        let committedCandidateMember;
+        let candidateReviewInspection;
+        if (evaluation.purpose === 'sign-off' && automatic && cycle) {
+          const member = state.metadata.members.find(member => member.repositoryId === evaluation.repositoryId);
+          const source = cycle.sources.find(source => source.repositoryId === evaluation.repositoryId);
+          if (member && source?.revision && source.revision === evaluation.sourceRevision &&
+              evaluation.localRepositoryPath && sameNativePath(member.root, evaluation.localRepositoryPath)) {
+            const committed = await committedSourceSnapshot(member, state.manifest, source.revision);
+            if (committed.contentDigest === source.contentDigest) committedCandidateMember = member;
+          }
+          candidateReviewInspection = await inspectAutomaticCandidateReview(store, state, cycle);
+        }
         const artifactEnvironment = evaluation.environment === 'PROD' ?
           'STAGING' : evaluation.environment;
         const selectedArtifact = state.records.find(record =>
@@ -234,9 +315,12 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
           'Selected artifact hosted URL differs from the current Git fetch destination');
         }
         result = evaluateReadiness(state.records, evaluation, {
-          clock: store.clock, cycle,
+          clock: store.clock, cycle, automatic, committedCandidateMember, candidateReviewInspection,
+          runtimeSettlementCurrent: evaluation.purpose === 'sign-off' && automatic &&
+            evaluation.runtimeReport !== undefined && await runtimeDraftPreparationCurrent(store,
+              latestRuntimeDraftReport(state.records, evaluation.repositoryId), cycle, state.records),
         });
-      } else throw new SdlcError('INPUT', 'Use pr description-prepare|prepare|create-result|adopt|update|evaluate');
+      } else throw new SdlcError('INPUT', 'Use pr description-prepare|prepare|create-result|adopt|update|evaluate|runtime-report');
       break;
     case 'repository':
       requireThat(subcommand === 'observe', 'INPUT', 'Use repository observe');

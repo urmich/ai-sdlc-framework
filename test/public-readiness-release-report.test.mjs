@@ -124,7 +124,7 @@ function fixture({ legacyLocal = false, finiteCase = localSanity.specification.c
   manifest.benchmark = retain('benchmark', 'benchmark.json', { kind: 'validation-benchmark-comparison',
     comparability: 'equivalent', status: 'Passed', comparisons: [{ scope: 'critical', repeat: 1,
       baselineMs: 200, candidateMs: 100, deltaMs: -100, ratio: 2 }] });
-  manifest.protections = retain('protections', 'protections.json', { status: 'Passed', contexts: ['framework/validation'] });
+  manifest.protections = retain('protections', 'protections.json', { status: 'Passed', contexts: ['All tests passed'] });
   manifest.releaseHistory.push(
     retain('failed-attempt', 'release/attempt-1.json', { status: 'Failed',
       invocationRef: 'https://github.com/urmich/ai-sdlc-framework/actions/runs/101/attempts/1',

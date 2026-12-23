@@ -1,0 +1,38 @@
+name: Copilot CLI
+
+# Runs the packaged framework inside the real, pinned Copilot CLI on every system.
+# A script plays the model: no subscription, secret or paid service. ci.yml calls it.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  session:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-24.04, architecture: x64 }
+          - { target: windows-x64, os: windows-2022, architecture: x64 }
+          - { target: macos-arm64, os: macos-15, architecture: arm64 }
+          - { target: macos-x64, os: macos-15-intel, architecture: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out exact candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Select pinned native Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.20.0'
+          architecture: ${{ matrix.architecture }}
+          check-latest: false
+      - name: Run the scripted Copilot CLI sessions
+        working-directory: test/copilot-cli
+        run: node --test session.test.mjs

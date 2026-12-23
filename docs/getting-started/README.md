@@ -1,33 +1,39 @@
 # Getting started
 
-The framework combines Copilot instructions/skills/hooks with an offline,
-dependency-free Node CLI. This independently maintained third-party MIT project
-provides [best-effort support](../../SUPPORT.md).
+In about ten minutes you install the framework, see it work on a tiny task, and know
+where to go next.
 
-## Prerequisites and platforms
+## What you need
 
-- Node.js >=22, npm and Git.
-- GitHub Copilot CLI with documented instructions, skills and hooks support.
-- Windows, macOS or Linux for npm/source usage.
-- Native Windows x64 PE for the Windows standalone channel.
-- macOS Apple Silicon and Intel execute the same portable JavaScript/shell
-  launcher with their own native Node runtime, not a bundled binary or Node.
-  Linux has no standalone archive.
+- GitHub Copilot CLI
+- Node.js 22 or later, with npm
+- Git
+- Windows, macOS or Linux
 
-Use [installation](../installation/README.md) to select a release/home and run
-doctor, then restart Copilot. Do not infer host capability from a platform label.
+The [installation guide](../installation/README.md) shows how to get these on each
+system.
 
-## Safe first use
+## Install
 
-1. Select a release and deliberate Copilot home using
-   [installation](../installation/README.md). Use an organization-approved
-   registry/network route; choosing this project does not grant an exception.
-2. Run doctor from the **installed** `sdlc/bin/sdlc.mjs` entry with that same home,
-   not another package fetched by `npx`. Resolve installation findings first.
-3. Close and restart Copilot so it loads the installed instructions, skills and
-   hooks. Record your Copilot CLI version if reporting compatibility.
-4. Create a disposable local Git repository and feature branch, with no remote
-   or private content. Start Copilot there and submit:
+```sh
+npx ai-sdlc-framework@latest install
+npx ai-sdlc-framework@latest doctor
+```
+
+`doctor` should report `"installed": true` and no findings. Close and restart Copilot,
+so that it loads the new instructions, skills and hooks.
+
+## Your first task
+
+Create an empty Git repository without a remote and start Copilot in it:
+
+```sh
+git init hello-sdlc
+cd hello-sdlc
+copilot
+```
+
+Enter this prompt:
 
 ```text
 Add a tiny local-only example that prints hello. First gather the requirements
@@ -35,52 +41,40 @@ and explain the observable acceptance conditions. Do not push, open a PR,
 install dependencies, change provider settings, or deploy anything.
 ```
 
-Observe that Copilot reads the relevant source/contribution guidance, asks or
-states the small requirement-specific acceptance conditions and begins useful
-Requirements discovery. It should not jump straight to code, tests or
-publication. Stop there for this activation check; it does not require a
-completed lifecycle or remote action.
+Copilot should ask or state what the example has to do and how you can tell that it
+works, and wait for your approval. If it does, the framework is active. Stop here, or
+approve the requirements and continue with the test plan.
 
-This is a **procedure to observe**, not an assertion that this source candidate
-has passed it on your Copilot version/platform. Doctor may report live Copilot,
-hook or built-in review capability as unverified; a clean integrity result is
-not that live observation. Actual live compatibility remains unverified until
-the behavior above is observed and the version/platform is recorded.
+### If Copilot starts coding at once
 
-### If activation is missing
+- Restart Copilot. A session that was open during the installation does not know the
+  framework.
+- Run `doctor` again. If you use `COPILOT_HOME` or `--home`, check that Copilot uses the
+  same folder.
+- Ask for a development task, not a question. The framework stays out of plain
+  questions.
+- Look for conflicting rules in your repository's own instructions.
 
-Check the selected home, installed entry/version and doctor findings; confirm a
-new Copilot process loaded the expected instruction/skill/hook locations.
-Ensure the prompt is a development request rather than an information-only
-question and inspect applicable repository instructions for conflicts. Do not
-reset runtime state, purge evidence, weaken OS policy or repeatedly reinstall
-to manufacture activation. Report the minimal sanitized prompt, versions,
-expected/observed behavior and findings through [support](../../SUPPORT.md).
-Do not send private conversations, work-item logs or approval receipts.
+If that does not help, [report it](../../SUPPORT.md) with the prompt, your versions, and
+what you expected and saw. Leave out private conversations and logs.
 
-## Continue your own workflow
+## Work on your own project
 
-Use your own Git feature branch/worktree after the disposable check.
-The normal sequence is Requirements -> Test Plan -> Technical Design ->
-Coding -> unit-first local validation -> built-in `/review`.
-Approve consequential transitions explicitly. You may skip/reorder a stage;
-that does not invent passing tests or external permissions.
+Start Copilot in your repository and describe the change you want. The normal path is:
 
-The framework records thin portable locators in your coordinator repository;
-machine-local runtime and immutable records stay in the selected Copilot home.
-See [usage and recovery](../usage/README.md), [architecture](../architecture/README.md)
-and the [CLI reference](../reference/cli.md).
+**Requirements → Test Plan → Technical Design → Coding → local tests → `/review`**
 
-This repository's [local/PR/release gates](../contributing/README.md) are its own
-policy, not mandatory configuration installed into your project.
+You approve each step before the next one starts. You can also tell Copilot to skip or
+reorder a step. That does not turn missing tests into passed ones, and it grants no
+permission to push or deploy.
 
-## Monitoring is a host capability
+The framework writes these documents into your repository. Its records of approvals and
+test results stay in Copilot's home folder on your machine.
 
-Pipeline monitoring needs an actual host recurring scheduler, authorized
-provider-read tools and a running host. When those are available, the agent
-observes the run immediately, then polls at the monitor's recorded interval:
-**300 seconds (five minutes)** for new monitors. Existing monitors retain their
-recorded intervals. The agent verifies the actual run page and reports terminal
-results. The standalone offline CLI has no background timer or provider
-client. Missing capabilities and host interruptions must be reported; observing
-a run never authorizes a deployment or stage transition.
+## Next steps
+
+- [How the workflow works](../usage/README.md), and how to resume it later
+- [Run unattended](../usage/unattended.md): from one prompt to a reviewed draft PR
+- [Architecture](../architecture/README.md): what the framework controls and what it
+  does not
+- [CLI reference](../reference/cli.md)

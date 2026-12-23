@@ -1,8 +1,9 @@
-import { LIMITS, detailCommand, digest, object, requireThat, safeSummary, summaryPage, unsafeSummaryContent } from './core.mjs';
+import { LIMITS, byteSize, detailCommand, digest, object, requireThat, safeSummary, summaryPage, unsafeSummaryContent } from './core.mjs';
 import { readBytes, readJson, updateJson } from './files.mjs';
+import { projectCheckpoint } from './store.mjs';
 import { bindingKey } from './git.mjs';
 import { artifactDocumentId, artifactLocator, artifactPath, artifactRepositoryId, currentTestSpecification, loadConfig, snapshotLocators, snapshots, synchronizeTestPlan, testSpecificationDigest } from './artifacts.mjs';
-import { activeEvents, applicableOverride, currentCycle, currentTestEvidence, hasStagingCompletion, hasStageCompletion, phaseAuthority, reviewPassed, stagePassed, testCheckpoint } from './authority.mjs';
+import { activeEvents, applicableOverride, currentAutomaticReview, currentCycle, currentTestEvidence, hasStagingCompletion, hasStageCompletion, latestCandidateReviewAttempt, phaseAuthority, phaseGeneration as currentPhaseGeneration, reviewPassed, stagePassed, testCheckpoint } from './authority.mjs';
 import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { effectiveEnvironments } from './policy.mjs';
@@ -12,6 +13,44 @@ import { cycleTests } from './validation-catalog.mjs';
 import { resolveDefaultBranch } from './repository-observations.mjs';
 import { currentDeployment, ensureCurrentRepositoryIdentities,
   selectedRepositoryIdentity } from './current-evidence.mjs';
+import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, candidateFindingsOnInputs,
+  candidateReviewLoop, candidateReviewSpecDigest, captureDocReviewSnapshotSet,
+  clearPendingDecisionOwners, clearPendingDocReviewFailures, completeRecoveryWithDocReviews, computeCurrentDocReviewSnapshots,
+  computeDelegatedProvenanceMap, docReviewScopeKey, drainPendingDocReviewFailuresInTx,
+  evaluateFinal3DocEligibility, hasReviewFindingObligation, inspectAutomaticCandidateReview, invalidateStaleDocReviewScope, isAutonomousDocReviewActive,
+  isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedFullDocReviewPass, isSnapshotStaleError,
+  isStaleNonFindingCandidateObservation,
+  latestAuthoritativeDocReview, pendingSpecificationReview, preserveLegacyReviewFindings, readDocReviewSequences, readDocReviewSession, readObservedReviewVerdict,
+  relevantOpenDocReview, runtimeFallbackDispatchModel, summarizeAutoDocReview, unattendedGuide } from './doc-review.mjs';
+
+async function computeDocReviewProvenanceFlags(store, records) {
+  const flags = {};
+  for (const record of records) {
+    if (record.type === 'doc-review' && isObservedFullDocReviewPass(record)) {
+      flags[record.id] = await isDocReviewLocalProvenanceVerified(store, record);
+    }
+  }
+  return flags;
+}
+
+const ROLE_BY_SPEC_PHASE = Object.freeze({
+  requirements: 'requirements',
+  'test-design': 'test-plan',
+  'technical-design': 'technical-design',
+});
+
+function projectSessionActiveTask(checkpoint, session) {
+  if (checkpoint.phase === 'coding') return checkpoint.activeTask;
+  if (isAutonomousDocReviewActive(session)) {
+    return `maintain ${checkpoint.phase} and run automatic document review`;
+  }
+  if (checkpoint.activeTask === `maintain ${checkpoint.phase} and run automatic document review`) {
+    return checkpoint.phase === 'requirements' ?
+      'analyze requirements' :
+      `maintain ${checkpoint.phase} and prepare user completion review`;
+  }
+  return checkpoint.activeTask;
+}
 
 async function repositoryEvidence(store, state, limit = 5) {
   const members = state.metadata.members;
@@ -112,6 +151,61 @@ export async function assertOriented(store, workItemId, member, state, sessionId
   requireThat(session.acknowledgedToken === token, 'ORIENTATION', 'Run sdlc resume, retrieve the relevant authoritative content, then sdlc context ack with its current token');
   return token;
 }
+async function inspectSpecificationReview(store, state, session, cycle) {
+  if (session ? !isAutonomousDocReviewActive(session) : !cycle?.automaticReview) return null;
+  const { records, checkpoint } = state;
+  const { workItemId } = checkpoint;
+  try {
+    const sequences = await readDocReviewSequences(store, workItemId);
+    const pending = await pendingSpecificationReview(store, workItemId, records, checkpoint, sequences);
+    if (!pending) return null;
+    const { scope, roleKey } = pending.next;
+    const generation = activeStartupGeneration(session);
+    const open = records.find(attempt => attempt.type === 'doc-review' && attempt.state === 'prepared' &&
+      attempt.scope === scope && attempt.roleKey === roleKey && attempt.sessionId === session?.sessionId &&
+      !isDocReviewAttemptSuperseded(attempt, records, sequences, { currentPhase: 'coding',
+        currentPhaseGen: currentPhaseGeneration(records, checkpoint), activeGen: generation }));
+    // An attempt whose documents changed again is prepared anew.
+    if (open && (await captureDocReviewSnapshotSet(store, workItemId, open.roles,
+      { persist: false, duringCoding: true })).snapshotSetDigest === open.snapshotSetDigest) {
+      return { message: openDocReviewAction(open, roleKey) };
+    }
+    const latest = latestAuthoritativeDocReview(records, scope, roleKey, currentPhaseGeneration(records, checkpoint), sequences);
+    return { message: docReviewLoopAction(latest, roleKey,
+      `sdlc doc-review prepare --scope ${scope}${scope === 'per-doc' ? ` --role ${roleKey}` : ''}`) ?? pending.message };
+  } catch (error) {
+    if (!isSnapshotStaleError(error) && !['PATH', 'BINDING', 'CAPACITY'].includes(error?.code)) throw error;
+    return { message: `${error.message}. Every specification must be readable and registered before candidate Review.` };
+  }
+}
+function openDocReviewAction(review, name) {
+  if (review.fallbackDispatched) {
+    const fallbackModel = runtimeFallbackDispatchModel(review);
+    return `Retry the prepared automatic review once (${review.runtimeFallbackCategory}); use ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, omit reasoning_effort, and keep the same attempt ID. If already completed, finalize the fallback verdict.`;
+  }
+  return `Complete the prepared automatic ${name} review subagent and record its verdict with sdlc doc-review finalize.`;
+}
+function docReviewLoopAction(latest, name, command) {
+  if (hasReviewFindingObligation(latest)) {
+    return `Address the current ${name} findings, refresh orientation after registration, then prepare a focused pass with ${command}.`;
+  }
+  if (latest?.status === 'Blocked') {
+    return `Automatic ${name} review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying ${command}.`;
+  }
+  if (latest?.passKind === 'focused') {
+    return `Run ${command} to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.`;
+  }
+  return null;
+}
+function failedTest(cycle, records, clock, checkpoints) {
+  return cycleTests(cycle).some(test => checkpoints.includes(testCheckpoint(test)) &&
+    currentTestEvidence(cycle, records, test, clock)?.status === 'Failed');
+}
+function failedRuntimeAttempt(cycle, records, clock) {
+  return failedTest(cycle, records, clock, ['post-review', 'DEV']) || records.some(record =>
+    record.type === 'runtime-draft-report' && record.cycleId === cycle.id &&
+    record.runtimeReport.attempt.status === 'Failed');
+}
 function laterCheckpointAction(cycle, records, clock) {
   const tests = cycleTests(cycle).filter(test => ['review', 'post-review'].includes(testCheckpoint(test)));
   const failed = tests.filter(test => currentTestEvidence(cycle, records, test, clock)?.status === 'Failed');
@@ -124,18 +218,148 @@ function laterCheckpointAction(cycle, records, clock) {
   if (pending.length) return `Run remaining required later-checkpoint tests: ${describe(pending)}.`;
   return null;
 }
-export function nextAction(state, clock = Date) {
+function effectiveCodingCycleId(records, checkpoint, state = null) {
+  const activeCycle = currentCycle(records, checkpoint);
+  if (!activeCycle) return null;
+  if (state?.assurancePending || activeCycle.assuranceInvalidated) {
+    return null;
+  }
+  return activeCycle.id;
+}
+
+export function nextAction(state, clock = Date, {
+  session = null,
+  delegatedProvenance = null,
+  currentSnapshots = null,
+  docReviewProvenance = null,
+  docReviewSequences = null,
+  candidateReview = null,
+  specificationReview = null,
+} = {}) {
   const { checkpoint, records } = state;
   const uncertain = records.filter(r => r.type === 'operation' && ['dispatching', 'uncertain'].includes(r.status));
   if (uncertain.length) return 'Reconcile uncertain external operations read-only before any retry.';
   if (checkpoint.blockerRefs.length) return 'Resolve the scoped configuration conflicts before affected work.';
   if (checkpoint.lifecycleStatus === 'paused') return 'Work is paused. Await an explicit user instruction to resume it.';
   if (checkpoint.lifecycleStatus === 'completed') return 'Work is completed. No further lifecycle advancement is pending.';
-  if (!phaseAuthority(records, checkpoint, null, { clock }).active) return `Current ${checkpoint.phase} phase authority is revoked or expired; obtain a new captured approval or scoped override before dependent work.`;
-  if (checkpoint.phase !== 'coding') return `Continue ${checkpoint.phase}; obtain captured user approval before advancing.`;
+  const activeCycle = currentCycle(records, checkpoint);
+  const authority = phaseAuthority(records, checkpoint, null, {
+    cycleId: effectiveCodingCycleId(records, checkpoint, state), clock, delegatedProvenance,
+  });
+  if (!authority.active) {
+    if (authority.delegatedProvenance === 'inconsistent') {
+      return `Current ${checkpoint.phase} delegated phase authority has inconsistent local provenance; locally confirm or obtain a new captured approval or scoped override before dependent work.`;
+    }
+    if (authority.delegatedProvenance === 'unverified') {
+      return `Current ${checkpoint.phase} delegated phase authority is unverified locally; locally confirm or obtain a new captured approval or scoped override before dependent work.`;
+    }
+    return `Current ${checkpoint.phase} phase authority is revoked or expired; obtain a new captured approval or scoped override before dependent work.`;
+  }
+  if (checkpoint.phase !== 'coding') {
+    if (isAutonomousDocReviewActive(session)) {
+      const activeGen = activeStartupGeneration(session);
+      const roleKey = ROLE_BY_SPEC_PHASE[checkpoint.phase] ?? checkpoint.phase;
+      const phaseGen = currentPhaseGeneration(records, checkpoint);
+      const snapshotMatches = (review, key) => !currentSnapshots ||
+        (currentSnapshots[key] !== null && review.snapshotSetDigest === currentSnapshots[key]);
+      const attemptEligible = (attempt, key) => Boolean(attempt) &&
+        (!session?.sessionId || attempt.sessionId === session.sessionId) &&
+        attempt.startupGenerationId === activeGen?.generationId &&
+        attempt.startupConfigDigest === activeGen?.configDigest &&
+        snapshotMatches(attempt, key);
+      const provenanceVerified = review => !docReviewProvenance ||
+        docReviewProvenance[review?.id] !== false;
+      const openReview = relevantOpenDocReview(records, checkpoint, docReviewSequences, {
+        scope: 'per-doc', roleKey,
+      }) ?? (checkpoint.phase === 'technical-design' ?
+        relevantOpenDocReview(records, checkpoint, docReviewSequences, {
+          scope: 'final-3doc', roleKey: 'final-3doc',
+        }) : null);
+      if (openReview) {
+        if (!attemptEligible(openReview, openReview.roleKey)) {
+          return 'Finalize or supersede the open document review before delegated approval; prepare a fresh attempt if its session or snapshots no longer match.';
+        }
+        return openDocReviewAction(openReview, openReview.scope === 'final-3doc' ? 'final-3doc' : checkpoint.phase);
+      }
+      const latestPerDoc = latestAuthoritativeDocReview(
+        records, 'per-doc', roleKey, phaseGen, docReviewSequences);
+      const perDocPassed = isObservedFullDocReviewPass(latestPerDoc);
+      const perDocSnapshotMatches = perDocPassed && snapshotMatches(latestPerDoc, roleKey);
+      const perDocPassedEligible = perDocSnapshotMatches && provenanceVerified(latestPerDoc);
+      if (checkpoint.phase === 'technical-design') {
+        const finalEligibility = evaluateFinal3DocEligibility(
+          records, checkpoint, currentSnapshots?.['technical-design'] ?? null, docReviewSequences);
+        const latestFinal = finalEligibility.latestFinal;
+        const finalEntryValid = perDocPassed && latestPerDoc.id === latestFinal?.entryPerDocReviewId;
+        const finalSnapshotMatches = isObservedFullDocReviewPass(latestFinal) &&
+          finalEntryValid &&
+          snapshotMatches(latestFinal, 'final-3doc');
+        const finalPassedEligible = finalSnapshotMatches &&
+          provenanceVerified(latestFinal) &&
+          provenanceVerified(latestPerDoc);
+        if (finalPassedEligible) {
+          return 'Automatic final 3-doc review passed; prepare and apply delegated technical-design -> coding approval.';
+        }
+        if (finalSnapshotMatches && !finalPassedEligible) {
+          if (!provenanceVerified(latestPerDoc)) {
+            return 'Passing technical-design per-doc entry review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope per-doc --role technical-design before final-3doc.';
+          }
+          return 'Passing automatic final 3-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope final-3doc.';
+        }
+        if (perDocPassed && !provenanceVerified(latestPerDoc)) {
+          return 'Passing technical-design per-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope per-doc --role technical-design before final-3doc.';
+        }
+        if (finalEligibility.eligible && hasReviewFindingObligation(latestFinal) &&
+            (!latestPerDoc || (latestFinal.finalizedSequence ?? 0) >= (latestPerDoc.finalizedSequence ?? 0))) {
+          return 'Address the current final 3-doc findings, refresh orientation after registration, then prepare a focused pass with sdlc doc-review prepare --scope final-3doc.';
+        }
+        if (finalEligibility.eligible && latestFinal?.status === 'Blocked' &&
+            (!latestPerDoc || (latestFinal.finalizedSequence ?? 0) >= (latestPerDoc.finalizedSequence ?? 0))) {
+          return 'Automatic final 3-doc review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying sdlc doc-review prepare --scope final-3doc.';
+        }
+        if (finalEligibility.eligible && latestFinal?.passKind === 'focused') {
+          return 'Run sdlc doc-review prepare --scope final-3doc to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.';
+        }
+        if (finalEligibility.eligible) {
+          return 'Technical-design per-doc review passed; run holistic final-3doc review with sdlc doc-review prepare --scope final-3doc.';
+        }
+      }
+      if (perDocPassedEligible) {
+        return `Automatic ${checkpoint.phase} per-doc review passed; prepare and apply delegated phase approval.`;
+      }
+      if (perDocSnapshotMatches && !perDocPassedEligible) {
+        return `Passing automatic ${checkpoint.phase} per-doc review lacks verified local reviewer provenance; restore startup or review evidence or rerun sdlc doc-review prepare --scope per-doc --role ${roleKey}.`;
+      }
+      const loopAction = docReviewLoopAction(latestPerDoc, checkpoint.phase,
+        `sdlc doc-review prepare --scope per-doc --role ${roleKey}`);
+      if (loopAction) return loopAction;
+      return `Continue ${checkpoint.phase}; run automatic per-doc review with sdlc doc-review prepare --scope per-doc --role ${roleKey} before advancing.`;
+    }
+    return `Continue ${checkpoint.phase}; obtain captured user approval before advancing.`;
+  }
+  if (specificationReview) return specificationReview.message;
   const cycle = currentCycle(records, checkpoint);
-  if (!cycle) return 'Implement the authorized design, then start a unit-first local validation cycle.';
-  if (!stagePassed(cycle, records, 'local', clock)) return 'Run the full pre-Review local unit suite first, then all other required pre-Review local tests.';
+  if (!cycle) return isAutonomousDocReviewActive(session) ?
+    'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit needs a new candidate Review.' :
+    'Implement the authorized design, then start a unit-first local validation cycle.';
+  if (isAutonomousDocReviewActive(session) && !cycle.automaticReview)
+    return 'Start an automatic validation cycle for this session before candidate Review.';
+  if (cycle.automaticReview && failedTest(cycle, records, clock, ['pre-review']))
+    return 'A required local test failed. Fix the cause, commit the fix if the captured request authorizes commits, then start a new unit-first validation cycle.';
+  if (!stagePassed(cycle, records, 'local', clock)) return 'Run the full pre-Review local unit suite first, then all other required pre-Review local tests. `sdlc test run` runs the planned commands in that order and records the results.';
+  if (cycle.automaticReview && (!reviewPassed(cycle, records, clock) ||
+      (candidateReview && !candidateReview.review))) {
+    const reviewed = candidateReview ? candidateReview.review : currentAutomaticReview(cycle, records, clock);
+    if (!cycle.reviewSpecDigest) return 'Restore current specification registrations before automatic candidate Review.';
+    const loop = candidateReviewLoop(docReviewSequences);
+    if (hasReviewFindingObligation(reviewed) || candidateFindingsOnInputs(loop, cycle))
+      return 'Resolve the current candidate findings, then restart unit-first validation and prepare a focused independent review.';
+    if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. Check sdlc candidate-review status and prepare a fresh impacted-scope review.';
+    if (reviewed?.state === 'prepared') return 'Recover the existing candidate review dispatch and finalize its correlated verdict before starting another.';
+    if (reviewed?.status === 'Blocked') return 'Resolve the blocked code-review capability or evidence before preparing another candidate review.';
+    if (reviewed?.passKind === 'focused') return 'Run sdlc candidate-review prepare for a fresh impacted-scope review on the same frozen inputs, or repeat focus if the inputs changed.';
+    return 'Select an available independent reviewer for changed code and its blast radius; run sdlc candidate-review prepare and finalize its correlated verdict.';
+  }
   const review = records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result');
   if (!reviewPassed(cycle, records, clock)) {
     if (review?.effect.status === 'ChangesRequired') return 'Resolve the blocking /review findings, then restart unit-first local validation.';
@@ -143,6 +367,16 @@ export function nextAction(state, clock = Date) {
     return 'Run GitHub Copilot CLI /review for the current locally validated candidate, then capture the user-confirmed result.';
   }
   const hasDev = cycleTests(cycle).some(test => testCheckpoint(test) === 'DEV');
+  const devAuthorized = hasDev && activeEvents(records, { cycleId: cycle.id, clock })
+    .some(event => event.kind === 'dev-authorization' && event.effect.cycleId === cycle.id);
+  if (cycle.automaticReview) {
+    if (failedRuntimeAttempt(cycle, records, clock))
+      return 'Testing the running candidate failed. Verify cleanup and diagnose the failure. If the candidate is at fault, fix the affected code, design and Test Plan before the draft, commit if authorized, then repeat unit-first local tests, candidate Review and this test. If it cannot be fixed in this run or the candidate is not at fault, create or update the authorized draft with the failure and its reason, then stop.';
+    const dev = !hasDev || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
+      'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests. ' :
+      'The Test Plan has a DEV test: if the captured request authorizes that DEV target, record dev-authorization for this candidate and run it, otherwise report it as Blocked. ';
+    return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --test ID --artifact PATH\` for a local case), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
+  }
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');
   const stagingDeployment = records.find(record => record.id === cycle.deployments.STAGING);
   const stagingPromotions = activeEvents(records, { cycleId: cycle.id, clock }).filter(event =>
@@ -204,8 +438,7 @@ export function nextAction(state, clock = Date) {
   if (!hasDev && !hasStaging) return laterCheckpointAction(cycle, records, clock) ??
     'Request user confirmation that the reviewed local-only work is complete.';
   if (hasDev) {
-    const dev = activeEvents(records, { cycleId: cycle.id, clock }).some(e => e.kind === 'dev-authorization' && e.effect.cycleId === cycle.id);
-    if (!dev) return 'Await DEV authorization. Local success does not queue any remote work.';
+    if (!devAuthorized) return 'Await DEV authorization. Local success does not queue any remote work.';
     if (!stagePassed(cycle, records, 'DEV')) return 'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests.';
     if (!hasStageCompletion(records, cycle, 'DEV', clock)) return 'Request current DEV completion confirmation before recommending STAGING.';
   }
@@ -243,14 +476,49 @@ function currentHostedPullRequests(records) {
 }
 export async function status(store, workItemId, pageOptions = undefined) {
   const state = await store.load(workItemId);
+  const sessionId = pageOptions?.sessionId;
+  const pagination = pageOptions &&
+    (pageOptions.offset !== undefined || pageOptions.limit !== undefined ||
+      pageOptions.finding !== undefined) ? pageOptions : undefined;
+  const session = sessionId ? await readDocReviewSession(store, sessionId) : null;
+  const delegatedProvenance = await computeDelegatedProvenanceMap(store, state.records, state.records);
   const cycle = currentCycle(state.records, state.checkpoint);
+  const candidateReview = cycle?.automaticReview ? await inspectAutomaticCandidateReview(store, state, cycle) : null;
+  const specificationReview = await inspectSpecificationReview(store, state, session, cycle);
   const repositories = await repositoryEvidence(store, state);
-  const command = detailCommand('status', workItemId, store.home);
+  const command = `${detailCommand('status', workItemId, store.home)}${sessionId ? ` --session ${sessionId}` : ''}`;
+  const currentSnapshots = isAutonomousDocReviewActive(session) ?
+    await computeCurrentDocReviewSnapshots(store, workItemId, state.checkpoint.phase) : null;
+  const docReviews = state.records.filter(record => record.type === 'doc-review')
+    .sort((left, right) => (left.sequence ?? 0) - (right.sequence ?? 0) || left.id.localeCompare(right.id))
+    .map(record => ({
+      id: record.id,
+      scope: record.scope,
+      roleKey: record.roleKey,
+      phaseGeneration: record.phaseGeneration ?? 0,
+      sequence: record.sequence ?? 0,
+      state: record.state,
+      status: record.status ?? null,
+      findingsCount: record.findingsCount ?? null,
+      ...(record.status === 'Blocked' && record.summary ? { summary: record.summary } : {}),
+      ...(record.passKind ? { passKind: record.passKind } : {}),
+      snapshotSetDigest: record.snapshotSetDigest,
+      effectiveModel: record.effectiveModel ?? null,
+      effectiveReasoningEffort: record.effectiveReasoningEffort ?? null,
+      fallbackUsed: Boolean(record.fallbackUsed),
+    }));
+  const activeTask = projectSessionActiveTask(state.checkpoint, session);
   const full = { workItemId, phase: state.checkpoint.phase, lifecycleStatus: state.checkpoint.lifecycleStatus,
     repositories: repositories.visible, repositoryCount: repositories.count,
     ...(repositories.detailNotice ? { repositoryDetailNotice: repositories.detailNotice } : {}),
-    revision: state.checkpoint.revision, activeTask: state.checkpoint.activeTask,
-    phaseAuthority: phaseAuthority(state.records, state.checkpoint, null, { clock: store.clock }),
+    revision: state.checkpoint.revision, activeTask,
+    phaseAuthority: phaseAuthority(state.records, state.checkpoint, null, {
+      cycleId: effectiveCodingCycleId(state.records, state.checkpoint, state),
+      clock: store.clock,
+      delegatedProvenance,
+    }),
+    ...(session ? { autoDocReview: summarizeAutoDocReview(session) } : {}),
+    ...(docReviews.length ? { docReviews } : {}),
     artifacts: state.manifest.artifacts.map(artifact => ({
       ...artifact,
       repositoryId: artifactRepositoryId(artifact, state.manifest),
@@ -258,7 +526,8 @@ export async function status(store, workItemId, pageOptions = undefined) {
     })),
     pendingDecisions: state.records.filter(record => record.type === 'pending-decision').map(record => ({ id: record.id, kind: record.kind, effect: record.effect })),
     cycle: cycle ? { id: cycle.id, step: cycle.step, candidateDigest: cycle.candidateDigest,
-      review: state.records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result')?.effect ?? null,
+      review: cycle.automaticReview ? candidateReview.review :
+        state.records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result')?.effect ?? null,
       tests: cycleTests(cycle).map(test => ({ id: test.id, environment: test.environment,
         checkpoint: test.checkpoint,
         status: currentTestEvidence(cycle, state.records, test, store.clock)?.status ?? 'NotRun',
@@ -273,8 +542,15 @@ export async function status(store, workItemId, pageOptions = undefined) {
       })),
       ...currentHostedPullRequests(state.records),
     ],
-    nextAction: nextAction(state, store.clock) };
-  if (!pageOptions && Buffer.byteLength(JSON.stringify(full)) + 1 <= LIMITS.workingSet &&
+    nextAction: nextAction(state, store.clock, {
+      session,
+      delegatedProvenance,
+      currentSnapshots,
+      docReviewProvenance: await computeDocReviewProvenanceFlags(store, state.records),
+      docReviewSequences: await readDocReviewSequences(store, workItemId),
+      candidateReview, specificationReview,
+    }) };
+  if (!pagination && Buffer.byteLength(JSON.stringify(full)) + 1 <= LIMITS.workingSet &&
       !unsafeSummaryContent(full)) {
     if (repositories.count > repositories.visible.length) {
       full.repositoryDetailNotice += ` Use ${command} --offset 0 --limit 100 for every repository identity.`;
@@ -300,6 +576,15 @@ export async function status(store, workItemId, pageOptions = undefined) {
         { locatorDigest: digest(artifactLocator(artifact, state.manifest)) } :
         { locator: artifactLocator(artifact, state.manifest) }),
     })),
+    docReviews: docReviews.map(review => ({
+      id: review.id,
+      scope: review.scope,
+      roleKey: review.roleKey,
+      phaseGeneration: review.phaseGeneration,
+      sequence: review.sequence,
+      state: review.state,
+      status: review.status,
+    })),
     operations: full.operations.map(operation => ({
       id: operation.id, status: operation.status,
       detailCommand: `${detailCommand('op show', workItemId, store.home)} --operation ${operation.id}`,
@@ -316,27 +601,34 @@ export async function status(store, workItemId, pageOptions = undefined) {
   };
   const items = safeSummary(Object.entries(sections).flatMap(([kind, records]) =>
     records.map(record => ({ kind, ...record }))));
+  const boundedActiveTask = Buffer.byteLength(full.activeTask ?? '', 'utf8') > 512 ?
+    `${safeSummary(full.activeTask).slice(0, 512)}...` : safeSummary(full.activeTask);
   return summaryPage(items, {
     workItemId, phase: full.phase, lifecycleStatus: full.lifecycleStatus,
+    activeTask: boundedActiveTask,
+    ...(session ? { autoDocReview: summarizeAutoDocReview(session) } : {}),
     cycle: full.cycle ? { id: full.cycle.id, candidateDigest: full.cycle.candidateDigest,
-      review: full.cycle.review?.status ?? null } : null,
+      review: full.cycle.review?.passKind === 'focused' && full.cycle.review.status === 'Passed' ?
+        null : full.cycle.review?.status ?? null } : null,
     revision: full.revision, inventory: Object.fromEntries(Object.entries(sections)
       .map(([kind, records]) => [kind, { count: records.length, digest: digest(records) }])),
     phaseAuthorityDigest: digest(full.phaseAuthority),
     detailNotice: 'Identity inventory is paginated; absent entries on this page are not absent from the work item.',
     nextAction: safeSummary(full.nextAction),
-  }, 'items', { ...pageOptions, command });
+  }, 'items', { ...(pagination ?? {}), command });
 }
 export async function resume(store, input) {
   object(input, ['cwd', 'sessionId', 'workItemId'], ['cwd', 'sessionId']);
   const resolved = await store.resolve(input.cwd, input.sessionId, input.workItemId);
   const { workItemId, member } = resolved;
-  await store.indexBinding(workItemId, member);
+  await store.indexBinding(workItemId, member, input.sessionId);
   if (!resolved.session || resolved.session.workItemId !== workItemId || resolved.session.bindingKey !== bindingKey(member)) await store.bindSession(input.sessionId, workItemId, member);
   const recoveryToken = await store.beginRecovery(workItemId);
   await store.transaction(workItemId, () => {}, { recoverCheckpoint: true });
   const replay = await replayAudit(store, workItemId, { persist: true, recovery: true });
-  await store.transaction(workItemId, tx => {
+  const clearedPendingBySession = new Map();
+  let drainedPendingFailureIds = [];
+  await store.transaction(workItemId, async tx => {
     const events = tx.all().filter(r => r.type === 'event');
     const sequences = new Map();
     for (const event of events) {
@@ -347,9 +639,197 @@ export async function resume(store, input) {
     for (const operation of tx.all().filter(r => r.type === 'operation' && r.status === 'dispatching')) {
       operation.status = 'uncertain'; tx.put(operation);
     }
+    // Settle any review subagent failures durably queued while recovery was active
+    // before validating remaining reviews or lifting the recovery barrier.
+    drainedPendingFailureIds = await drainPendingDocReviewFailuresInTx(
+      store, tx, workItemId, clearedPendingBySession);
+    await preserveLegacyReviewFindings(store, workItemId, tx.all());
+    const docReviewSequences = await readDocReviewSequences(store, workItemId);
+    const resumePhaseGen = currentPhaseGeneration(tx.all(), tx.checkpoint);
+    const latestTdReview = tx.checkpoint.phase === 'technical-design' ?
+      latestAuthoritativeDocReview(tx.all(), 'per-doc', 'technical-design', resumePhaseGen, docReviewSequences) : null;
+    const activeTdEntryId = isObservedFullDocReviewPass(latestTdReview) ? latestTdReview.id : null;
+    const preparedByKey = new Map();
+    const ownerSessionCache = new Map();
+    const loadOwnerSession = async ownerSessionId => {
+      if (!ownerSessionId) return null;
+      if (ownerSessionCache.has(ownerSessionId)) return ownerSessionCache.get(ownerSessionId);
+      const loaded = await readDocReviewSession(store, ownerSessionId);
+      ownerSessionCache.set(ownerSessionId, loaded);
+      return loaded;
+    };
+    const cycle = currentCycle(tx.all(), tx.checkpoint);
+    const candidateAttempt = latestCandidateReviewAttempt(cycle, tx.all());
+    if (candidateAttempt && candidateAttempt.sequence > (cycle.candidateReviewSequence ?? 0)) {
+      cycle.candidateReviewSequence = candidateAttempt.sequence;
+      tx.put(cycle);
+    }
+    for (const review of tx.all().filter(r => r.type === 'doc-review')) {
+      const key = docReviewScopeKey(review.scope, review.roleKey, review.phaseGeneration ?? 0);
+      const currentPreparedCandidate = candidateAttempt?.id === review.id && review.state === 'prepared';
+      const observed = currentPreparedCandidate ? await readObservedReviewVerdict(store, workItemId, review.id) : null;
+      if (currentPreparedCandidate && (hasReviewFindingObligation(observed) ||
+          docReviewSequences.reviewLoops[key]?.findingReviewId === review.id)) {
+        continue;
+      }
+      const floor = docReviewSequences.invalidatedThrough[key] ?? 0;
+      const preservesHolisticWaiver = Boolean(
+        activeTdEntryId &&
+        review.state === 'finalized' &&
+        review.scope === 'final-3doc' &&
+        review.phaseGeneration === resumePhaseGen &&
+        review.entryPerDocReviewId === activeTdEntryId &&
+        (review.status === 'ChangesRequired' ||
+          ((review.status === 'Blocked' || review.status === 'Passed') &&
+            review.enteredViaChangesRequired === true)));
+      const highestPreparedForKey = docReviewSequences.highestPrepared[key] ?? 0;
+      let supersededPrepared = false;
+      if (review.state === 'prepared') {
+        const ownerSession = await loadOwnerSession(review.sessionId);
+        const ownerGen = activeStartupGeneration(ownerSession);
+        // Keep an unresolved exact dispatch for failure settlement, not a stale terminal candidate observation.
+        const canSettleLate = ownerSession?.workItemId === workItemId &&
+          review.reviewer && review.passKind && review.dispatchPromptDigest &&
+          !isStaleNonFindingCandidateObservation(review, observed, ownerGen);
+        supersededPrepared = (review.sequence ?? 0) < highestPreparedForKey ||
+          (review.scope === 'candidate' && candidateAttempt?.id !== review.id) ||
+          isDocReviewAttemptSuperseded(review, tx.all(), docReviewSequences, {
+            currentPhase: tx.checkpoint.phase,
+            currentPhaseGen: resumePhaseGen,
+            ...(canSettleLate ? {} : { activeGen: ownerGen ?? { generationId: null, configDigest: null } }),
+          });
+      }
+      if (((floor > 0 && (review.sequence ?? 0) <= floor) || supersededPrepared) && !preservesHolisticWaiver) {
+        await archiveDocReviewRecord(store, workItemId, review);
+        tx.remove(review.id);
+        continue;
+      }
+      if (review.state === 'prepared') {
+        const existing = preparedByKey.get(key);
+        if (!existing) {
+          preparedByKey.set(key, review);
+        } else if ((review.sequence ?? 0) > (existing.sequence ?? 0)) {
+          await archiveDocReviewRecord(store, workItemId, existing);
+          tx.remove(existing.id);
+          preparedByKey.set(key, review);
+        } else {
+          await archiveDocReviewRecord(store, workItemId, review);
+          tx.remove(review.id);
+        }
+      }
+    }
+    // Revalidate complete mandatory decision snapshots for the current spec phase on resume
+    // so restoring original document bytes after a detected edit cannot resurrect stale passes
+    // or stale pending delegated decisions.
+    const specPhaseRoles = {
+      requirements: ['requirements'],
+      'test-design': ['requirements', 'test-plan'],
+      'technical-design': ['requirements', 'test-plan', 'technical-design'],
+    }[tx.checkpoint.phase];
+    if (specPhaseRoles) {
+      const isExpectedSnapshotErr = err =>
+        isSnapshotStaleError(err) || ['CAPACITY', 'PATH', 'BINDING'].includes(err?.code);
+      let currentDecisionSnapshotSetDigest = null;
+      try {
+        const capturedDecision = await captureDocReviewSnapshotSet(
+          store, workItemId, specPhaseRoles, { persist: false });
+        currentDecisionSnapshotSetDigest = capturedDecision.snapshotSetDigest;
+      } catch (err) {
+        if (!isExpectedSnapshotErr(err)) throw err;
+        currentDecisionSnapshotSetDigest = null;
+      }
+      const finalEligibilityAtResume = tx.checkpoint.phase === 'technical-design' ?
+        evaluateFinal3DocEligibility(tx.all(), tx.checkpoint, null, docReviewSequences) :
+        null;
+      const scopesToCheck = tx.checkpoint.phase === 'technical-design' ?
+        [
+          ...(finalEligibilityAtResume?.canWaivePerDocMatch ? [] : [
+            { scope: 'per-doc', roleKey: 'technical-design', roles: ['technical-design'], checkDecision: false },
+          ]),
+          { scope: 'final-3doc', roleKey: 'final-3doc', roles: specPhaseRoles, checkDecision: true },
+        ] :
+        [
+          {
+            scope: 'per-doc',
+            roleKey: ROLE_BY_SPEC_PHASE[tx.checkpoint.phase],
+            roles: [ROLE_BY_SPEC_PHASE[tx.checkpoint.phase]],
+            checkDecision: true,
+          },
+        ];
+      for (const spec of scopesToCheck) {
+        let currentScopeDigest = null;
+        try {
+          const capturedScope = await captureDocReviewSnapshotSet(
+            store, workItemId, spec.roles, { persist: false });
+          currentScopeDigest = capturedScope.snapshotSetDigest;
+        } catch (err) {
+          if (!isExpectedSnapshotErr(err)) throw err;
+          currentScopeDigest = null;
+        }
+        const scopePassed = tx.all().filter(r =>
+          r.type === 'doc-review' &&
+          r.state === 'finalized' &&
+          r.status === 'Passed' &&
+          r.scope === spec.scope &&
+          r.roleKey === spec.roleKey &&
+          r.phaseGeneration === resumePhaseGen);
+        const scopePrepared = tx.all().filter(r =>
+          r.type === 'doc-review' &&
+          r.state === 'prepared' &&
+          r.scope === spec.scope &&
+          r.roleKey === spec.roleKey &&
+          r.phaseGeneration === resumePhaseGen);
+        const phaseDelegatedPendings = spec.checkDecision ? tx.all().filter(r =>
+          r.type === 'pending-decision' &&
+          r.delegatedDocReview !== undefined &&
+          r.effect?.transition?.from === tx.checkpoint.phase) : [];
+        const hasStalePass = scopePassed.some(r =>
+          !currentScopeDigest || r.snapshotSetDigest !== currentScopeDigest ||
+          (spec.checkDecision && !currentDecisionSnapshotSetDigest));
+        const hasStalePrepared = scopePrepared.some(r =>
+          !currentScopeDigest || r.snapshotSetDigest !== currentScopeDigest ||
+          (spec.checkDecision && !currentDecisionSnapshotSetDigest));
+        const hasStalePending = phaseDelegatedPendings.some(p =>
+          !currentDecisionSnapshotSetDigest ||
+          p.delegatedDocReview.decisionSnapshotSetDigest !== currentDecisionSnapshotSetDigest);
+        if (hasStalePass || hasStalePrepared || hasStalePending) {
+          await invalidateStaleDocReviewScope(store, tx, {
+            scope: spec.scope,
+            roleKey: spec.roleKey,
+            phaseGen: resumePhaseGen,
+            expectedPhase: tx.checkpoint.phase,
+            clearedBySession: clearedPendingBySession,
+            currentSnapshotSetDigest: currentScopeDigest,
+            currentDecisionSnapshotSetDigest: spec.checkDecision ? currentDecisionSnapshotSetDigest : null,
+            checkDecisionSnapshots: spec.checkDecision,
+          });
+        }
+      }
+    }
+    for (const pending of tx.all().filter(r => r.type === 'pending-decision')) {
+      const wrongPhase = pending.effect?.transition?.from &&
+        pending.effect.transition.from !== tx.checkpoint.phase;
+      const wrongPolicy = pending.policyGeneration !== undefined &&
+        pending.policyGeneration !== tx.checkpoint.policyGeneration;
+      if (wrongPhase || wrongPolicy) {
+        const owner = pending.sessionId;
+        if (!clearedPendingBySession.has(owner)) clearedPendingBySession.set(owner, []);
+        clearedPendingBySession.get(owner).push(pending.id);
+        tx.remove(pending.id);
+      }
+    }
     return store.fault('recovery-validation');
   }, { allowRecoveryRequired: true });
+  await clearPendingDocReviewFailures(store, workItemId, drainedPendingFailureIds);
+  await clearPendingDecisionOwners(store, clearedPendingBySession);
   let state = await store.load(workItemId);
+  await updateJson(store.sessionPath(input.sessionId), {}, session => {
+    if (session.pendingDecisionId &&
+        !state.records.some(r => r.type === 'pending-decision' && r.id === session.pendingDecisionId)) {
+      session.pendingDecisionId = null;
+    }
+    return session;
+  });
   const cycle = currentCycle(state.records, state.checkpoint);
   const pendingTestPlans = state.manifest.artifacts.some(artifact =>
     artifact.role === 'test-plan' &&
@@ -369,14 +849,36 @@ export async function resume(store, input) {
       const sources = await candidateSnapshot(state.metadata, state.manifest);
       const contentChanged = candidateContentDigest(sources) !== cycle.candidateDigest;
       const specificationChanged = await currentTestSpecification(store, workItemId) !== cycle.testSpecDigest;
+      const reviewSpecChanged = cycle.automaticReview &&
+        await candidateReviewSpecDigest(store, workItemId) !== cycle.reviewSpecDigest;
+      const reviewModeChanged = automaticReviewMode(state.records, state.checkpoint, cycle,
+        await readDocReviewSession(store, input.sessionId)) !== (cycle.automaticReview === true);
       const revisionsChanged = digest(sources) !== digest(cycle.sources);
       if (state.assurancePending || cycle.assuranceInvalidated ||
-          contentChanged || specificationChanged || revisionsChanged) {
-        await startCycle(store, { workItemId, configDigest: cycle.configDigest,
-          cause: state.assurancePending || cycle.assuranceInvalidated ?
-            'Candidate assurance requires revalidation after an unverified tool action' :
-            'Candidate content or source revision changed during interruption' },
-        { allowRecoveryRequired: true });
+          contentChanged || specificationChanged || reviewSpecChanged || reviewModeChanged || revisionsChanged) {
+        const needsNewCycle = Boolean(state.assurancePending || cycle.assuranceInvalidated ||
+          contentChanged || specificationChanged || reviewSpecChanged || reviewModeChanged);
+        const recoveryProvenance = await computeDelegatedProvenanceMap(store, state.records, state.records);
+        const codingAuth = phaseAuthority(state.records, state.checkpoint, null, {
+          cycleId: needsNewCycle ? null : cycle.id, clock: store.clock, delegatedProvenance: recoveryProvenance,
+        });
+        if (state.checkpoint.phase === 'coding' && codingAuth.active) {
+          await startCycle(store, { workItemId, sessionId: input.sessionId, configDigest: cycle.configDigest,
+            cause: state.assurancePending || cycle.assuranceInvalidated ?
+              'Candidate assurance requires revalidation after an unverified tool action' :
+              reviewModeChanged ? 'Review mode changed at credited session startup' :
+                'Candidate or specification changed during interruption' },
+          { allowRecoveryRequired: true });
+        } else {
+          await store.transaction(workItemId, tx => {
+            const current = currentCycle(tx.all(), tx.checkpoint);
+            if (current) {
+              current.assuranceInvalidated = true;
+              current.cause = 'Candidate revalidation deferred until active Coding authority is re-established';
+              tx.put(current);
+            }
+          }, { allowRecoveryRequired: true });
+        }
         state = await store.load(workItemId);
       }
     }
@@ -387,6 +889,20 @@ export async function resume(store, input) {
     await synchronizeTestPlan(store, workItemId, { allowRecoveryRequired: true });
   }
   state = await store.load(workItemId);
+  const preSession = await readDocReviewSession(store, input.sessionId);
+  const preAutoMode = isAutonomousDocReviewActive(preSession);
+  if (state.checkpoint.phase !== 'coding') {
+    const modeProjected = projectCheckpoint(state.checkpoint, state.records, {
+      autonomousDocReview: preAutoMode,
+    });
+    if (modeProjected.activeTask !== state.checkpoint.activeTask) {
+      await store.transaction(workItemId, tx => {
+        tx.checkpoint.activeTask = modeProjected.activeTask;
+      }, { allowRecoveryRequired: true, skipUnchanged: false });
+      state = await store.load(workItemId);
+    }
+  }
+  const delegatedProvenance = await computeDelegatedProvenanceMap(store, state.records, state.records);
   const repositories = await repositoryEvidence(store, state);
   let token;
   await updateJson(store.sessionPath(input.sessionId), {}, async session => {
@@ -394,11 +910,36 @@ export async function resume(store, input) {
     session.resumeToken = token;
     return session;
   });
+  const currentSession = await readDocReviewSession(store, input.sessionId);
   const reconciliation = state.records.filter(r => r.type === 'operation' && !TERMINAL.includes(r.status)).map(r => ({
     operationId: r.id, status: r.status, target: r.target, correlationKey: r.correlationKey,
     handle: r.handle ?? null, action: r.status === 'prepared' ? 'Review and dispatch only if still authorized' : 'Query provider read-only; never assume a missing response means no effect',
   }));
-  const summary = { workItemId, phase: state.checkpoint.phase, nextAction: nextAction(state, store.clock),
+  const autoDocSummary = isAutonomousDocReviewActive(currentSession) ?
+    summarizeAutoDocReview(currentSession) : null;
+  const currentSnapshots = autoDocSummary ?
+    await computeCurrentDocReviewSnapshots(store, workItemId, state.checkpoint.phase) : null;
+  const activeCycle = currentCycle(state.records, state.checkpoint);
+  const candidateReview = activeCycle?.automaticReview ? await inspectAutomaticCandidateReview(store, state, activeCycle) : null;
+  const specificationReview = await inspectSpecificationReview(store, state, currentSession, activeCycle);
+  const resumeDetailCommand = `${detailCommand('status', workItemId, store.home)}${autoDocSummary && input.sessionId ? ` --session ${input.sessionId}` : ''}`;
+  const summary = { workItemId, phase: state.checkpoint.phase,
+    nextAction: nextAction(state, store.clock, {
+      session: currentSession,
+      delegatedProvenance,
+      currentSnapshots,
+      docReviewProvenance: await computeDocReviewProvenanceFlags(store, state.records),
+      docReviewSequences: await readDocReviewSequences(store, workItemId),
+      candidateReview, specificationReview,
+    }),
+    ...(autoDocSummary ? { autoDocReview: {
+      enabled: true,
+      guide: unattendedGuide(store),
+      generationId: autoDocSummary.generationId,
+      effectiveModel: autoDocSummary.effectiveModel,
+      effectiveReasoningEffort: autoDocSummary.effectiveReasoningEffort,
+      fallbackUsed: autoDocSummary.fallbackUsed,
+    } } : {}),
     repositories: repositories.visible, repositoryCount: repositories.count,
     ...(repositories.detailNotice ? { repositoryDetailNotice: repositories.detailNotice } : {}),
     orientationToken: token, artifacts: state.manifest.artifacts.map(artifact => ({
@@ -409,12 +950,18 @@ export async function resume(store, input) {
       digest: artifact.digest,
       ...(artifact.planned ? { planned: true } : {}),
     })),
-    pendingOperations: reconciliation.length, detailCommand: detailCommand('status', workItemId, store.home) };
+    pendingOperations: reconciliation.length, detailCommand: resumeDetailCommand };
   const result = safeSummary({ ...summary, reconciliation: { count: reconciliation.length,
     instruction: 'Read operation IDs in status; use op show for target, time and correlation key, then query the provider read-only before any retry.' },
     historyGaps: replay.gaps.length,
     limits: 'Only recorded authority is recovered. Missing operation evidence does not prove nothing was dispatched.' });
-  const outputBytes = () => Buffer.byteLength(JSON.stringify(result)) + 1;
+  const humanBytes = () => {
+    const line = result.nextAction ?
+      `${result.phase ?? 'SDLC'}: ${result.nextAction}${result.orientationToken ? `\nOrientation token: ${result.orientationToken}` : ''}` :
+      JSON.stringify(result, null, 2);
+    return Buffer.byteLength(`${line}\n`, 'utf8');
+  };
+  const outputBytes = () => Math.max(Buffer.byteLength(`${JSON.stringify(result)}\n`, 'utf8'), humanBytes());
   if (outputBytes() > LIMITS.context) {
     result.repositories = safeSummary(repositories.visible.map(repository => ({
       repositoryId: repository.repositoryId,
@@ -455,9 +1002,48 @@ export async function resume(store, input) {
     };
     result.detailNotice = 'Artifact inventory is grouped; use the detail command for every identity, locator and digest.';
   }
+  if (outputBytes() > LIMITS.context) {
+    const counts = {
+      artifacts: state.manifest.artifacts.length,
+      pendingOperations: reconciliation.length,
+      historyGaps: replay.gaps.length,
+    };
+    const compactAuto = autoDocSummary ? {
+      enabled: autoDocSummary.enabled,
+      guide: unattendedGuide(store),
+      generationId: autoDocSummary.generationId,
+      effectiveModel: autoDocSummary.effectiveModel,
+      effectiveReasoningEffort: autoDocSummary.effectiveReasoningEffort,
+    } : undefined;
+    const boundedNextAction = value => {
+      const textValue = safeSummary(value ?? 'Run sdlc status for details.');
+      return Buffer.byteLength(textValue, 'utf8') > 240 ? `${textValue.slice(0, 237)}...` : textValue;
+    };
+    const compact = {
+      workItemId,
+      phase: state.checkpoint.phase,
+      orientationToken: token,
+      nextAction: boundedNextAction(result.nextAction),
+      counts,
+      ...(compactAuto ? { autoDocReview: compactAuto } : {}),
+      detailCommand: resumeDetailCommand,
+      detailNotice: 'Orientation truncated to context budget; use detailCommand for full status.',
+    };
+    for (const key of Object.keys(result)) delete result[key];
+    Object.assign(result, compact);
+    if (outputBytes() > LIMITS.context) {
+      delete result.detailCommand;
+      result.detailNotice = 'Use sdlc status for full orientation details.';
+    }
+    // The always-loaded instructions name the guide as well.
+    if (outputBytes() > LIMITS.context) delete result.autoDocReview?.guide;
+    if (outputBytes() > LIMITS.context) {
+      result.nextAction = 'Run sdlc status for details.';
+    }
+  }
   requireThat(outputBytes() <= LIMITS.context, 'CAPACITY',
     `Orientation summary exceeds ${LIMITS.context} UTF-8 bytes including newline`);
-  await store.completeRecovery(workItemId, recoveryToken);
+  await completeRecoveryWithDocReviews(store, workItemId, recoveryToken);
   return result;
 }
 export async function acknowledgeContext(store, input) {

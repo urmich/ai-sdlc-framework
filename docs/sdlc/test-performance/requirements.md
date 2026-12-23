@@ -55,17 +55,12 @@ to reproduce a performance claim.
 - AC-132.3: No measured result claims live-provider or package-community
   acceptance, lifecycle approval, or passing tests that were not executed.
 
-## Sources and current evidence
+## Sources
 
-- User direction: fast unit feedback in seconds or a few minutes; no promised
-  full-suite improvement before measurement.
-- The 30-second fast-feedback criterion exposes the existing fast selection;
-  it is not by itself evidence that tests became faster. The separate full
-  performance criterion above is required before conditional PR publication.
-- Current `package.json`: `npm test` uses `node --test test/*.test.mjs`, with no
-  persistent fast-unit command.
-- Retained `closure-main-final-3` logs: canonical fast selection about 11 seconds;
-  complete suite about 23.6 minutes on its recorded environment with 16 file
-  workers.
-- PR #14 and post-merge Linux CI passed. These are historical baseline results,
-  not execution evidence for a changed candidate.
+- User direction: fast unit feedback in seconds or a few minutes, and no promise about the full
+  suite before it is measured.
+- Baseline before this work: the fast selection took about 11 seconds, and the complete suite about
+  23.6 minutes with 16 workers. There was no command for the fast selection.
+
+The current runner, profiles and targets are described in
+[Public repository readiness](../public-readiness/technical-design.md#2-tests).

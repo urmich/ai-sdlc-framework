@@ -42,6 +42,9 @@ than inventing a skill-specific shortcut.
    operations read-only. Explain missing records rather than inventing progress.
 4. Use the skill corresponding to the current phase. Capture completion and next
    phase authorization through receipt-bound decisions. Never advance on silence.
+   If the session's start message says that unattended mode is on, follow
+   `{{UNATTENDED_INSTRUCTIONS}}` instead for the workspace, every review and
+   approval, testing and the draft PR.
    Explain the next stage's task-specific value once in conversational language
    (for example, the Test Plan is the quality gate). If the user rejects it,
    acknowledge and proceed without repeating the argument or demanding the word

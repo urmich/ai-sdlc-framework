@@ -17,9 +17,10 @@ const repositoryFields = [
 const pullFields = [
   'canonicalLocalRepositoryPath', 'verifiedRemoteRepositoryURL', 'verifiedProvider',
   'verifiedConnection', 'verifiedRepositoryRef', 'verifiedPullRequestRef',
-  'verifiedSourceRepositoryURL', 'verifiedSourceRepositoryRef', 'verifiedSourceBranchRef',
+  'verifiedSourceRepositoryURL', 'verifiedSourceRepositoryRef', 'verifiedSourceRepositoryProvider',
+  'verifiedSourceRepositoryConnection', 'verifiedSourceBranchRef',
   'verifiedTargetBranchRef', 'verifiedSourceRevision', 'verifiedTargetRevision',
-  'verifiedState', 'verifiedObservedAt', 'verifiedEvidenceRef',
+  'verifiedState', 'verifiedObservedAt', 'verifiedEvidenceRef', 'verifiedDraftDescriptionDigest',
 ];
 const artifactFields = [
   'repositoryId', 'localRepositoryPath', 'remoteRepositoryURL', 'provider', 'connection',
@@ -161,7 +162,9 @@ export function createGitHubStoreBridge(options = {}) {
         ['provider', 'localRepositoryPath', 'remoteRepositoryURL']);
       const result = snapshot(await invoke('verifyPullRequest', input));
       object(result, pullFields, pullFields.filter(field =>
-        !['verifiedSourceRepositoryURL', 'verifiedSourceRepositoryRef'].includes(field)));
+        !['verifiedSourceRepositoryURL', 'verifiedSourceRepositoryRef',
+          'verifiedSourceRepositoryProvider', 'verifiedSourceRepositoryConnection',
+          'verifiedDraftDescriptionDigest'].includes(field)));
       repositoryBinding(input, result);
       return result;
     },

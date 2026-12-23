@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkDocumentationLinks, markdownLinks } from '../src/documentation-links.mjs';
+import { checkDocumentationLinks, headingAnchors, markdownLinks } from '../src/documentation-links.mjs';
 import { ARCHIVE_TARGETS, EXECUTION_PLATFORMS, TARGETS } from '../packaging/standalone/protocol.mjs';
 export { headingAnchors, markdownLinks } from '../src/documentation-links.mjs';
 
@@ -32,6 +32,7 @@ export const documentationMigrations = [
 const roles = ['requirements.md', 'test-plan.md', 'technical-design.md'];
 const knownFeatures = ['core-framework', 'github-integration',
   'repository-evidence', 'test-performance', 'public-readiness'];
+const developmentRecords = 'docs/sdlc/';
 const strip = value => value.replace(/[`*]/gu, '').trim();
 
 async function tree(root, directory, diagnostics) {
@@ -139,6 +140,9 @@ export function inspectRepositoryGuidanceBoundary(pkg) {
     typeof entry !== 'string' || entry === '.' || entry === './' ||
     entry === '' || /[*?]/u.test(entry) || repositoryOnly(entry))) {
     diagnostics.push('package.json: explicit file allowlist must exclude repository-only AGENTS.md and .github guidance');
+  }
+  if (!Array.isArray(pkg.files) || !pkg.files.includes('!docs/sdlc')) {
+    diagnostics.push('package.json: development records under docs/sdlc must not be shipped');
   }
   for (const guide of ['docs', ...publicGuides.filter(file => file !== 'README.md')]) {
     if (!Array.isArray(pkg.files) || !pkg.files.includes(guide)) {
@@ -281,6 +285,11 @@ export async function checkDocumentation({ root = process.cwd() } = {}) {
     for (const target of targets) if (repositoryGuides.includes(target)) {
       diagnostics.push(`${file}: repository-only guidance cannot be a shipped relative link; use a filename mention or explicit source URL`);
     }
+    if (!file.startsWith(developmentRecords)) {
+      for (const target of targets) if (target.startsWith(developmentRecords)) {
+        diagnostics.push(`${file}: ${target} is not shipped; link to it with its repository URL`);
+      }
+    }
     try {
       const sourceOnlyInstructions = repositoryGuides.map(file =>
         contents.get(file)?.replace(/\r\n?/gu, '\n').trim()).filter(Boolean);
@@ -318,6 +327,17 @@ export async function checkDocumentation({ root = process.cwd() } = {}) {
   }
   await safeTarget(root, 'package.json');
   const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
+  const sourceUrl = `${pkg.repository.url.replace(/\.git$/u, '')}/blob/main/`;
+  for (const [file, text] of contents) for (const link of markdownLinks(text).links) {
+    if (!link.startsWith(sourceUrl)) continue;
+    const [target, fragment] = link.slice(sourceUrl.length).split('#');
+    try {
+      const linked = await safeTarget(root, target);
+      if (fragment && linked.isFile() && !headingAnchors(await fs.readFile(path.join(root, target), 'utf8')).has(fragment)) {
+        diagnostics.push(`${file}: missing anchor ${link}`);
+      }
+    } catch { diagnostics.push(`${file}: missing repository file ${link}`); }
+  }
   diagnostics.push(...inspectReaderContracts(contents, pkg));
   diagnostics.push(...inspectRepositoryGuidanceBoundary(pkg));
   diagnostics.push(...inspectGovernanceDispositions(

@@ -30,6 +30,14 @@ authorized DEV and STAGING checkpoints. Review and later workflow observations d
 not become prerequisites for invoking `/review`.
 Every test visibly has exactly NotRun, Passed or Failed. Keep implementation
 references, activity, blockers, result provenance and readiness separate.
+Give every automated local test that you own a `Command`: the exact shell command
+that runs it from the repository root and exits with 0 only if it passes. Tests
+may share a command. `sdlc test run` uses it during Coding, and a test without
+one cannot be recorded.
+In unattended mode, name every `Implementation` and `Command` now, before the
+code exists, because changing them during Coding requires new document reviews.
+Plan at least one case at Level `runtime` against the actual runnable candidate,
+with its target, prerequisites, expected behavior and cleanup.
 Add necessary new scenarios whenever discovered, without writing their code yet.
 
 Read `sdlc/templates/pr-coverage.md`. Once the canonical Requirements and Test
@@ -44,6 +52,7 @@ Plan/register each exact Test Plan locator before creating a new file, finalize
 registration after content exists, check the aggregate plan, review coverage and request completion/advancement
 approval naturally: explain once that Technical Design will agree on the
 solution architecture against this quality gate before coding. Managed lifecycle state
-does not enter Technical Design before that authorization. Apply the shared
+does not enter Technical Design before that authorization. In unattended mode,
+the Test Plan review in `{{UNATTENDED_INSTRUCTIONS}}` replaces it. Apply the shared
 lifecycle-intent guide to any request for later-phase work. Continue refining
 this same document in later phases.

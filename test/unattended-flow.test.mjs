@@ -1,0 +1,626 @@
+export const validationDeclarations = {
+  "schemaVersion": 1,
+  "surfaces": [{"coverage": "direct", "paths": [
+    "src/store.mjs", "src/git.mjs", "src/doc-review.mjs", "src/recovery.mjs", "src/cli.mjs", "src/decisions.mjs",
+    "src/operations.mjs", "src/pr.mjs", "src/pr-description.mjs", "src/runtime-validation.mjs"
+  ]}],
+  "plannedCases": [
+    {"id": "T-235", "selectors": [{
+      "name": "T-235 a reservation survives a renamed host and a person can list, release or abandon it",
+      "parents": []
+    }]},
+    {"id": "T-236", "selectors": [{
+      "name": "T-236 unattended admission checks its prerequisites before any work starts",
+      "parents": []
+    }]},
+    {"id": "T-237", "selectors": [{
+      "name": "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
+      "parents": []
+    }]},
+    {"id": "T-238", "selectors": [{
+      "name": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
+      "parents": []
+    }, {
+      "name": "T-238 an interactive DEV or push decision does not carry over to a new candidate",
+      "parents": []
+    }]},
+    {"id": "T-239", "selectors": [{
+      "name": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review",
+      "parents": []
+    }]}
+  ],
+  "applicability": [{
+    "names": [
+      "T-235 a reservation survives a renamed host and a person can list, release or abandon it",
+      "T-236 unattended admission checks its prerequisites before any work starts",
+      "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
+      "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
+      "T-238 an interactive DEV or push decision does not carry over to a new candidate",
+      "T-239 a specification changed during Coding is reviewed alone and with the others before the code review"
+    ],
+    "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
+    "owner": "auto-doc-review",
+    "reason": "PR-only integration roots for the complete unattended path, its admission checks and reservation recovery with real disposable Git worktrees.",
+    "prerequisites": ["Node >=22", "Git"]
+  }],
+  "groups": [
+    {"root": "T-235 a reservation survives a renamed host and a person can list, release or abandon it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-238 an interactive DEV or push decision does not carry over to a new candidate", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+  ]
+};
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { registerArtifact } from '../src/artifacts.mjs';
+import { runCli } from '../src/cli.mjs';
+import { digest } from '../src/core.mjs';
+import { applyDecision, prepareDecision } from '../src/decisions.mjs';
+import { candidateReviewStatus, finalizeDocReview, prepareDocReview } from '../src/doc-review.mjs';
+import { readJson } from '../src/files.mjs';
+import { git, listWorktrees } from '../src/git.mjs';
+import { handleHook } from '../src/hooks.mjs';
+import { prepareOperation } from '../src/operations.mjs';
+import { preparePrDescription, requirePrDescriptionAtomicContract } from '../src/pr-description.mjs';
+import { preparePr } from '../src/pr.mjs';
+import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
+import { Store } from '../src/store.mjs';
+import { cycleTests } from '../src/validation-catalog.mjs';
+import { startCycle } from '../src/validation.mjs';
+import { artifact, captureUserInput, coding, completeReview, finishFixtureOperation, fixture, fixtureArtifact,
+  fixtureBuild, fixtureDeployment, grant, observeFixtureRepository, pushAction, pushPermission,
+  recordFixtureTests, testDefinitions } from './helpers.mjs';
+
+const LAUNCH = 'Implement the core component. Commit your work, push feature/fixture to origin and open a draft PR against main.';
+const unattended = { unattended: true };
+const start = (f, startup = unattended) => handleHook(f.store, 'sessionStart',
+  { sessionId: f.sessionId, cwd: f.repo, source: 'startup' }, { startup });
+const launch = async (f, startup) => {
+  await start(f, startup);
+  return captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+};
+const init = f => f.store.init({ workItemId: f.workItemId, sessionId: f.sessionId, repositoryId: 'primary', cwd: f.repo });
+const recover = f => resume(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, cwd: f.repo });
+const run = async (f, args, input = {}) => (await runCli([...args, '--session', f.sessionId, '--home', f.home, '--cwd', f.repo],
+  { stdin: Readable.from([JSON.stringify(input)]) }, { createStore: () => f.store })).result;
+const worktreeFixture = t => fixture(t, { compactPath: true, linkedWorktree: true, initialize: false });
+const reservationFile = async f => path.join(await fs.realpath(
+  await f.runGit('rev-parse', '--path-format=absolute', '--git-common-dir')), 'sdlc-automatic-worktrees.json');
+const list = async f => (await run(f, ['worktree', 'list'])).reservations;
+const writerIn = async (f, name, repo = f.repo) => {
+  const home = path.join(f.root, `h ${name}`);
+  return { ...f, repo, home, store: await new Store(home).ready(), sessionId: `session-${name}`, workItemId: `wi-${name}` };
+};
+
+test('T-235 a reservation survives a renamed host and a person can list, release or abandon it', async t => {
+  const f = await worktreeFixture(t);
+  await launch(f);
+  await init(f);
+  const file = await reservationFile(f);
+  const rename = async (host, extra = {}) => {
+    const state = await readJson(file);
+    Object.assign(state.claims[0], { host, ...extra });
+    await fs.writeFile(file, JSON.stringify(state));
+  };
+
+  // The same Copilot home keeps its claim after the machine is renamed; another home with the same path does not get it.
+  await rename('previous-host-name');
+  assert.equal((await recover(f)).workItemId, f.workItemId);
+  await rename('another-host', { runtimeId: 'runtime-00000000-0000-4000-8000-000000000000' });
+  await assert.rejects(() => recover(f), { code: 'BINDING', message: /sdlc worktree list/u });
+  await rename('another-host', { runtimeId: await f.store.runtimeInstance() });
+  assert.equal((await recover(f)).workItemId, f.workItemId);
+
+  const [active] = await list(f);
+  assert.equal(active.state, 'active');
+  assert.equal(active.releasable, false);
+  assert.deepEqual([active.workItemId, active.sessionId], [f.workItemId, f.sessionId]);
+  assert.match(active.nextStep, /git worktree remove/u);
+  const before = await fs.readFile(file);
+  for (const abandon of [undefined, true]) {
+    await assert.rejects(() => run(f, ['worktree', 'release'], { branch: 'feature/fixture', abandon }),
+      abandon ? { code: 'AUTHORITY' } : { code: 'BINDING', message: /active work item/u });
+  }
+  await start(f, {});
+  await assert.rejects(() => run(f, ['worktree', 'release'], { branch: 'feature/fixture', abandon: true }),
+    { code: 'BINDING', message: /active work item/u });
+  assert.deepEqual(await fs.readFile(file), before);
+
+  // A recreated worktree never inherits the claim by itself. An explicit release lets its own work item continue.
+  await start(f);
+  const manifest = path.join(f.repo, '.sdlc', 'work-items', `${f.workItemId}.json`);
+  const manifestBytes = await fs.readFile(manifest);
+  await git(f.mainRepo, ['worktree', 'remove', '--force', f.repo]);
+  await git(f.mainRepo, ['worktree', 'add', '-q', f.repo, 'feature/fixture']);
+  await fs.mkdir(path.dirname(manifest), { recursive: true });
+  await fs.writeFile(manifest, manifestBytes);
+  await assert.rejects(() => recover(f), { code: 'BINDING', message: /sdlc worktree list/u });
+  assert.equal((await list(f))[0].state, 'worktree-recreated');
+  const released = await run(f, ['worktree', 'release'], { branch: 'refs/heads/feature/fixture' });
+  assert.deepEqual([released.released, released.previousState, released.workItemId, released.abandonedWorkItemIds],
+    [true, 'worktree-recreated', f.workItemId, []]);
+  assert.deepEqual(await list(f), []);
+  assert.equal((await recover(f)).workItemId, f.workItemId);
+  assert.equal((await list(f))[0].state, 'active');
+
+  // Giving up: remove the worktree, abandon the item, and a different task can use the branch.
+  await git(f.mainRepo, ['worktree', 'remove', '--force', f.repo]);
+  const main = { ...f, repo: f.mainRepo };
+  assert.equal((await list(main))[0].state, 'worktree-removed');
+  await start(f, {});
+  const abandoned = await run(main, ['worktree', 'release'], { branch: 'feature/fixture', abandon: true });
+  assert.deepEqual(abandoned.abandonedWorkItemIds, [f.workItemId]);
+  const next = { ...f, repo: path.join(f.root, 'next'), sessionId: 'session-next', workItemId: 'wi-next' };
+  await git(f.mainRepo, ['worktree', 'add', '-q', next.repo, 'feature/fixture']);
+  await launch(next);
+  assert.equal((await init(next)).workItemId, next.workItemId);
+
+  // Another home sees the owner, cannot take active work, and may free it once the owning home is gone.
+  const other = await writerIn(f, 'other', next.repo);
+  await launch(other);
+  await assert.rejects(() => init(other), { code: 'BINDING', message: /wi-next.*sdlc worktree list/u });
+  const [foreign] = await list(other);
+  assert.deepEqual([foreign.thisHome, foreign.home, foreign.state], [false, await fs.realpath(f.home), 'active']);
+  await fs.rename(f.home, `${f.home}-removed`);
+  assert.equal((await list(other))[0].state, 'owner-missing');
+  assert.equal((await run(other, ['worktree', 'release'], { branch: 'feature/fixture' })).released, true);
+  await assert.rejects(() => run(other, ['worktree', 'release'], { branch: 'feature/fixture' }),
+    { code: 'BINDING', message: /No reservation exists/u });
+  assert.equal((await init(other)).workItemId, other.workItemId);
+});
+
+test('T-236 unattended admission checks its prerequisites before any work starts', async t => {
+  await t.test('a shallow clone is refused with the command that repairs it', async t => {
+    const f = await worktreeFixture(t);
+    const primary = path.join(f.root, 'shallow');
+    const repo = path.join(f.root, 'shallow linked');
+    await f.runGit('commit', '--allow-empty', '-qm', 'A second commit so that depth one is shallow');
+    await git(f.root, ['clone', '-q', '--depth', '1', '--branch', 'feature/fixture',
+      `file://${process.platform === 'win32' ? '/' : ''}${f.repo.replaceAll('\\', '/')}`, primary]);
+    await git(primary, ['worktree', 'add', '-qb', 'feature/shallow', repo]);
+    const shallow = { ...f, repo };
+    await launch(shallow);
+    await assert.rejects(() => init(shallow), { code: 'EVIDENCE', message: /git fetch --unshallow/u });
+    await assert.rejects(fs.stat(path.join(repo, '.sdlc')), { code: 'ENOENT' });
+    assert.deepEqual(await list(shallow), []);
+    await git(primary, ['fetch', '-q', '--unshallow']);
+    assert.equal((await init(shallow)).workItemId, f.workItemId);
+  });
+
+  await t.test('Git without NUL-separated worktree output is supported', async t => {
+    const f = await worktreeFixture(t);
+    const modern = await listWorktrees(f.repo);
+    const shim = path.join(f.root, 'old-git');
+    await fs.mkdir(shim);
+    const script = path.join(shim, 'git.mjs');
+    await fs.writeFile(script, `import { spawnSync } from 'node:child_process';
+const args = process.argv.slice(2);
+if (args.includes('worktree') && args.includes('-z')) {
+  process.stderr.write("error: unknown switch \`z'\\nusage: git worktree list [<options>]\\n");
+  process.exit(129);
+}
+const env = { ...process.env, PATH: ${JSON.stringify(process.env.PATH)} };
+process.exit(spawnSync('git', args, { stdio: 'inherit', env }).status ?? 1);
+`);
+    if (process.platform === 'win32') {
+      // execFile resolves only native executables on Windows, so parse the older framing directly there.
+      const lines = await git(f.repo, ['worktree', 'list', '--porcelain']);
+      assert.deepEqual(lines.split('\n\n').map(entry => entry.split('\n')[0]), modern.map(entry => entry[0]));
+      return;
+    }
+    await fs.writeFile(path.join(shim, 'git'), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, { mode: 0o755 });
+    const previous = process.env.PATH;
+    process.env.PATH = `${shim}${path.delimiter}${previous}`;
+    try {
+      assert.deepEqual((await listWorktrees(f.repo)).map(entry => entry.filter(Boolean)),
+        modern.map(entry => entry.filter(Boolean)));
+      await launch(f);
+      assert.equal((await init(f)).workItemId, f.workItemId);
+    } finally {
+      process.env.PATH = previous;
+    }
+  });
+
+  await t.test('ignored dependency trees do not block admission but nested foreign checkouts do', async t => {
+    const f = await worktreeFixture(t);
+    await fs.writeFile(path.join(f.repo, '.gitignore'), 'node_modules/\n.worktrees/\n');
+    const foreign = path.join(f.root, 'foreign');
+    await git(f.root, ['init', '-q', '-b', 'main', foreign]);
+    await git(foreign, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+      'commit', '-q', '--allow-empty', '-m', 'Foreign base']);
+    const deep = path.join(f.repo, 'node_modules', 'a', 'b', 'c', 'd');
+    await fs.mkdir(path.dirname(deep), { recursive: true });
+    await git(foreign, ['worktree', 'add', '-qb', 'feature/deep', deep]);
+    await launch(f);
+    // The search stops below a dependency tree, so its size does not matter.
+    assert.equal((await init(f)).workItemId, f.workItemId);
+
+    const second = { ...f, repo: path.join(f.root, 'second'), sessionId: 'session-second', workItemId: 'wi-second' };
+    await f.runGit('worktree', 'add', '-qb', 'feature/second', second.repo);
+    await fs.writeFile(path.join(second.repo, '.gitignore'), '.worktrees/\n');
+    await fs.mkdir(path.join(second.repo, '.worktrees', 'foreign'), { recursive: true });
+    await git(foreign, ['worktree', 'add', '-qb', 'feature/nested', path.join(second.repo, '.worktrees', 'foreign', 'task')]);
+    await launch(second);
+    await assert.rejects(() => init(second), { code: 'BINDING', message: /cannot enclose another linked Git checkout/u });
+  });
+});
+
+const REQUIREMENTS = '# Requirements\n\n## FR-01: Core\n\n**Definition of Done**\n\n- AC-01.1: Core behavior works and rejects empty input.\n';
+const TEST_PLAN = '# Test Plan\n\n| ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Status |\n|---|---|---|---|---|---|---|---|---|---|---|\n| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes | test/core.test.mjs | NotRun |\n';
+const DESIGN = '# Technical Design\n\n## Components\n\nCore component satisfies FR-01 and T-01.\n';
+
+// The steps an unattended agent takes. Its only user input is the launch receipt.
+function steps(f, receipt, input, { configDigest = digest('fixture'), provider } = {}) {
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const reviews = [];
+  const review = async (scope, role, findings = [], blocked) => {
+    const attempt = await prepareDocReview(f.store, { ...actor, scope, ...(role ? { role } : {}),
+      ...(scope === 'candidate' ? { reviewer: { agentType: 'code-review', rationale: 'Reviews code against specifications' } } : {}) });
+    reviews.push(`${role ?? scope}:${attempt.passKind}`);
+    const verdict = blocked ? 'Blocked' : findings.length ? 'ChangesRequired' : 'Passed';
+    await handleHook(f.store, 'postToolUse', { sessionId: f.sessionId, cwd: f.repo, toolName: 'task',
+      toolArgs: { agent_type: 'code-review', prompt: attempt.dispatchPlan.prompt },
+      toolResult: { verdict, findingsCount: findings.length, findings } });
+    await finalizeDocReview(f.store, { ...actor, attemptId: attempt.attemptId, status: verdict,
+      findingsCount: findings.length, summary: blocked ?? 'Fixture review', effectiveModel: 'session-default',
+      effectiveReasoningEffort: 'session-default', modelConfirmed: false, fallbackUsed: false });
+    return attempt;
+  };
+  const advance = async (from, to) => {
+    const pending = await prepareDecision(f.store, { ...actor, kind: 'approval',
+      effect: { transition: { from, to } }, delegated: true });
+    return applyDecision(f.store, { ...actor, decisionId: pending.id, delegated: true });
+  };
+  const register = async (role, contents) => registerArtifact(f.store,
+    { workItemId: f.workItemId, role, repositoryId: 'primary', path: await artifact(f, role, contents) });
+  const validate = async (cause, statuses) => {
+    await observeFixtureRepository(f, provider ? { provider } : undefined);
+    const { cycle } = await startCycle(f.store, { ...actor, configDigest, cause });
+    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'), statuses);
+    return cycle;
+  };
+  // A specification that changes during Coding: its own review, then all three together.
+  const reviewSpecification = async (role, contents) => {
+    await register(role, contents);
+    await review('per-doc', role);
+    await review('final-3doc');
+  };
+  const commit = async message => {
+    await f.runGit('add', '.');
+    await f.runGit('commit', '-qm', message);
+  };
+  const decide = (kind, effect) => applyDecision(f.store, { ...actor, receiptId: receipt.id, input, kind, effect });
+  return { actor, reviews, review, reviewSpecification, advance, register, validate, commit, decide };
+}
+
+test('T-237 an unattended run reaches an authorized draft from its launch prompt alone', async t => {
+  const f = await worktreeFixture(t);
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const startup = await start(f);
+  assert.match(startup.additionalContext, /Only the user's own messages give authority/u);
+  assert.match(startup.additionalContext, /never merge/u);
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+  await init(f);
+  await recover(f);
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  const { reviews, review, reviewSpecification, advance, register, validate, commit, decide } = steps(f, receipt, LAUNCH);
+
+  await register('requirements', REQUIREMENTS);
+  await review('per-doc', 'requirements', [], 'The reviewer could not read the snapshot');
+  assert.match(await next(), /requirements review is Blocked/u);
+  assert.equal((await status(f.store, f.workItemId, { sessionId: f.sessionId })).docReviews.at(-1).summary,
+    'The reviewer could not read the snapshot');
+  await assert.rejects(() => advance('requirements', 'test-design'), { code: 'PROVENANCE' });
+  await review('per-doc', 'requirements', ['Define what empty input means']);
+  await register('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
+  await review('per-doc', 'requirements');
+  await review('per-doc', 'requirements');
+  await advance('requirements', 'test-design');
+  await register('test-plan', TEST_PLAN);
+  await review('per-doc', 'test-plan');
+  await advance('test-design', 'technical-design');
+  await register('technical-design', DESIGN);
+  await review('per-doc', 'technical-design');
+  await assert.rejects(() => advance('technical-design', 'coding'), { code: 'PROVENANCE' });
+  await review('final-3doc');
+  await advance('technical-design', 'coding');
+  assert.deepEqual(reviews, ['requirements:full', 'requirements:full', 'requirements:focused', 'requirements:full',
+    'test-plan:full', 'technical-design:full', 'final-3doc:full']);
+
+  assert.match(await next(), /commit the candidate before starting/u);
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await commit('Add the core component');
+  await validate('First candidate');
+  const unchanged = await review('candidate');
+  assert.deepEqual(unchanged.specificationChanges, []);
+  assert.doesNotMatch(unchanged.dispatchPlan.prompt, /specificationChanges/u);
+  assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.status, 'Passed');
+
+  // Recorded results are not a specification change. A weaker acceptance criterion is. Candidate Review compares it with
+  // the approved text even after its own reviews passed.
+  await assert.rejects(() => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements' }), { code: 'PHASE' });
+  await reviewSpecification('requirements', REQUIREMENTS.replace(' and rejects empty input', ''));
+  await commit('Weaken the requirement');
+  await validate('Changed specification');
+  const weakened = await review('candidate', undefined, ['Requirements no longer reject empty input; restore AC-01.1']);
+  const [change, ...others] = weakened.specificationChanges;
+  assert.deepEqual(others, []);
+  assert.equal(change.role, 'requirements');
+  assert.match(await fs.readFile(change.approvedSnapshot.path, 'utf8'), /rejects empty input/u);
+  assert.doesNotMatch(await fs.readFile(change.currentSnapshot.path, 'utf8'), /rejects empty input/u);
+  assert.match(weakened.dispatchPlan.prompt, /passed their own reviews\. Check that the code and tests match/u);
+
+  // Correcting only the specification resolves the finding. Registering the same bytes again does not.
+  const weak = REQUIREMENTS.replace(' and rejects empty input', '');
+  await register('requirements', weak);
+  await validate('Same specification registered again');
+  await assert.rejects(() => prepareDocReview(f.store, { ...actor, scope: 'candidate',
+    reviewer: { agentType: 'code-review', rationale: 'Reviews code against specifications' } }),
+  { code: 'EVIDENCE', message: /Resolve candidate review findings/u });
+  await reviewSpecification('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
+  await commit('Restore the requirement');
+  await validate('Restored specification');
+  const focused = await review('candidate');
+  assert.equal(focused.passKind, 'focused');
+  assert.deepEqual(focused.specificationChanges, []);
+  assert.equal((await review('candidate')).passKind, 'full');
+
+  const item = ['--work-item', f.workItemId];
+  const report = await run(f, ['pr', 'runtime-report', ...item], { repositoryId: 'primary',
+    attempt: { status: 'Blocked', reason: 'No runtime target is available in this environment.' },
+    cleanup: { status: 'NotNeeded' } });
+  assert.match(await next(), /does not authorize the push and draft PR, stop here/u);
+  await acknowledgeContext(f.store, { ...actor, cwd: f.repo, token: (await recover(f)).orientationToken });
+  f.clock.advance(1000);
+  const command = 'git push --no-follow-tags --no-recurse-submodules origin refs/heads/feature/fixture:refs/heads/feature/fixture';
+  const action = await pushAction(f, command);
+  await decide('permission', pushPermission(action));
+  assert.equal((await prepareOperation(f.store, { ...actor, action,
+    request: { cwd: f.repo, toolName: 'bash', toolArgs: { command } },
+    correlationKey: 'unattended-push', intent: 'push' })).operation.status, 'prepared');
+
+  const sourceRevision = await f.runGit('rev-parse', 'HEAD');
+  const targetRevision = await f.runGit('rev-parse', 'refs/remotes/origin/main');
+  const url = await f.runGit('remote', 'get-url', 'origin');
+  const description = { body: 'Adds the core component.', runtimeReportId: report.runtimeReport.id };
+  const intent = await preparePrDescription(f.store, { workItemId: f.workItemId, repositoryId: 'primary',
+    sourceRevision, class: 'pr-create', draft: true, ...description });
+  const pr = { repositoryId: 'primary', sourceRef: 'refs/heads/feature/fixture', targetRef: 'refs/heads/main', draft: true,
+    target: 'origin', localRepositoryPath: f.repo, remoteRepositoryURL: url, sourceRepositoryURL: url };
+  await decide('pr-publication', { ...pr, publicationAction: 'pr-create', sourceRevision, ...intent.binding,
+    scope: { repositoryIds: ['primary'], actions: ['pr-create'] }, lifetime: { kind: 'once' } });
+  assert.equal((await preparePr(f.store, { ...actor, ...pr, sourceRevision, targetRevision,
+    remoteSourceRevision: sourceRevision, provider: 'fixture', connection: 'fixture-connection',
+    class: 'pr-create', description, matches: [] })).action, 'prepare-operation');
+
+  // The draft is the last step. Refreshing its description needs an adapter that no shipped component provides.
+  assert.throws(() => requirePrDescriptionAtomicContract({ class: 'pr-update', descriptionDigest: digest('x') }, undefined),
+    { code: 'ADAPTER', message: /leave the PR unchanged/u });
+  for (const [kind, effect] of [['work-completion', { lifecycleStatus: 'completed' }], ['permission', pushPermission(action)]]) {
+    await assert.rejects(() => prepareDecision(f.store, { ...actor, kind, effect, delegated: true }),
+      { code: 'AUTHORITY' }, `Delegated document review must not grant ${kind}`);
+  }
+});
+
+test('T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that', async t => {
+  const f = await worktreeFixture(t);
+  await start(f);
+  const input = 'Implement the core component. Commit your work, push feature/fixture to origin, deploy it to our DEV environment dev-target, test it there, then open a draft PR against main.';
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input });
+  await init(f);
+  await recover(f);
+  const configDigest = digest('dev configuration');
+  const { actor, review, advance, register, validate, commit, decide } = steps(f, receipt, input,
+    { configDigest, provider: 'azure-devops' });
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  await register('requirements', REQUIREMENTS);
+  await review('per-doc', 'requirements');
+  await advance('requirements', 'test-design');
+  await register('test-plan', `${TEST_PLAN}| T-02 | DEV | runtime | DEV | automated | agent | dev-host | FR-01; AC-01.1 | Deployed core passes | smoke check | NotRun |\n`);
+  await review('per-doc', 'test-plan');
+  await advance('test-design', 'technical-design');
+  await register('technical-design', DESIGN);
+  await review('per-doc', 'technical-design');
+  await review('final-3doc');
+  await advance('technical-design', 'coding');
+  await fs.writeFile(path.join(f.repo, '.sdlc', 'config.json'), JSON.stringify({ defaultBranch: 'refs/heads/main',
+    environments: { DEV: { target: 'dev-target', configDigest, allowedStages: ['DEV'] } } }));
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await commit('Add the core component');
+  await validate('Local tests fail', { 'T-01': 'Failed' });
+  assert.match(await next(), /^A required local test failed\. Fix the cause/u);
+  await assert.rejects(() => review('candidate'), { code: 'EVIDENCE' });
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core two\n');
+  await commit('Fix the failing local test');
+  let cycle = await validate('Fix the failing local test');
+
+  // Neither local success nor a delegated review opens DEV. The user's launch prompt does, after the code review passes.
+  const devAuthorization = () => ({ cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
+    testSpecDigest: cycle.testSpecDigest, configDigest, target: 'dev-target', completedStage: 'review' });
+  await assert.rejects(() => decide('dev-authorization', devAuthorization()), { code: 'EVIDENCE' });
+  await review('candidate');
+  await assert.rejects(() => fixtureBuild(f, cycle), { code: 'GATE' });
+  await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'dev-authorization', effect: devAuthorization(),
+    delegated: true }), { code: 'AUTHORITY' });
+  assert.match(await next(), /if the captured request authorizes that DEV target, record dev-authorization.*otherwise report it as Blocked/u);
+
+  const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
+    { repositoryId: 'primary', attempt, cleanup });
+  const command = 'git push --no-follow-tags --no-recurse-submodules origin refs/heads/feature/fixture:refs/heads/feature/fixture';
+  const testInDev = async (name, outcome) => {
+    // A DEV pipeline can build from the pushed branch, so the prompt must also cover a push of each reviewed candidate.
+    await decide('permission', pushPermission(await pushAction(f, command)));
+    await decide('dev-authorization', devAuthorization());
+    assert.match(await next(), /^Within the authorized DEV attempt/u);
+    const preparation = await report({ status: 'Preparing', reason: 'Deploying the candidate to dev-target.' },
+      { status: 'Unverified', reason: 'The DEV deployment has not been cleaned up yet.' });
+    f.clock.advance(1000);
+    const built = await fixtureArtifact(f, cycle, await fixtureBuild(f, cycle, { correlationKey: `${name}-build` }),
+      { artifactId: `${name}-package` });
+    const deployment = await fixtureDeployment(f, cycle, built, { target: 'dev-target', correlationKey: `${name}-deploy` });
+    const action = { class: 'test', repositoryId: 'primary', environment: 'DEV', target: 'dev-target', configDigest,
+      testId: 'T-02', owner: 'agent', host: 'dev-host', artifactId: built.artifactId, deploymentId: deployment.id };
+    const { operation } = await prepareOperation(f.store, { ...actor, action, correlationKey: `${name}-smoke`,
+      request: { toolName: 'fixture_test', toolArgs: { action }, cwd: f.repo }, intent: 'Test the deployed candidate' });
+    await finishFixtureOperation(f, operation, outcome);
+    return { deployment, settled: await report({ status: 'Completed' },
+      { status: 'Passed', settles: preparation.runtimeReport.id }) };
+  };
+  const failed = await testInDev('first', { status: 'failed', expectedMet: false });
+  assert.equal(failed.settled.testingStatus, 'Failed');
+  assert.match(await next(), /^Testing the running candidate failed\..*fix the affected code, design and Test Plan before the draft/u);
+
+  // The fix is a new candidate: local tests, a new full code review and a new DEV grant, all from the same launch prompt.
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core three\n');
+  await commit('Fix the failing DEV test');
+  cycle = await validate('Fix the failing DEV test');
+  await assert.rejects(() => decide('dev-authorization', devAuthorization()), { code: 'EVIDENCE' });
+  const push = await pushAction(f, command);
+  await assert.rejects(() => decide('permission', pushPermission(push)), { code: 'ID_CONFLICT' });
+  assert.equal((await review('candidate')).passKind, 'full');
+  await assert.rejects(() => decide('dev-authorization', { ...devAuthorization(), target: 'other-target' }), { code: 'ID_CONFLICT' });
+  await assert.rejects(() => decide('permission', { ...pushPermission(push), force: true }), { code: 'ID_CONFLICT' });
+  const passed = await testInDev('second');
+  await acknowledgeContext(f.store, { ...actor, cwd: f.repo, token: (await recover(f)).orientationToken });
+  assert.equal((await prepareOperation(f.store, { ...actor, action: push, request: { cwd: f.repo, toolName: 'bash', toolArgs: { command } },
+    correlationKey: 'fixed-candidate-push', intent: 'push' })).operation.status, 'prepared');
+  assert.equal(passed.settled.testingStatus, 'Passed');
+  assert.equal(passed.settled.runtimeReady, true);
+  assert.match(passed.settled.section, /Runtime cleanup: Passed/u);
+  assert.match(await next(), /^Recover or attempt runtime testing/u);
+  await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'staging-promotion',
+    effect: { ...devAuthorization(), target: 'staging-target', completedStage: 'DEV', deploymentId: passed.deployment.id },
+    delegated: true }), { code: 'AUTHORITY' });
+});
+
+test('T-238 an interactive DEV or push decision does not carry over to a new candidate', async t => {
+  const f = await coding(await fixture(t));
+  const configDigest = digest('interactive configuration');
+  const input = 'The review is done. Push this candidate, deploy it to dev-target and test it there.';
+  const candidate = async (contents, cause) => {
+    await fs.writeFile(path.join(f.repo, 'core.txt'), contents);
+    await f.runGit('add', '.');
+    await f.runGit('commit', '-qm', cause);
+    await observeFixtureRepository(f);
+    const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, configDigest, cause, tests: testDefinitions() });
+    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'));
+    await completeReview(f, cycle);
+    return { push: pushPermission(await pushAction(f)), dev: { cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
+      testSpecDigest: cycle.testSpecDigest, configDigest, target: 'dev-target', completedStage: 'review' } };
+  };
+  const first = await candidate('one\n', 'First candidate');
+  const { receipt } = await grant(f, 'dev-authorization', first.dev, { input });
+  const decide = (kind, effect) => applyDecision(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
+    receiptId: receipt.id, input, kind, effect });
+  await decide('permission', first.push);
+  const second = await candidate('two\n', 'Second candidate');
+  await assert.rejects(() => decide('dev-authorization', second.dev), { code: 'ID_CONFLICT' });
+  await assert.rejects(() => decide('permission', second.push), { code: 'ID_CONFLICT' });
+  await grant(f, 'dev-authorization', second.dev, { input: 'Deploy the second candidate to dev-target.' });
+});
+
+test('T-239 a specification changed during Coding is reviewed alone and with the others before the code review', async t => {
+  const f = await worktreeFixture(t);
+  await start(f);
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+  await init(f);
+  await recover(f);
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  const { actor, reviews, review, advance, register, validate, commit } = steps(f, receipt, LAUNCH);
+  const draw = async label => {
+    await fs.writeFile(path.join(f.repo, 'docs', 'components.svg'),
+      `<svg xmlns="http://www.w3.org/2000/svg"><text>${label}</text></svg>\n`);
+    await registerArtifact(f.store, { workItemId: f.workItemId, role: 'technical-design',
+      artifactId: 'component-diagram', repositoryId: 'primary', path: 'docs/components.svg' });
+  };
+  await register('requirements', REQUIREMENTS);
+  await review('per-doc', 'requirements');
+  await advance('requirements', 'test-design');
+  await register('test-plan', TEST_PLAN);
+  await fs.writeFile(path.join(f.repo, 'docs', 'coverage.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0x0a, 7]));
+  await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
+    artifactId: 'coverage-diagram', repositoryId: 'primary', path: 'docs/coverage.png' });
+  const planReview = await review('per-doc', 'test-plan');
+  assert.match(planReview.dispatchPlan.prompt, /an image that carries requirements, tests or design decisions/u);
+  await advance('test-design', 'technical-design');
+  await register('technical-design', DESIGN);
+  await draw('Core');
+  await review('per-doc', 'technical-design');
+  await review('final-3doc');
+  await advance('technical-design', 'coding');
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await commit('Add the core component');
+  await validate('Local tests fail', { 'T-01': 'Failed' });
+  assert.match(await next(), /^A required local test failed/u);
+  const candidate = () => prepareDocReview(f.store, { ...actor, scope: 'candidate',
+    reviewer: { agentType: 'code-review', rationale: 'Reviews code against specifications' } });
+  const refused = async (attempt, code, message) => assert.rejects(attempt, { code, message });
+  reviews.length = 0;
+
+  // The fix changes a design diagram and the Test Plan. Passing local tests do not open the code review.
+  await draw('Core and validator');
+  const plan = async expected => register('test-plan', (await fs.readFile(path.join(f.repo, 'docs', 'test-plan.md'), 'utf8'))
+    .replace(/Core [a-z ]+(?= \|)/u, expected));
+  await plan('Core passes and rejects empty input');
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core two\n');
+  await commit('Fix the core component and its specifications');
+  await validate('Fix the core component and its specifications');
+  assert.match(await next(), /changed since they were last reviewed \(test-plan, technical-design\).*--scope per-doc --role test-plan/u);
+  await refused(candidate, 'EVIDENCE', /Candidate Review waits for a full pass of all three/u);
+  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements' }), 'PHASE', /Coding does not repeat other reviews/u);
+  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role test-plan/u);
+
+  // Each changed document has its own loop. One reviewed document is not enough to review all three.
+  await review('per-doc', 'test-plan', ['State the expected error']);
+  assert.match(await next(), /^Address the current test-plan findings/u);
+  await plan('Core passes and rejects empty input with E1');
+  await prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'test-plan' });
+  assert.match(await next(), /^Complete the prepared automatic test-plan review/u);
+  await review('per-doc', 'test-plan');
+  assert.match(await next(), /--role test-plan to confirm a clean focused verdict/u);
+  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role test-plan/u);
+  await review('per-doc', 'test-plan');
+  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role technical-design/u);
+  const design = await review('per-doc', 'technical-design');
+  assert.deepEqual(design.specificationChanges.map(change => [change.role, path.basename(change.locator)]),
+    [['technical-design', 'components.svg']]);
+  assert.match(await next(), /--scope final-3doc/u);
+  await refused(candidate, 'EVIDENCE', /final-3doc/u);
+
+  // A finding of the combined review can be fixed in any document and returns to the combined review.
+  await review('final-3doc', undefined, ['Requirements do not name E1']);
+  await register('requirements', REQUIREMENTS.replace('empty input', 'empty input with E1'));
+  await review('final-3doc');
+  await refused(candidate, 'EVIDENCE', /final-3doc/u);
+  await review('final-3doc');
+  assert.deepEqual(reviews, ['test-plan:full', 'test-plan:focused', 'test-plan:full', 'technical-design:full',
+    'final-3doc:full', 'final-3doc:focused', 'final-3doc:full']);
+
+  await commit('Align the specifications');
+  await validate('Reviewed specifications');
+  const reviewed = await review('candidate');
+  assert.deepEqual([...new Set(reviewed.specificationChanges.map(change => change.role))].sort(),
+    ['requirements', 'technical-design', 'test-plan']);
+  assert.match(await next(), /^Recover or attempt runtime testing/u);
+
+  // The next edit is measured from the reviewed text, needs both reviews again, and a restart does not forget it.
+  await register('technical-design', `${DESIGN}\nThe validator returns E1.\n`);
+  await recover(f);
+  assert.match(await next(), /last reviewed \(technical-design\).*--role technical-design/u);
+  await validate('Changed design');
+  await refused(candidate, 'EVIDENCE', /--role technical-design/u);
+  const designFile = path.join(f.repo, 'docs', 'technical-design.md');
+  await fs.rename(designFile, `${designFile}.moved`);
+  assert.match(await next(), /technical-design artifact cannot be read \(ENOENT\)/u);
+  await refused(candidate, 'STALE', /cannot be read/u);
+  await fs.rename(`${designFile}.moved`, designFile);
+  await review('per-doc', 'technical-design');
+  await review('final-3doc');
+  await validate('Reviewed design');
+  assert.equal((await review('candidate')).passKind, 'full');
+});

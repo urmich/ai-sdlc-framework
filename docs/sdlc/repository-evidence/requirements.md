@@ -27,18 +27,14 @@ means accepting evidence as proof that a particular test, check, or external
 action succeeded. These technical fields must be explained where they first
 appear in user-facing material, not hidden behind a new nickname.
 
-This work defines the same safety rules regardless of whether the hosting
-service is GitHub or Azure DevOps. Service-specific API translation belongs in
-the service adapter, not in the general workflow. The later GitHub integration
-may start only after this work passes its local tests and candidate review.
+The same rules apply to every hosting service. What is specific to one of them belongs in its
+adapter; see [GitHub integration](../github-integration/requirements.md).
 
-All development and validation here and in the later GitHub integration are
-**local-only**. The agent may read `urmich/ai-sdlc-framework` but must not push,
-create or edit a PR, tag, publish, run a remote workflow, change a hosted
-repository's settings or the real checkout's Git remotes, or make any other
-remote change. Tests may configure remotes only inside disposable repositories
-they created. Existing version 0.3.1 records remain readable; reading them
-does not grant new approvals or passing evidence.
+The [Test Plan](test-plan.md) lists the tests, and the [Technical Design](technical-design.md)
+explains the solution.
+
+Records of version 0.3.1 remain readable. Reading them does not grant new approvals or passing
+evidence.
 
 ## What must work?
 
@@ -311,18 +307,5 @@ was checked, and what read-only step can resolve an uncertainty.
 
 ## Validation and completion
 
-- Design focused unit and integration tests for the normal, missing, wrong,
-  stale, duplicate, concurrent, interrupted, and historical cases above.
-- After each fix, run local unit tests first, followed by integration, full
-  regression, and applicable Windows-native checks. Keep unrun tests `NotRun`.
-- Obtain independent GPT-6 Astra xhigh reviews of Requirements, Test Design,
-  Technical Design, and the tested code; fix blocking findings and repeat the
-  affected review.
-- After local tests pass, run the built-in GitHub Copilot CLI `/review` for
-  the exact candidate. A change after review requires tests and review again.
-- Commit the finished candidate locally with the required trailers; do not
-  push. Passing local work or review grants no remote permission.
-
-The later GitHub-specific adapters begin only after this provider-independent
-work passes its tests and built-in review. They remain local-only and may use
-read-only GitHub observations; neither phase performs a remote mutation.
+Each requirement is complete when its tests pass for the normal, missing, wrong, stale, duplicate,
+concurrent, interrupted and historical cases above.

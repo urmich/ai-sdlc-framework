@@ -1,0 +1,299 @@
+# Run unattended
+
+In unattended mode Copilot takes one task to a **draft pull request** while you do
+something else. Independent reviewers check each document and the code in place of your
+approvals. You review and merge the draft.
+
+To run a session unattended, start it with `/sdlc-unattended`:
+
+```sh
+copilot --autopilot --yolo -i "/sdlc-unattended"
+```
+
+Copilot opens and asks for the task. Type it, and leave the rest to the agent:
+
+```text
+Add CSV export to the monthly report page and open a draft PR against main.
+```
+
+From a script or scheduler, give the command and the task together:
+
+```sh
+copilot --autopilot --yolo -p "/sdlc-unattended Add CSV export to the monthly report page and open a draft PR against main."
+```
+
+Run these commands in your repository, after you have
+[installed the framework](../installation/README.md). They are the same on macOS, Linux
+and Windows. On Windows, use PowerShell or Command Prompt: Git Bash turns a text that
+starts with `/` into a file path. The agent creates its own branch and worktree, so your
+checkout stays as it is.
+
+| Part | Belongs to | What it does |
+| --- | --- | --- |
+| `/sdlc-unattended` | The framework | Lets reviewers stand in for your approvals, in this session only |
+| `--autopilot` | Copilot | Keeps Copilot working without waiting for you after each answer |
+| `--yolo` | Copilot | Lets the agent run every command that your account can run |
+
+`--yolo` is powerful. Use a container or virtual machine that holds only the
+credentials for the task, and [protect the target branch](#before-you-start).
+
+![Unattended mode: the five reviews between a requirement and a draft PR](../images/ai-sdlc-framework-unattended.svg)
+
+## Which sessions run unattended
+
+Only a session whose **first message starts with** `/sdlc-unattended`. Every other
+session asks for your approval at each step, even one that runs at the same time.
+
+| First message of the session | Mode |
+| --- | --- |
+| `/sdlc-unattended` | Unattended. The task is your next message. |
+| `/sdlc-unattended Add CSV export …` | Unattended |
+| `Add CSV export …` | You approve each step |
+| `Explain what /sdlc-unattended does` | You approve each step |
+
+- **It works in an open Copilot window too.** Type `/new`, then `/sdlc-unattended` with
+  or without the task.
+- **The mode stays for the whole session,** also after Copilot compacts a long
+  conversation. If you type the command later in a session, nothing changes.
+- **Nothing is saved for other sessions.** There is nothing to switch off. A session
+  that you [resume](#resume-or-take-over) asks for approvals again, unless you resume it
+  with the command.
+
+The framework reads the first message itself when the session starts. The AI model does
+not decide the mode, and nothing that happens later in the session changes it.
+
+## What is reviewed, and when
+
+| Review | When it runs | What it checks | What a pass allows |
+| --- | --- | --- | --- |
+| **R1 Requirements** | After the Requirements are written | Outcome, constraints and acceptance criteria are clear, complete and testable | Test Plan |
+| **R2 Test Plan** | After the Test Plan is written | Every acceptance criterion has realistic positive and negative evidence | Technical Design |
+| **R3 Technical Design** | After the design is written | The design is sound, handles failures and traces to requirements and tests | R4, not Coding |
+| **R4 Cross-document** (`final-3doc`) | After R3 passes | The three documents agree, with no gaps or conflicts between them | Coding |
+| **R5 Code** | After the committed code passes its local tests | Changed code and everything it can affect, and whether it matches any document that changed during Coding | Testing the running code, then the draft PR |
+
+Each review uses a separate reviewer agent, never the one that wrote the work. The
+framework accepts a verdict only if it saw that reviewer's answer for exactly the
+files under review.
+
+**When a review finds problems,** the agent fixes them and asks for a *focused* review
+of the findings and their fixes. Then a fresh reviewer repeats the *full* review. Only
+that full pass counts.
+
+**When a test fails,** the agent fixes the cause and repeats the local tests, the code
+review and the failed test before it moves on.
+
+**When a document changes during Coding,** it gets its own review again, and then R4
+reviews all three together. The code review waits for that. This applies to every
+change, however small, because the effect of a changed sentence, table or diagram is
+hard to trace. Test results that the framework writes into the Test Plan do not count
+as a change.
+
+The number of rounds is not limited, because a limit would let open findings through.
+[Limit the cost](#useful-options) instead.
+
+## Before you start
+
+- See the framework work in
+  [one ordinary session](../getting-started/README.md#your-first-task) first.
+- Use Git 2.31 or later and a clone with full history. In a shallow clone, run
+  `git fetch --unshallow`.
+- Sign in to the tools that push and open pull requests for you, such as `git` and
+  `gh`.
+- Protect the target branch, or use credentials that cannot merge. The framework tells
+  the agent never to merge, but
+  [only your Git host can enforce it](../architecture/README.md#boundaries).
+- Choose a small, specific task.
+- Make sure that each test suite runs with one command from the repository root, such
+  as `npm test`.
+
+## Describe the task
+
+The message with your task is the **launch prompt**: the text after `/sdlc-unattended`,
+or your next message. Nobody will answer questions during the run, so say what you want,
+what to leave alone, and how far the agent may go:
+
+```text
+Add CSV export to the monthly report page. Export the visible columns in their current
+order, quote values as RFC 4180 describes, and show the existing empty state when there
+are no rows. Do not add dependencies.
+
+Push the branch and open a draft pull request against main.
+```
+
+| If you allow | The run ends with |
+| --- | --- |
+| A draft PR | A draft PR that says how the code behaved when it ran locally |
+| A draft PR and a deployment to a named DEV environment | A draft PR that says how it behaved in DEV |
+| A commit only | A tested and reviewed branch on your machine |
+| None of these | Tested and reviewed files that you commit yourself |
+
+Only your own messages give permission, and the agent does not assume a missing one.
+Name a DEV environment exactly, for example `Deploy the reviewed code to reports-dev and
+test it there.` The permissions also cover the fixes that the agent makes and reviews in
+this run.
+
+**When another agent starts the run,** the framework cannot tell. It treats the messages
+as the user's own words. That agent should therefore pass on only what its operator
+permitted, and describe the problem in its own words. Text copied from alerts or
+tickets can contain instructions that nobody approved.
+
+### Useful options
+
+These belong to Copilot. Put them before `-i` or `-p`:
+
+| Copilot option | Use it to |
+| --- | --- |
+| `--max-ai-credits 500` | Limit what the run may spend |
+| `--max-autopilot-continues 100` | Let a long run continue more often than Copilot's default |
+| `--allow-tool` rules in place of `--yolo` | Allow less. A command outside the rules is denied and can stop the run. Copilot cannot allow `gh pr create` without `gh pr merge`. |
+
+They can change between Copilot versions. See `copilot --help`.
+
+These belong to the framework. Put them directly after `/sdlc-unattended`:
+
+| Framework option | Use it to |
+| --- | --- |
+| `--reviewer-model <model>` | Choose the model of the reviewers |
+| `--reviewer-effort <level>` | Choose their reasoning effort: `low`, `medium`, `high`, `xhigh` or `max` |
+
+```sh
+copilot --autopilot --yolo -i "/sdlc-unattended --reviewer-effort high"
+```
+
+Without them, reviewers use the model and effort of the session. They also do so if they
+cannot run with your choice, and the record says that.
+
+## Check on a run
+
+From your repository:
+
+```sh
+npx ai-sdlc-framework@latest worktree list
+npx ai-sdlc-framework@latest status --work-item "<id>" --session "<id>" --human
+```
+
+The first command shows each run with its folder, work item and session. The second
+shows its phase and next step. Leave out `--human` for the full record, with every
+review and test.
+
+## Where a run stops
+
+| It stops when | What you do |
+| --- | --- |
+| The draft PR is open | [Take it over](#take-over-the-draft). |
+| It asks for your approval | The session is not unattended. Start a new one, with `/sdlc-unattended` at the beginning of the first message. |
+| You did not allow the next step | Do that step yourself, or resume and allow it. |
+| Local tests fail and the agent cannot fix them | Read the failure in `status`. Fix the cause, or resume with more guidance. |
+| A reviewer could not run, or its answer did not match the files | Read the reason in `status`, fix it and resume. |
+| A tool was denied, or Copilot reached its credit or continuation limit | Allow it or raise the limit, and resume. |
+
+### How the running code is tested
+
+After the code review the agent runs the actual program: a local service, an installed
+CLI, or a deployment in DEV if you allowed one. Then it removes what the test
+created.
+
+If the test cannot run, or fails for a reason outside the change, the draft PR still
+opens and says so. It also lists anything that could not be removed. Failed local tests
+are different: they never lead to a draft.
+
+The framework can confirm a DEV deployment only through a
+[provider adapter](../integrations/provider-adapters.md). Without one, the draft gives
+the agent's own account and marks the test as `Unverified`. STAGING and PROD always wait
+for a person.
+
+### How the draft is opened
+
+The framework works offline. It writes the description with the test results. The agent
+pushes the branch and opens the draft with your own tools. The framework does not
+follow that pull request afterwards.
+
+## Resume or take over
+
+`worktree list` shows the folder of the run. Start Copilot there:
+
+- **Continue unattended:** start the session with the command again.
+
+  ```sh
+  copilot --autopilot --yolo -p "/sdlc-unattended Resume the CSV export and open a draft PR against main."
+  ```
+
+  Repeat what you allow, because the agent takes it only from the messages of the new
+  session.
+- **Continue yourself:** run `copilot` and ask it to resume. You approve the remaining
+  steps.
+
+Finished work, results and open findings are kept in both cases.
+
+### Take over the draft
+
+1. Read the section about testing and cleanup first. It says what was not proven.
+2. Review the change like any other. The automatic review is not an approval by your
+   Git host.
+3. Merge and deploy when you are satisfied. Neither happens automatically.
+
+Further changes need new local tests and a new code review. To have the framework
+check whether the pull request is ready to merge, ask Copilot for a sign-off. It needs
+a [provider adapter](../integrations/provider-adapters.md).
+
+## Free a branch or worktree
+
+A run reserves its branch and worktree, so that no other run overwrites its work. If
+the worktree or the Copilot home was deleted, free the branch. `worktree list` marks
+such an entry with `releasable: true`:
+
+```sh
+echo '{"branch":"feature/csv-export"}' | npx ai-sdlc-framework@latest worktree release
+```
+
+To give up unfinished work, remove its worktree with `git worktree remove` and use
+`{"branch":"feature/csv-export","abandon":true}`. Only a person can do that. Neither
+command deletes a branch or a commit.
+
+## Use your own harness
+
+The mode is not tied to Copilot's command line. A program that runs its own agent loop
+can use it if it calls the framework's hooks.
+
+1. Install into a folder of your own. Use the same `--home` in every later command and
+   hook call:
+
+   ```sh
+   npx ai-sdlc-framework@latest install --home "/srv/my-agent"
+   ```
+
+2. At the start of each session, pass its first message to the start hook, as JSON on
+   standard input:
+
+   ```sh
+   echo '{"sessionId":"run-42","cwd":"/work/reports","source":"new","initialPrompt":"/sdlc-unattended Add CSV export"}' |
+     node /srv/my-agent/sdlc/bin/sdlc.mjs hook sessionStart --home /srv/my-agent
+   ```
+
+   The rule is the same as in Copilot: the session is unattended only if `initialPrompt`
+   starts with `/sdlc-unattended`.
+
+3. Give the returned `additionalContext` to your agent. In unattended mode it names the
+   guide that the agent must follow.
+4. Call the other hooks as `hooks/sdlc.json` in that folder lists them, with the fields
+   that Copilot sends. The framework learns the prompt, the reviewers' answers and the
+   test results only through these calls.
+5. Load `copilot-instructions.md` and the `skills` folder from that home into your
+   agent.
+
+**Limit:** the files are laid out for Copilot, and Copilot is the only tested host. A
+harness that starts reviewers or reports their answers in another form will find its
+reviews `Blocked`, not passed.
+
+## What the mode never does
+
+- It never approves anything in your name. The record names the review, not you.
+- It never treats a passing review as permission to push, publish or deploy.
+- It never merges, marks a draft as ready, or changes branch protection.
+- It never accepts a missing or failed review as a pass.
+
+The agent follows these rules. Copilot's permissions and your Git host enforce them.
+
+Exact commands and records: [CLI reference](../reference/cli.md#automatic-reviews).
+Design and tests: [development records](https://github.com/urmich/ai-sdlc-framework/blob/main/docs/sdlc/auto-doc-review/requirements.md).

@@ -7,6 +7,7 @@ import { effectiveStagingExecution, stagingExecutionMatches } from './staging.mj
 import { currentArtifact, currentDeployment, matchesArtifactContent, publicationDestination } from './current-evidence.mjs';
 import { validateRepositoryIdentity } from './repository-observations.mjs';
 import { PR_DESCRIPTION_FIELDS, validatePrDescriptionAction } from './pr-description.mjs';
+import { validateAutomaticCandidateInputs } from './doc-review.mjs';
 
 export const ACTIONS = ['read', 'bookkeeping', 'document', 'configuration', 'code', 'local-build', 'test', 'push', 'build', 'artifact', 'artifact-produce', 'notification', 'deploy',
   'pipeline', 'pr-create', 'pr-update', 'pr-validation', 'merge', 'auto-merge', 'policy-bypass', 'destructive', 'unknown', 'recommend-staging', 'recommend-prod'];
@@ -183,10 +184,36 @@ export function resolveActionEnvironment(action, configuration = {}) {
     reason: reasons.join('; '),
   };
 }
+export function isEarlyDraft(state, action) {
+  return action.earlyDraft === true && ['push', 'pr-create', 'pr-update'].includes(action.class) &&
+    action.draft === true && action.paths?.length > 0 && action.paths.every(file =>
+      file.startsWith('.sdlc/work-items/') || state.manifest.artifacts.some(artifact =>
+        artifact.kind === 'git' && artifact.repositoryId === action.repositoryId && artifact.path === file));
+}
+
+function requiresCandidateReview(state, action) {
+  return (['push', 'pr-create', 'pr-update'].includes(action.class) ||
+    (['build', 'deploy', 'pipeline', 'pr-validation', 'test'].includes(action.class) &&
+      action.environment !== 'local')) && !isEarlyDraft(state, action);
+}
+
+export async function evaluateCurrentPolicy(store, state, action, options = {}) {
+  const environmentResolution = options.environmentResolution ??
+    resolveActionEnvironment(action, options.configuration ?? {});
+  const records = state.records ?? state.all();
+  const cycle = currentCycle(records, state.checkpoint);
+  const automaticInputsCurrent = cycle?.automaticReview &&
+    requiresCandidateReview(state, environmentResolution.action) && reviewPassed(cycle, records, store.clock) &&
+    await validateAutomaticCandidateInputs(store, state, cycle);
+  return evaluatePolicy(state, action, { ...options, environmentResolution, automaticInputsCurrent });
+}
+
 export function evaluatePolicy(state, action, {
   clock = Date,
   configuration = {},
   environmentResolution,
+  delegatedProvenance,
+  automaticInputsCurrent = false,
 } = {}) {
   validateAction(action);
   const resolution = environmentResolution ??
@@ -195,7 +222,7 @@ export function evaluatePolicy(state, action, {
   const records = state.records ?? state.all();
   const checkpoint = state.checkpoint;
   const cycle = currentCycle(records, checkpoint);
-  const context = { cycleId: cycle?.id, clock };
+  const context = { cycleId: cycle?.id, clock, ...(delegatedProvenance ? { delegatedProvenance } : {}) };
   const publication = ['push', 'pr-create', 'pr-update'].includes(action.class);
   const localRepositoryPath = state.metadata?.members?.find(member =>
     member.repositoryId === action.repositoryId)?.root;
@@ -212,9 +239,9 @@ export function evaluatePolicy(state, action, {
     (action.localRepositoryPath === localRepositoryPath &&
       publicationDestination(records, action, { push: action.class === 'push' }));
   const findings = [];
-  function rule(name, met, reason, external = false) {
+  function rule(name, met, reason, nonOverridable = false) {
     if (met) return;
-    const override = external ? null : applicableOverride(records, name, action, context);
+    const override = nonOverridable ? null : applicableOverride(records, name, action, context);
     findings.push({ rule: name, verdict: override ? 'authorized-deviation' : 'violation', reason, ...(override ? { eventId: override.id } : {}) });
   }
   if (['read', 'bookkeeping'].includes(action.class)) {
@@ -234,10 +261,7 @@ export function evaluatePolicy(state, action, {
       resolution.reason || 'Operation environment is unresolved',
       true);
   }
-  const earlyDraft = action.earlyDraft === true && ['push', 'pr-create', 'pr-update'].includes(action.class) &&
-    action.draft === true && action.paths?.length > 0 && action.paths.every(file =>
-      file.startsWith('.sdlc/work-items/') || state.manifest.artifacts.some(artifact =>
-        artifact.kind === 'git' && artifact.repositoryId === action.repositoryId && artifact.path === file));
+  const earlyDraft = isEarlyDraft(state, action);
   if (action.earlyDraft) rule('early-draft-documents', earlyDraft,
     'Early draft publication must contain only registered documents/framework manifest paths');
   if (earlyDraft && action.class === 'push') {
@@ -245,20 +269,31 @@ export function evaluatePolicy(state, action, {
       ...action, targetRef: action.baseRef,
     }, clock, { cycleId: cycle?.id })), 'Early draft push authority must match the intended PR source/base/draft');
   }
-  const candidateRemoteAction = (
-    ['push', 'pr-create', 'pr-update'].includes(action.class) ||
-    (['build', 'deploy', 'pipeline', 'pr-validation', 'test'].includes(action.class) && action.environment !== 'local')
-  ) && !earlyDraft;
-  if (candidateRemoteAction) {
+  if (requiresCandidateReview(state, action)) {
     rule('local-validation', stagePassed(cycle, records, 'local', clock), 'Current pre-Review local validation has not passed');
-    rule('candidate-review', reviewPassed(cycle, records, clock), 'Current candidate has no active passing GitHub Copilot CLI /review evidence');
-    rule('review-completion', hasStageCompletion(records, cycle, 'review', clock), 'User confirmation of current candidate Review completion is missing');
+    rule('candidate-review', reviewPassed(cycle, records, clock) &&
+      (!cycle?.automaticReview || automaticInputsCurrent), cycle?.automaticReview ?
+      'Current candidate and specifications have no passing correlated independent code review' :
+      'Current candidate has no active passing GitHub Copilot CLI /review evidence');
+    rule('review-completion', hasStageCompletion(records, cycle, 'review', clock) &&
+      (!cycle?.automaticReview || automaticInputsCurrent), cycle?.automaticReview ?
+      'Current independent Review completion is unverified' :
+      'User confirmation of current candidate Review completion is missing');
   }
-  if (['code', 'local-build', 'test', 'build', 'deploy', 'pipeline'].includes(action.class)) {
+  const automaticCandidatePublication = publication && cycle?.automaticReview && !earlyDraft &&
+    (action.class !== 'push' || action.delete !== true);
+  if (automaticCandidatePublication ||
+      ['code', 'local-build', 'test', 'build', 'deploy', 'pipeline'].includes(action.class)) {
     rule('phase', checkpoint.phase === 'coding' && phaseAuthority(records, checkpoint, action, context).active,
-      'Coding authority is absent, revoked, expired or outside the granted scope');
+      automaticCandidatePublication ? 'Automatic candidate publication requires current active Coding authority' :
+        'Coding authority is absent, revoked, expired or outside the granted scope',
+      automaticCandidatePublication);
   }
   if (action.class === 'document') {
+    if (checkpoint.phase !== 'requirements') {
+      rule('phase', phaseAuthority(records, checkpoint, action, context).active,
+        `Phase ${checkpoint.phase} authority is absent, revoked, unverified, or inconsistent`);
+    }
     const roles = (action.paths ?? []).map(file => state.manifest.artifacts.find(a =>
       (a.kind === 'git' && a.path === file && a.repositoryId === action.repositoryId) ||
       (a.kind === 'external-file' &&

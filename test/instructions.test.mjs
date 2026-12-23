@@ -82,7 +82,14 @@ test('T-37 focused engineering instructions are separated and installed by task 
   assert.match(section(guides.reviewing, '5. Findings'),
     /high-confidence[\s\S]*style[\s\S]*speculative/iu);
 
+  // Only a session that starts in unattended mode loads this guide.
+  const unattended = await readGuide('unattended');
+  assert.match(unattended, /^# Unattended mode[\s\S]*Follow this guide only in a session whose start message/u);
+  assert.match(section(unattended, '1. Authority'), /Only messages that the user typed give authority[\s\S]*Never infer it[\s\S]*Never merge/u);
+  assert.match(section(unattended, '7. Draft PR'), /Stop\. Report the link/u);
+
   const globalInstructions = await fs.readFile('assets/instructions.md', 'utf8');
+  assert.ok(globalInstructions.includes('{{UNATTENDED_INSTRUCTIONS}}'));
   const markers = {
     'knowledge-retrieval': 'KNOWLEDGE_INSTRUCTIONS',
     coding: 'CODING_INSTRUCTIONS',

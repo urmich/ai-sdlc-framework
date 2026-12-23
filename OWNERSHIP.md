@@ -1,36 +1,31 @@
 # Ownership and review
 
 The [repository owner](https://github.com/urmich/ai-sdlc-framework) maintains this
-personal third-party OSS project. See [MIT](LICENSE) and [package metadata](package.json).
-No employer, Microsoft team, corporate support organization or additional
-maintainer approval is implied.
+personal third-party OSS project. No employer, Microsoft team or other organization is responsible
+for it. See the [license](LICENSE).
 
-## Review responsibilities
+## Who reviews what
 
-The maintainer reviews external contributions for scope, behavior, tests,
-compatibility and trust boundaries. Owner-authored PRs do not require impossible
-self-approval or an additional human reviewer; all mandatory checks still apply.
-Built-in Copilot CLI `/review` is candidate Review, distinct from provider
-approvals, branch enforcement, merge authority and release authority.
+- The maintainer reviews every contribution from others: its purpose, behavior, tests,
+  compatibility and security.
+- The maintainer's own pull requests need no second person, but must pass the same checks.
+- Copilot's `/review` finds defects. It is not an approval on GitHub and does not permit a merge.
+- After a fix, the tests and the review run again.
 
-After a fix, repeat unit-first local validation and candidate Review before
-publication. Never use auto-merge, stale approvals or administrative bypass
-merely because CI is green. Source workflows and this policy do not prove
-effective GitHub rules; verification/settings changes need separate owner
-authority and provider capability.
+## Merging
 
-The owner retains a deliberate administrator override for a particular PR,
-without repeatedly changing global rules. Normal validations still apply to
-owner and contributor PRs alike. Only a PR-only capability is intended, not
-always-allow access; an agent needs explicit direction for the particular PR.
-A bypass never changes failed/missing test results into passing release evidence
-or grants publication authority.
+GitHub enforces these rules for `main`:
 
-## Ownership declarations and external controls
+- The checks passed for the last version, and all conversations are resolved. Nobody can bypass
+  this, also not the maintainer.
+- The maintainer approved the last version. GitHub lets nobody approve their own pull request, so the
+  maintainer uses GitHub's bypass of this one rule to merge their own.
 
-This document declares responsibility, not an automatically enforced CODEOWNERS
-review rule. GitHub `CODEOWNERS`, rulesets and account controls require explicit
-owner adoption/configuration; they are not silently installed by the framework.
-Unavailable account features and unverified enforcement remain explicit gaps.
-See [contributing](CONTRIBUTING.md), [security](SECURITY.md) and
-[release responsibilities](RELEASING.md).
+Green checks alone are no reason to merge, and auto-merge is not used. An agent may merge only if the
+maintainer says so for this particular pull request.
+
+The rules are in
+[`.github/rulesets`](https://github.com/urmich/ai-sdlc-framework/tree/main/.github/rulesets). A file
+alone enforces nothing: the active rules are in the settings of the repository.
+
+See also [Contributing](CONTRIBUTING.md), [Security](SECURITY.md) and [Releasing](RELEASING.md).

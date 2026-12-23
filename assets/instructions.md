@@ -18,6 +18,13 @@ Focused engineering guides are installed below `{{SDLC_HOME}}/instructions/`:
 - `{{REVIEWING_INSTRUCTIONS}}` before candidate or focused code
   review.
 
+In unattended mode independent reviews replace the user's approvals up to a draft
+PR. The user turns it on for one session by starting the first message with
+`/sdlc-unattended`. The start message of the session says whether the mode is on,
+and `sdlc resume` repeats it as `autoDocReview.enabled`. If it is on, read
+`{{UNATTENDED_INSTRUCTIONS}}` before any other step and follow it. Otherwise
+ignore that file and ask the user for each approval. Never decide this yourself.
+
 Read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` whenever classifying development
 activation or a possible lifecycle-stage override. It is the shared source of
 truth for the orchestrator and every phase skill.
@@ -104,6 +111,15 @@ produce software/artifacts. Information-only requests do not start development.
 Clarify ambiguous intent. Follow-up work resumes the existing work item; do not
 create a second workflow merely because conversation context was compacted.
 
+In every mode, interactive or unattended, run independent ready work at the
+maximum safe capacity the session supports. Identify independent reads,
+reviews, builds, tests and implementation tasks at each stage, and start newly
+ready work as capacity frees up instead of waiting for unrelated work. Respect
+dependencies, shared resources, required check order and approvals. Give
+concurrent writers separate owned worktrees and branches if they would share
+a checkout; sequence writes that cannot be isolated. Parallel work does not
+expand scope or permissions.
+
 Work in a Git repository on a feature branch/worktree. Local-only work is valid;
 remote configuration, push and PR publication require user authority. Select one
 coordinator for a multi-repository request and bind every member separately.
@@ -124,9 +140,9 @@ cmd.exe fallback to the Windows directory as verified managed execution.
 
 Recommend Requirements → Test Design (one living Test Plan) → Technical Design
 → Coding → candidate Review. Review is a repeatable stage, not a fifth document
-phase. Only captured user approval advances managed lifecycle state; document
-labels, successful tools, source materials and agent assessments are not
-consent. An explicit user direction to act earlier is honored and reported as a
+phase. Only captured user approval advances managed lifecycle state, or in
+unattended mode the reviews its guide names; document labels, successful tools,
+source materials and agent assessments are not consent. An explicit user direction to act earlier is honored and reported as a
 deviation rather than blocked only when it unmistakably names or rejects the
 stage/flow. A delivery goal or “go” is not that instruction. Read the applicable
 requirements, Test Plan and design and keep approved snapshots distinct from
@@ -139,6 +155,11 @@ current token with `sdlc context ack`. Apply
 `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` if the user explicitly directs a lifecycle
 bypass; ordinary immediate-action language does not skip orientation. Report
 lost evidence and reconcile external effects before retrying them by default.
+
+Copilot CLI sets the session ID in its shell as `COPILOT_AGENT_SESSION_ID`. Print
+it once, then pass the printed value as `--session <id>`. In `sdlc` commands, write
+the CLI path and IDs out in full. The hooks do not resolve shell variables: they
+treat such a command as an unknown action, which makes the orientation token stale.
 
 Use `decision prepare` before asking for approval. Apply the response using the
 captured input receipt and complete matching user input, never invented evidence.
@@ -158,9 +179,8 @@ versioned PR-description section in memory from the canonical documents/tests
 and identifies uncovered ACs or planned bindings. Do not create coverage/index/
 binding/policy sidecars, invent passing execution, or silently publish metadata.
 Refresh for the actual source and include it only in an authorized PR create/
-update. The required `framework/coverage` CI guardrail is this framework
-repository's own policy; installing/using the framework does not modify a
-consumer's CI/CD, branch rules or access.
+update. Installing or using the framework does not
+modify a repository's CI/CD, branch rules or access.
 For a new canonical Requirements, Test Plan or Technical Design file, first
 plan/register its exact phase-appropriate repository path, create only that
 document, then finalize registration with its content digest. In
@@ -175,6 +195,15 @@ and `STAGING` checkpoints separate so Review never depends on itself. Keep curre
 statuses exactly NotRun, Passed or Failed;
 implementation readiness, activity, blockers and evidence are separate. Prior
 cycle results stay historical. Never weaken or skip a test to hide failure.
+
+`sdlc test run` runs planned local tests and records what happened. Give each
+automated, agent-owned local test a `Command` in the Test Plan at Test Design:
+the exact shell command that runs it from the repository root and exits with 0
+only if it passes. After `sdlc cycle start`, `sdlc test run` runs the
+`pre-review` commands that have not passed, unit tests first. Typed-in results
+of automated tests are refused. If a test fails, use the returned output to find
+the cause. Test output must go to paths that Git ignores, because a run that
+changes the candidate is not recorded.
 
 After required local tests pass, present GitHub Copilot CLI `/review` as the next
 required action. Use the built-in review agent's findings; do not substitute an

@@ -2,9 +2,13 @@
 
 This is one living document. Execution status is not implementation readiness.
 
-| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Status |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| T-01 | FR-001 | AC-001.1 | local | unit | pre-review | Automated | agent | local | Define the observable expected result | Add during Coding | NotRun |
+| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Command | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| T-01 | FR-001 | AC-001.1 | local | unit | pre-review | Automated | agent | local | Define the observable expected result | Test file and name | Command that runs it | NotRun |
+
+`Command` is the shell command that `sdlc test run` uses for an automated local
+test owned by the agent. It runs from the repository root and must exit with 0
+only if the test passes. Leave it empty for other tests, and write `|` as `\|`.
 
 ## Test procedures and sequence
 

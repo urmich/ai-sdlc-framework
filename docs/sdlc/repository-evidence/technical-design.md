@@ -8,22 +8,14 @@ attempt under consideration. If that cannot be established, it reports the
 missing proof rather than awarding a pass or retrying an uncertain action.
 
 This design implements [the Requirements](requirements.md) against
-[the Test Plan](test-plan.md). It contains no application or test implementation.
+[the Test Plan](test-plan.md).
 The general framework remains independent of GitHub and Azure DevOps API
 shapes. A hosting-service adapter translates a provider response into a small,
 checked observation; neither an adapter nor this offline CLI calls a provider
-on its own. Both this work and the later GitHub integration are local-only.
-The existing installed version stays untouched until a separately authorized
-installation.
+on its own.
 
-**Existing code to extend:** `src/git.mjs` currently checks only
-`origin/HEAD`; `src/gate.mjs` prefers the cached member default branch;
-`src/pr.mjs` has one mutable PR record; `src/monitors.mjs` relates checks to
-monitored runs; `src/operations.mjs` fingerprints actions but cannot prove every
-result type; and `src/gate.mjs` accepts a shallow subset of configured tool
-arguments. `src/store.mjs` writes records separately before updating its
-checkpoint. Old records must remain readable, but cannot supply missing new
-proof.
+Older records do not contain these observations. They remain readable, but cannot
+supply missing proof.
 
 ## 1. Which local and hosted repository did we check?
 
@@ -486,15 +478,3 @@ self-explanatory in code, CLI help, tests and documentation. (FR-065; T-112)
 | Old history and clear CLI output | FR-064, FR-065 | T-111, T-112 |
 | Integrated, regression and native coverage | FR-055 to FR-065 | T-113 to T-115 |
 | Independent review and built-in candidate review | FR-055 to FR-065 | T-116, T-117 |
-
-Implementation should add unit cases first, then integration and recovery
-cases, and rerun the full unit-first checkpoint after every fix. Run
-`npm test` and `npm run check` from the repository; the Test Plan specifies
-the focused and native Windows commands. Native launcher checks need their
-recorded Go 1.27.1 prerequisite; missing capability remains `NotRun` with
-a separate blocker. Use fixture-owned homes and repositories only.
-
-The Technical Design must receive an independent GPT-6 Astra xhigh review
-with no blocking findings before Coding is proposed. Only a further captured
-user authorization can advance managed lifecycle state to Coding. Passing
-local checks or a review never grants remote permissions.

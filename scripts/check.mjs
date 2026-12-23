@@ -59,7 +59,7 @@ export async function check() {
   const launcher = await fs.readFile('bin/sdlc.mjs', 'utf8');
   assert.doesNotMatch(launcher, /^import\s/mu);
   assert.doesNotMatch(launcher, /permissionDecision['"]?\s*:\s*['"]deny/u);
-  for (const name of ['sdlc', 'sdlc-requirements', 'sdlc-test-design', 'sdlc-technical-design', 'sdlc-coding']) {
+  for (const name of ['sdlc', 'sdlc-requirements', 'sdlc-test-design', 'sdlc-technical-design', 'sdlc-coding', 'sdlc-unattended']) {
     const text = await fs.readFile(`assets/skills/${name}/SKILL.md`, 'utf8');
     assert.ok(text.startsWith(`---\nname: ${name}\ndescription:`));
   }
@@ -72,7 +72,7 @@ export async function check() {
   assert.equal(pkg.type, 'module'); assert.ok(!pkg.dependencies);
   const docs = await checkDocumentation();
   assert.deepEqual(docs.diagnostics, [], docs.diagnostics.join('\n'));
-  console.log(`Checked ${sources.length} JavaScript modules, 5 skills, 5 focused instructions, 8 hook events, ${docs.files} documentation files and dependency-free package metadata.`);
+  console.log(`Checked ${sources.length} JavaScript modules, 6 skills, 5 focused instructions, 8 hook events, ${docs.files} documentation files and dependency-free package metadata.`);
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) await check();

@@ -8,6 +8,7 @@ import { atomicWrite, canonicalPath, exists, readBytes, readJson,
   writeJson } from './files.mjs';
 import { platformCapabilities } from './platform.mjs';
 import { checkPackagedDocumentation, rebaseDocumentationLinks } from './documentation-links.mjs';
+import { typedMessage } from './unattended.mjs';
 import { installPhase, installProgress, observeInstallOperation, observeInstallPhase } from './install-progress.mjs';
 
 const SOURCE_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -17,13 +18,13 @@ const INVALID_LOCK_STALE_MS = 1000;
 const REQUIRED_INSTALLED_FILES = [
   'sdlc/bin/sdlc.mjs',
   ...['artifacts', 'audit', 'authority', 'checks', 'cli', 'cli-arguments', 'core', 'decisions',
-    'coverage', 'coverage-cli', 'current-evidence', 'evidence', 'external-results', 'files', 'gate', 'git', 'hooks',
+    'coverage', 'coverage-cli', 'current-evidence', 'doc-review', 'evidence', 'external-results', 'files', 'gate', 'git', 'hooks',
     'documentation-links', 'host-invocations', 'install', 'install-progress', 'monitor-evidence', 'monitors',
     'observation-retention', 'operations',
-    'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
+    'planned-tests', 'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
     'validation', 'validation-catalog', 'validation-evidence', 'validation-readiness',
-    'validation-report'].map(name => `sdlc/src/${name}.mjs`),
+    'validation-report', 'runtime-validation', 'unattended'].map(name => `sdlc/src/${name}.mjs`),
   'sdlc/src/github.mjs',
   ...['connection', 'execution-adapter', 'host', 'repository', 'schemas',
     'store-bridge', 'transport']
@@ -35,13 +36,13 @@ const REQUIRED_INSTALLED_FILES = [
   'sdlc/github-adapters.md',
   'sdlc/lifecycle-intent.md',
   ...['sdlc', 'sdlc-requirements', 'sdlc-test-design',
-    'sdlc-technical-design', 'sdlc-coding'].map(name =>
+    'sdlc-technical-design', 'sdlc-coding', 'sdlc-unattended'].map(name =>
     `skills/${name}/SKILL.md`),
   ...['engineering-instructions', 'requirements', 'technical-design',
     'test-plan', 'pr-coverage'].map(name => `sdlc/templates/${name}.md`),
   'sdlc/templates/pr-coverage.schema.json',
   ...['knowledge-retrieval', 'coding', 'testing', 'building',
-    'reviewing'].map(name => `sdlc/instructions/${name}.md`),
+    'reviewing', 'unattended'].map(name => `sdlc/instructions/${name}.md`),
 ];
 export const BLOCK_START = '<!-- ai-sdlc-framework:start -->';
 export const BLOCK_END = '<!-- ai-sdlc-framework:end -->';
@@ -217,7 +218,7 @@ export async function selectMaintenanceSource(store, input) {
     'receipts', `${receiptId}.json`));
   requireThat(receipt.sessionId === sessionId &&
     ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
-    receipt.inputDigest === digest(input.input) &&
+    receipt.inputDigest === digest(typedMessage(input.input)) &&
     receipt.captureProvenance === 'supported-input-hook',
   'PROVENANCE', 'Maintenance source selection requires the matching captured user input');
   const sourceRoot = await canonicalPath(input.sourceRoot);
@@ -248,6 +249,7 @@ async function distributionOperation(home, sourceRoot) {
     TESTING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'testing.md'),
     BUILDING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'building.md'),
     REVIEWING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'reviewing.md'),
+    UNATTENDED_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'unattended.md'),
     LIFECYCLE_INTENT_INSTRUCTIONS: path.join(home, 'sdlc',
       'lifecycle-intent.md'),
   };
@@ -287,7 +289,9 @@ async function distributionOperation(home, sourceRoot) {
     handler.args = [...handler.args.map(arg => arg === '__SDLC_ENTRY__' ? entry : arg), '--home', home];
   }
   files.set('hooks/sdlc.json', Buffer.from(`${canonical(hooks)}\n`));
-  const documents = await filesUnder(path.join(sourceRoot, 'docs'));
+  // Development records stay in the repository; a source checkout has them, the package does not.
+  const documents = (await filesUnder(path.join(sourceRoot, 'docs')))
+    .filter(relative => relative.split(path.sep)[0] !== 'sdlc');
   const documentContents = await readInstallInputs(documents, relative =>
     readBytes(path.join(sourceRoot, 'docs', relative), LIMITS.artifact));
   for (const [index, relative] of documents.entries()) {
@@ -597,6 +601,7 @@ async function preflightPurge(store) {
     'skills/sdlc-test-design',
     'skills/sdlc-technical-design',
     'skills/sdlc-coding',
+    'skills/sdlc-unattended',
     'sdlc',
   ].map(relative => purgeOwnedPath(store.home, relative)
     .then(file => ({ relative, file }))));

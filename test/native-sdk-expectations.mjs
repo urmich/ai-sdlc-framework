@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 
-const pythonFiles = new Set([
-  'test/public-readiness-ci.test.mjs', 'test/public-readiness-consumer.test.mjs',
-  'test/public-readiness-observer.test.mjs', 'test/public-readiness-native.test.mjs',
-  'test/public-readiness-docs.test.mjs',
-]);
+const pythonFiles = new Set(['test/public-readiness-ci.test.mjs', 'test/public-readiness-consumer.test.mjs']);
 const goLauncherRoots = new Set([
   'T-51 native Go launcher preserves paths, streams, arguments, working directory and child exit code',
   'T-51 reproducible launcher builds cannot delegate to an ambient GOCACHEPROG',

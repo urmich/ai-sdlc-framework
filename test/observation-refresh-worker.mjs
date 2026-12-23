@@ -111,7 +111,7 @@ async function refreshIdentity(scope) {
   assert.ok(scopes.includes(scope));
   const sources = [
     'test/observation-retention-refresh.test.mjs', 'test/observation-refresh-worker.mjs',
-    'test/observation-retention-fixture.mjs', 'test/helpers.mjs',
+    'test/observation-retention-fixture.mjs', 'test/helpers.mjs', 'test/fixtures/owned-reservations.mjs',
     'scripts/test-budget.mjs', 'scripts/validation-tools.mjs', 'scripts/validation-inventory.mjs',
   ];
   const collect = async directory => {

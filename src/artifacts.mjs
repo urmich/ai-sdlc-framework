@@ -43,14 +43,16 @@ export async function artifactPath(store, workItemId, locator, metadata) {
   requireThat(member, 'BINDING', `No local mapping for repository ${locator.repositoryId}`);
   return safePath(member.root, locator.path);
 }
-export async function registerArtifact(store, input, { fault = async () => {} } = {}) {
+export async function registerArtifact(store, input, { fault = async () => {}, sessionId } = {}) {
   object(input, ['workItemId', 'role', 'repositoryId', 'artifactId', 'path', 'externalPath', 'authorizationId', 'planned'], ['workItemId', 'role']);
   choice(input.role, ROLES, 'artifact role');
   const artifactId = input.artifactId ? id(input.artifactId, 'artifact ID') : 'default';
   if (input.planned !== undefined) requireThat(typeof input.planned === 'boolean',
     'INPUT', 'planned must be a boolean');
   return withLock(path.join(store.workPath(input.workItemId), '.lock'), async () => {
-    const { metadata, manifest, file } = await store.manifest(input.workItemId);
+    const { metadata, manifest, file, coordinator } = await store.manifest(input.workItemId);
+    // Diagnose refused bindings before reading artifacts; the write rechecks under reservation locks.
+    await store.assertAutomaticWorktrees(metadata, undefined, { sessionId });
     let locator;
     let resolved;
     const repositoryId = input.repositoryId ?? metadata.coordinatorId;
@@ -155,30 +157,37 @@ export async function registerArtifact(store, input, { fault = async () => {} } 
     };
     validateManifest(nextManifest);
     budget(nextManifest, LIMITS.checkpoint, 'Manifest');
-    if (externalMapping) await writeJson(
-      store.recordPath(input.workItemId, locator.locatorId), externalMapping);
-    try {
-      await fault('before-manifest');
-      await writeJson(file, nextManifest);
-      await fault('after-manifest');
-    } catch (error) {
-      if (externalMapping) {
-        let persisted;
-        try { persisted = await readJson(file, { optional: true }); }
-        catch { persisted = null; }
-        const wasReferenced = manifest.artifacts.some(artifact =>
-          artifact.kind === 'external-file' &&
-          artifact.locatorId === locator.locatorId);
-        const isReferenced = persisted?.artifacts?.some(artifact =>
-          artifact.kind === 'external-file' &&
-          artifact.locatorId === locator.locatorId);
-        if (persisted && !wasReferenced && !isReferenced) {
-          await fs.rm(store.recordPath(input.workItemId, locator.locatorId),
-            { force: true });
+    const manifestDestination = async () => {
+      const current = await safePath(coordinator.root, `.sdlc/work-items/${input.workItemId}.json`);
+      requireThat(sameNativePath(file, current), 'BINDING', 'The artifact manifest location changed before writing');
+      return [current];
+    };
+    await store.withArtifactWriteReservations(metadata, undefined, { sessionId }, manifestDestination, async () => {
+      if (externalMapping) await writeJson(
+        store.recordPath(input.workItemId, locator.locatorId), externalMapping);
+      try {
+        await fault('before-manifest');
+        await writeJson(file, nextManifest);
+        await fault('after-manifest');
+      } catch (error) {
+        if (externalMapping) {
+          let persisted;
+          try { persisted = await readJson(file, { optional: true }); }
+          catch { persisted = null; }
+          const wasReferenced = manifest.artifacts.some(artifact =>
+            artifact.kind === 'external-file' &&
+            artifact.locatorId === locator.locatorId);
+          const isReferenced = persisted?.artifacts?.some(artifact =>
+            artifact.kind === 'external-file' &&
+            artifact.locatorId === locator.locatorId);
+          if (persisted && !wasReferenced && !isReferenced) {
+            await fs.rm(store.recordPath(input.workItemId, locator.locatorId),
+              { force: true });
+          }
         }
+        throw error;
       }
-      throw error;
-    }
+    });
     const activeLocatorIds = new Set(nextManifest.artifacts
       .filter(artifact => artifact.kind === 'external-file')
       .map(artifact => artifact.locatorId));
@@ -332,7 +341,8 @@ export function parseTestPlan(contents) {
       checkpoint: fields.checkpoint ?? '',
       mode: fields.mode ?? '', status: fields.status, implementation: fields.implementation ?? '',
       owner: fields.owner ?? '', location: fields.location ?? '',
-      expected: fields['expected outcome'] ?? fields['observe or assert'] ?? '', outOfScope: fields.classification === 'out-of-scope' });
+      expected: fields['expected outcome'] ?? fields['observe or assert'] ?? '', outOfScope: fields.classification === 'out-of-scope',
+      ...(fields.command ? { command: fields.command } : {}) });
   }
   return tests;
 }
@@ -355,14 +365,17 @@ function canonicalTest(test) {
 }
 export { canonicalTest as normalizeTestDefinition };
 
-async function testPlanDocuments(store, workItemId, manifest, metadata) {
-  const locators = manifest.artifacts.filter(locator => locator.role === 'test-plan')
+function testPlanLocators(manifest) {
+  return manifest.artifacts.filter(locator => locator.role === 'test-plan')
     .sort((left, right) => artifactOrder(left, right, manifest));
+}
+async function testPlanDocuments(store, workItemId, manifest, metadata, files) {
+  const locators = testPlanLocators(manifest);
   const documents = [];
-  for (const locator of locators) {
+  for (const [index, locator] of locators.entries()) {
     requireThat(!locator.planned && locator.digest !== 'pending', 'ARTIFACT',
       `test-plan for ${artifactRepositoryId(locator, manifest)} is not materialized`);
-    const file = await artifactPath(store, workItemId, locator, metadata);
+    const file = files?.[index] ?? await artifactPath(store, workItemId, locator, metadata);
     const contents = (await readBytes(file, LIMITS.artifact)).toString('utf8');
     let bindingDigest;
     if (locator.kind === 'external-file') {
@@ -427,6 +440,11 @@ export async function resolveTestSpecification(store, workItemId, suppliedTests)
       .filter(test => !test.outOfScope).map(test => ({
         testId: test.id, requirements: test.requirements ?? [], conditions: test.conditions ?? [],
       }))),
+    // A command is part of the reviewed document, not of the test identity that older cycles store.
+    commands: documents.flatMap(document => parseTestPlan(document.contents)
+      .filter(test => !test.outOfScope && test.command !== undefined).map(test => ({
+        testId: test.id, command: test.command, repositoryId: artifactRepositoryId(document.locator, manifest),
+      }))),
     plans: documents.map(document => ({
       locator: document.locatorKey,
       testIds: document.tests.map(test => test.id),
@@ -439,51 +457,59 @@ export async function synchronizeTestPlan(store, workItemId, transactionOptions 
   return store.transaction(workItemId, async tx => {
     const cycle = tx.get(tx.checkpoint.validationCycleRef);
     if (!cycle) return { synchronized: true, changed: false };
-    const documents = await testPlanDocuments(store, workItemId, tx.manifest, tx.metadata);
-    requireThat(documents.length > 0, 'ARTIFACT',
-      'The Test Plan locator is unavailable; evidence remains pending synchronization');
-    const statuses = new Map(cycleTests(cycle).map(test =>
-      [test.id, currentTestEvidence(cycle, tx.all(), test, store.clock)?.status ?? 'NotRun']));
-    let changed = false;
-    for (const definition of documents) {
-      const original = definition.contents;
-      const definedIds = new Set(parseTestPlan(original).map(test => test.id));
-      let updated;
-      if (original.trimStart().startsWith('{')) {
-        const document = JSON.parse(original);
-        for (const test of document.tests) if (statuses.has(test.id)) test.status = statuses.get(test.id);
-        updated = `${JSON.stringify(document, null, 2)}\n`;
-      } else {
-        let statusColumn = -1;
-        updated = original.split('\n').map(line => {
-          if (!line.trimStart().startsWith('|')) return line;
-          const cells = splitMarkdownTableRow(line, { preserveEscapes: true });
-          const normalized = cells.map(cell => cell.trim().replace(/`/gu, ''));
-          if (normalized.some(cell => /^ID$/iu.test(cell)) &&
-              normalized.some(cell => /^Status$/iu.test(cell))) {
-            statusColumn = normalized.findIndex(cell => /^Status$/iu.test(cell));
-            return line;
-          }
-          const testId = normalized[1];
-          if (statusColumn > 0 && statuses.has(testId)) cells[statusColumn] = ` ${statuses.get(testId)} `;
-          return cells.join('|');
-        }).join('\n');
-      }
-      const synchronized = parseTestPlan(updated);
-      requireThat([...definedIds].every(testId =>
-        !statuses.has(testId) ||
-        synchronized.some(test => test.id === testId &&
-          test.status === statuses.get(testId))),
-      'ARTIFACT_SYNC', 'Unable to update every current-cycle Test Plan status; durable result evidence is retained');
-      if (updated !== original) {
-        await atomicWrite(definition.file, updated);
-        changed = true;
-      }
-    }
-    cycle.pendingPlanSync = false;
-    tx.put(cycle);
-    return { synchronized: true, changed };
+    const records = tx.all();
+    const destinations = () => Promise.all(testPlanLocators(tx.manifest).map(locator =>
+      artifactPath(store, workItemId, locator, tx.metadata)));
+    return store.withArtifactWriteReservations(tx.metadata, records, { automatic: cycle.automaticReview === true },
+      destinations, async files => {
+        const documents = await testPlanDocuments(store, workItemId, tx.manifest, tx.metadata, files);
+        requireThat(documents.length > 0, 'ARTIFACT',
+          'The Test Plan locator is unavailable; evidence remains pending synchronization');
+        const statuses = new Map(cycleTests(cycle).map(test =>
+          [test.id, currentTestEvidence(cycle, records, test, store.clock)?.status ?? 'NotRun']));
+        const writes = documents.map(definition => ({
+          file: definition.file, original: definition.contents, updated: planWithStatuses(definition.contents, statuses),
+        })).filter(({ original, updated }) => updated !== original);
+        for (const { file, updated } of writes) await atomicWrite(file, updated);
+        cycle.pendingPlanSync = false;
+        tx.put(cycle);
+        return { synchronized: true, changed: writes.length > 0 };
+      });
   }, transactionOptions);
+}
+export function planWithoutResults(contents) {
+  return planWithStatuses(contents, new Map(parseTestPlan(contents).map(test => [test.id, 'NotRun'])));
+}
+function planWithStatuses(original, statuses) {
+  const definedIds = new Set(parseTestPlan(original).map(test => test.id));
+  let updated;
+  if (original.trimStart().startsWith('{')) {
+    const document = JSON.parse(original);
+    for (const test of document.tests) if (statuses.has(test.id)) test.status = statuses.get(test.id);
+    updated = `${JSON.stringify(document, null, 2)}\n`;
+  } else {
+    let statusColumn = -1;
+    updated = original.split('\n').map(line => {
+      if (!line.trimStart().startsWith('|')) return line;
+      const cells = splitMarkdownTableRow(line, { preserveEscapes: true });
+      const normalized = cells.map(cell => cell.trim().replace(/`/gu, ''));
+      if (normalized.some(cell => /^ID$/iu.test(cell)) &&
+          normalized.some(cell => /^Status$/iu.test(cell))) {
+        statusColumn = normalized.findIndex(cell => /^Status$/iu.test(cell));
+        return line;
+      }
+      const testId = normalized[1];
+      if (statusColumn > 0 && statuses.has(testId)) cells[statusColumn] = ` ${statuses.get(testId)} `;
+      return cells.join('|');
+    }).join('\n');
+  }
+  const synchronized = parseTestPlan(updated);
+  requireThat([...definedIds].every(testId =>
+    !statuses.has(testId) ||
+    synchronized.some(test => test.id === testId &&
+      test.status === statuses.get(testId))),
+  'ARTIFACT_SYNC', 'Unable to update every current-cycle Test Plan status; durable result evidence is retained');
+  return updated;
 }
 export async function loadConfig(metadata, repositoryId) {
   const member = metadata.members.find(m => m.repositoryId === repositoryId);

@@ -1,0 +1,472 @@
+# Technical Design: Unattended mode
+
+Status: Implemented.
+
+Implements the [requirements](requirements.md) and is verified by the
+[test plan](test-plan.md). The [user guide](../../usage/unattended.md) shows the
+flow as a diagram.
+
+## 1. Overview
+
+In unattended mode one [launch prompt](requirements.md#overview) takes a task from
+requirements to a draft pull request. Independent reviewers replace the user's approval at three points:
+Requirements to Test Design, Test Design to Technical Design, and Technical Design
+to Coding. A code review replaces the user's review of the candidate. Every other
+permission still comes from the launch prompt.
+
+| Part | Module | Section |
+|---|---|---|
+| The command, the mode of a session, receipts | `src/unattended.mjs`, `src/hooks.mjs` | [2](#2-how-a-run-starts) |
+| Review attempts, snapshots, verdicts | `src/doc-review.mjs`, `src/gate.mjs` | [3](#3-reviews) |
+| Specification changes during Coding | `src/doc-review.mjs`, `src/recovery.mjs` | [4](#4-specification-changes-during-coding) |
+| Approval from a review, and its proof | `src/decisions.mjs`, `src/authority.mjs`, `src/audit.mjs` | [5](#5-approval-from-a-review) |
+| Separate worktrees | `src/store.mjs`, `src/git.mjs` | [6](#6-separate-worktrees) |
+| Local test runs | `src/planned-tests.mjs` | [7](#7-local-tests) |
+| Code review | `src/doc-review.mjs`, `src/validation.mjs` | [8](#8-code-review) |
+| Test of the running candidate, cleanup | `src/runtime-validation.mjs` | [9](#9-runtime-test-and-cleanup) |
+| Draft pull request and sign-off | `src/pr.mjs`, `src/pr-description.mjs` | [10](#10-draft-pull-request) |
+| Next action, status, resume | `src/recovery.mjs` | [11](#11-recovery-and-guidance) |
+
+Two rules hold in every section:
+
+- **Evidence comes from an observer, not from the agent.** The framework's hooks
+  see the reviewer start and answer, and its own runner sees a test exit. What the
+  agent merely states earns no credit.
+- **Missing evidence stops the step.** An error, a timeout or an unclear answer
+  never counts as a pass.
+
+## 2. How a run starts
+
+```text
+first message of a session  →  sessionStart hook: does it start with /sdlc-unattended?
+                                 yes → unattended, saved in this session
+                                 no  → the user approves, as always
+```
+
+### 2.1 The command
+
+```text
+/sdlc-unattended [--reviewer-model ID] [--reviewer-effort LEVEL] [task]
+```
+
+`sessionMode()` in `src/unattended.mjs` compares the text. It is a pure function without
+a model, a file or a process lookup, so the same message always gives the same mode.
+
+- The message must start with the command. Upper and lower case are equal. The options
+  follow the command directly; everything after them is the task.
+- The command anywhere else, or as part of another word, does not count. A user can
+  therefore ask about it, or paste a text that contains it, without starting a run.
+- Without the task, the agent asks for it. The next message is then the launch prompt.
+
+### 2.2 What the agent CLI passes on
+
+Copilot gives the first message to the `sessionStart` hook as `initialPrompt`. The text
+depends on how the session was started:
+
+| Start | `initialPrompt` |
+|---|---|
+| `copilot -p "…"` | The message as typed |
+| `copilot -i "…"`, or typed in the window | If the message names the command anywhere, the text of the `sdlc-unattended` skill, together with the message |
+
+In a window the message arrives in one of two forms:
+
+- If it starts with the command and names no other skill, the task stands inside the
+  skill's context, as its arguments.
+- Otherwise the whole message stands behind the texts of all the skills that it names.
+
+`typedMessage()` restores what the user typed from both forms, and `sessionMode()` then
+applies the rule of 2.1 to it. Text in any other form is taken as typed, so the mode
+stays off.
+
+The skill exists because Copilot's window refuses commands that it does not know. Its
+text decides nothing: it tells the agent to follow the mode that the framework
+announced. `disable-model-invocation` keeps a model from starting it.
+
+Support for another agent CLI needs the same two facts: the first message, and how that
+CLI changes it. A program that calls the hooks itself passes the message as `initialPrompt`.
+
+Rejected alternatives:
+
+- **A saved setting.** It applies to every session of the user, also to those in which
+  they want to approve each step.
+- **A command-line option of our own.** Copilot refuses options that it does not know.
+- **An environment variable.** The user would have to set and unset it around each
+  start, in a different way on each system.
+- **Recognizing `copilot -p` in the process list.** How Copilot was started does not say
+  what the user wants. An unattended task can also start in a window.
+- **The agent or the model decides.** The mode replaces the user's approval, so the
+  choice must be the user's, and a weak model must not be able to misread it.
+
+### 2.3 What the session keeps
+
+The hook stores the result in the session file as an immutable generation: enabled
+or not, requested model and effort, a digest, and the time. Later commands read
+only this record. Nothing that is typed later, or set in the agent's shell, changes the
+mode, and it survives a compaction of the conversation.
+
+- A resumed session is decided again, from the message that resumes it, and gets a new
+  generation. A person who resumes an unattended session without the command gets the
+  approvals back. Earlier generations stay available as proof of earlier approvals: 32
+  in the session file, all in `doc-review-generations/`.
+- Copilot starts sub-agents without a `sessionStart` hook, so they have no mode. A
+  `sessionStart` hook that the agent runs itself is recorded as uncredited and changes
+  nothing.
+- A startup token is published before the session file is updated. Until both
+  match, no review can approve anything. An interrupted start therefore never
+  leaves an old mode active.
+- Copilot runs the start and first-prompt hooks together. Each waits up to three
+  seconds for the session file, so a slow disk does not cost the run its mode or
+  its launch prompt. Their time limits, 15 and 5 seconds, leave room for these waits.
+
+**Receipts.** Only what the user typed becomes a receipt:
+
+- If Copilot added the text of the command's skill, the receipt holds the digest of the
+  restored message. A decision may quote either form. This also holds in an ordinary
+  session, for an approval that only mentions the command.
+- In autopilot, Copilot sends a message of its own when the agent stops before the task
+  is complete. It creates no receipt, so the launch prompt stays the current one.
+- When Copilot answers `ask_user` for an absent person, that is not user input either.
+  An unattended session records no receipt for any `ask_user` answer.
+
+### 2.4 Reviewer model and effort
+
+`resolveDocReviewDispatch()` uses the requested model and effort if they work and
+otherwise falls back to the session's own:
+
+| Model | Effort | Reviewer runs with |
+|---|---|---|
+| valid | valid | both as requested |
+| valid | not set | requested model, session effort |
+| not set | valid | session model, requested effort |
+| not set | not set | session model and effort |
+| rejected, or effort rejected | any | session model and effort, recorded as a fallback |
+
+- An invalid value falls back at once, and the start message says so. If the agent CLI
+  refuses a valid one for a reviewer, one retry is allowed, only after an observed
+  refusal of exactly that invocation.
+- On a fallback, the parent session's model is passed explicitly if it is known and
+  was not itself refused.
+- The record separates requested from effective values. `modelConfirmed` is true
+  only if the CLI accepted an explicit model or reported which one ran. What the
+  reviewer says about itself is not evidence.
+
+## 3. Reviews
+
+### 3.1 The five reviews
+
+| Review | Scope in the CLI | Runs in | A full pass allows |
+|---|---|---|---|
+| R1 Requirements | `per-doc`, `requirements` | Requirements | Test Design |
+| R2 Test Plan | `per-doc`, `test-plan` | Test Design | Technical Design |
+| R3 Technical Design | `per-doc`, `technical-design` | Technical Design | R4 |
+| R4 All three documents | `final-3doc` | Technical Design | Coding |
+| R5 Code | `candidate-review` | Coding, after the local tests | Runtime test, then the draft |
+
+R1 to R4 also run during Coding, for a specification that changed there
+([section 4](#4-specification-changes-during-coding)).
+
+### 3.2 One attempt
+
+1. **`prepare`** freezes the input, writes the reviewer's complete prompt, and
+   returns both with a new attempt ID. An earlier open attempt for the same scope
+   is superseded.
+2. **The agent starts the reviewer** as a sub-agent with exactly that prompt. The
+   `postToolUse` hook compares the prompt, reviewer, model and effort with the
+   prepared attempt and saves the verdict that it sees. A review in the background
+   is matched through its handle when the agent collects it.
+3. **`finalize`** closes the attempt with `Passed`, `ChangesRequired` or `Blocked`.
+   It refuses a verdict that the hook did not see, changed input, a superseded
+   attempt, and a pass with findings.
+
+The latest finalized attempt counts. A newer `ChangesRequired` or `Blocked` cancels
+an earlier pass, and any pending approval built on it, even if nothing changed.
+A reviewer that fails or returns no verdict is `Blocked`, never a pass and never an
+endless retry. Superseded records move to `doc-review-archive/`, so long review
+loops stay within the 256 KiB working set.
+
+### 3.3 Frozen input
+
+A snapshot set covers every registered document of the reviewed roles in all bound
+repositories. Each document is stored by its SHA-256 under `snapshots/`. The set's
+digest also covers registration, member repositories and manifest revision. The
+review record holds only that digest, so it stays small for any number of
+documents.
+
+The reviewer reads the snapshots, not the working files, and returns `Blocked` if
+it cannot. `finalize`, and later the approval, compute the set again. An edit, a new
+registration, even of identical content, or a new member repository makes the review
+stale.
+
+### 3.4 Full, focused, full
+
+The first review covers its whole scope. After findings, the next one covers only
+those findings, their fixes and what the fixes affect. When it passes, a fresh full
+review of the same input confirms the result. Only a full pass counts for an
+approval, for R4 or for R5. There is no limit on the number of rounds.
+
+Findings are kept between rounds, up to 64 findings and 16 KiB. Text that looks
+like a credential is replaced, and long entries are shortened. If any detail was
+lost, or a stored finding is missing, the next review covers the full scope again.
+A finding is never dropped silently. A new cycle, an interruption or an archived
+record does not clear open findings.
+
+R4 starts from a current R3 pass. After R4 reports findings, fixes in any of the
+three documents return to R4 without repeating R3.
+
+### 3.5 Choosing the reviewer
+
+The agent picks a reviewer that its host offers, by capability: independent of the
+author, able to read the input, and able to run without a user. It names its choice
+and reason in `prepare`. No reviewer name is built in, because hosts and plugins
+differ. The reviewer gets no rights that the host did not already give it.
+
+`isReadOnlyReviewTask()` in `src/gate.mjs` recognizes review calls, so repeated
+reviews do not use up the budget for unmanaged tool calls.
+
+### 3.6 Reading the host's answer
+
+Agent CLIs return a sub-agent's result in several shapes: plain text, structured
+fields, several text blocks, or a background handle first and the result later.
+`src/doc-review.mjs` reads them by three rules:
+
+- Status, identity and model come only from the host's own fields and native
+  header. Text by the reviewer supplies the verdict and findings, nothing else.
+- Every identity, status or model that the host reports must agree. A contradiction
+  gives no credit, wherever it appears.
+- A late or repeated answer to an attempt that is no longer open changes nothing.
+
+## 4. Specification changes during Coding
+
+A small change of wording can change what the code must do, and its effect cannot be
+traced as in code. So a changed specification gets full reviews again, however
+small the change is.
+
+`pendingSpecificationReview()` in `src/doc-review.mjs` decides what is missing:
+
+1. **Baseline.** The snapshots of the latest R4 pass in this Coding phase, or else
+   those of the approval that covered each document.
+2. **Comparison.** Each registered document is compared by content, the Test Plan
+   without its recorded results, and an image by its bytes.
+3. **Own review.** Each changed document needs its own full pass, R1, R2 or R3.
+4. **R4** follows once all changed documents have passed. Its pass is the next
+   baseline.
+5. **R5** is refused until then. It then compares the approved with the current
+   text and reports removed or weakened requirements as blocking.
+
+Work stays in Coding, and these passes approve no phase change. Test results that
+the framework writes into the Test Plan do not count as a change. Diagrams belong
+in the document text. A registered image is reviewed like any document.
+
+Rejected alternatives: returning to an earlier phase would discard the Coding
+authority and its evidence for every correction. Relying on R5 alone would check a
+document only where the code touches it.
+
+## 5. Approval from a review
+
+### 5.1 Record
+
+`decision prepare --delegated` and `decision apply --delegated` accept only the
+three specification transitions. The resulting event carries `delegatedDocReview`
+in place of the receipt fields. The schema allows one or the other, never both, so
+an approval by review cannot look like an approval by a user.
+
+`delegatedDocReview` names the approving session and its generation, the passing
+review, for Coding also the R3 review that R4 started from, and digests of each
+review and of all documents that the next phase relies on.
+
+- `prepare` and `apply` both check that the session is unattended, that the review
+  is still the latest full pass, and that nothing changed in between.
+- A pending decision made one way cannot be applied the other way. Applying the
+  same decision twice returns the first result.
+- A person can always approve a phase themselves. That needs no override and is
+  recorded as their approval.
+
+### 5.2 Proof on this machine
+
+The event is committed, but the sessions and reviews behind it are local.
+`verifyDelegatedProvenance()` compares them:
+
+| Result | Meaning | Effect |
+|---|---|---|
+| `verified` | Sessions, reviews and snapshots exist here and match | The approval can grant the phase, if it is not revoked, expired or out of scope |
+| `unverified` | The event is valid, but its local records are missing, as in another clone | Visible in `sdlc check`; grants nothing until confirmed or approved again |
+| `inconsistent` | A local record contradicts the event | `sdlc check` and `sdlc audit replay` fail; grants nothing |
+
+`phaseAuthority()` treats every delegated approval as not granted unless it is
+passed a `verified` result. Its callers in `decisions`, `validation`, `gate`,
+`operations`, `policy` and `recovery` compute that result first. Replay checks
+before it writes, so a contradicting event never reaches local state.
+
+## 6. Separate worktrees
+
+Each unattended task writes in its own linked Git worktree on its own branch. The
+agent creates it from the user's checkout before it writes anything, so the user
+does not have to prepare one. Admission checks Git itself, not names or paths that
+the caller supplies. It refuses the primary checkout, a shared or detached branch,
+the default branch, overlapping worktrees and shallow clones.
+
+**Reservation.** The worktree and its branch are reserved in a file in the Git
+common directory, so all framework homes on the machine see it. The owner is the
+runtime and the work item. The runtime is recognized by its path together with the
+host name or a random instance ID, so renaming the machine loses nothing. A marker
+in the worktree's Git directory tells the original from a later worktree at the
+same path.
+
+**Locks** are taken in one order: runtime registry, work item, then Git
+directories sorted by path. They cover the writes as well as the checks.
+Interactive writers respect a reservation, but need none themselves.
+
+**Release.** `worktree list` shows each reservation with its owner and state.
+`worktree release` frees one only if its owner is finished or gone. A person can
+abandon unfinished work with `abandon`. An unattended session cannot, and no
+command deletes a branch, commit or record.
+
+**Rechecks.** Later writes, reviews and recovery verify the reservation again. If a
+secondary repository is unavailable, verified results are kept and written into its
+Test Plan when it returns. If the coordinator's worktree fails the check, the
+result is not recorded and the operation must be reconciled.
+
+**Default branch.** The code review needs the merge base with the default branch. A
+cached `origin/HEAD` is not proof of it, and the CLI does not use the network.
+`init` therefore says when `defaultBranch` is missing in `.sdlc/config.json`, with
+the Git command that reads it. The agent records it first, not after hours of work.
+
+These reservations coordinate framework sessions on one machine. They are no lock
+against other programs or other machines.
+
+## 7. Local tests
+
+`sdlc test run` is the trusted observer for local tests. Without it, only a
+separate host program could have recorded a pass.
+
+1. **Command.** The Test Plan names it in the `Command` column. A changed command
+   is a changed specification and is reviewed again.
+2. **Selection.** The current cycle, plan and candidate must match, or the run is
+   refused as `STALE`. Tests with the same command share one run. Unit tests run
+   first, and the others wait until they pass.
+3. **Execution.** The platform shell runs the command from the root of the
+   repository that owns the Test Plan. A time limit or an interrupt stops the whole
+   process tree. Output goes to a file, so a process that is left behind cannot
+   hold the run open.
+4. **Evidence.** Exit code 0 is a pass. The candidate is compared again after the
+   command ends. The caller has no input for a result.
+
+An exit code shows only what the command chose to check. The reviewers of the Test
+Plan and the code therefore check the commands and tests themselves.
+
+Rejected alternatives: accepting a result from the agent would end the evidence
+rule. Deriving a command from the test's file name would guess at each project's
+test runner.
+
+## 8. Code review
+
+R5 runs after the local tests of the current validation cycle pass.
+
+**Scope.** The changes since the merge base with the target branch, committed and
+uncommitted, and the unchanged code, contracts and tests that they can affect. It is
+not a review of the whole repository.
+
+**Base.** The target is the bound pull request's target if there is one, and the
+known default branch otherwise. Local Git objects supply the commits. The framework
+never fetches, and never assumes the last commit as the base. If a target or
+repository identity is missing or contradictory, the review is blocked. A fork is
+identified by the provider's repository identity, not by its URL.
+
+**Binding.** The pass belongs to the exact code, documents, test results and base.
+A change to any of them needs a new cycle, new local tests and a new review.
+Findings must be fixed in a new candidate. A new cycle on unchanged content does not
+clear them.
+
+**Rights.** The pass completes the Review step of an unattended cycle. It is no
+approval by the Git provider and grants no push. A session that returns to a person
+starts a new, interactive cycle.
+
+## 9. Runtime test and cleanup
+
+After R5 the agent tests the running candidate: a local service, an installed CLI
+or, if the launch prompt allows it, an exact DEV target. It chooses target and
+scenario from the repository's instructions or the task, and checks access and
+permission before it sets anything up.
+
+1. **Before setup,** `pr runtime-report` stores the attempt as `Preparing` with
+   cleanup `Unverified`. An interrupted run therefore leaves a record of what may
+   still exist.
+2. **The test** counts only if it started after the code review passed and used the
+   exact file or deployment under test.
+3. **Cleanup** removes only what the test created, and runs after success and
+   failure. The report keeps the test result and the cleanup result apart.
+4. **The outcome** replaces the preparation it names in `cleanup.settles`.
+
+Unresolved cleanup survives retries, new candidates and a return to interactive
+mode. Only its owner can clear it, after verifying that everything is gone, with
+`cleanup.resolves`. It never blocks the draft, but the draft shows it, and it blocks
+sign-off. The framework records what the owner reports. It does not run the cleanup.
+
+If the candidate causes the failure, the agent fixes it, and tests and review run
+again. If the test cannot run, or the failure has another cause, the draft says so.
+
+## 10. Draft pull request
+
+The draft is the end of the run. The framework never merges, and never marks a
+draft as ready.
+
+**Publishing.** `pr description-prepare` writes the exact description offline, with
+the test and cleanup report first. The agent pushes the branch and opens the draft
+with its own Git and provider tools, under the permission in the launch prompt. The
+framework claims no credit for that. `pr prepare` offers managed publication to a
+host program that can verify provider facts. The CLI alone cannot.
+
+**Report.** It belongs to the exact commit and code review. A newer candidate,
+review or cleanup obligation makes it stale, and a stale description is refused.
+
+**Existing pull request.** Reuse needs a current observation of the same pull
+request, the same source repository and the current report in its description. A
+closed or contradictory one is reported, not silently replaced. A managed update is
+conditional on the description and draft state that were read.
+
+**Sign-off.** `pr evaluate` with `purpose: sign-off` tells a person whether the
+candidate, code review, runtime test, cleanup and provider checks all match the pull
+request. It approves and merges nothing.
+
+**Repeated permission.** After a fix in the same run, the launch prompt can
+authorize the push and the DEV test again. The remote, branch, target and scope must
+be the same and the new candidate must have passed R5. Any other reuse of a receipt
+is refused.
+
+## 11. Recovery and guidance
+
+`status --session` and `resume` show the mode, and `nextAction()` names the next
+step of the unattended flow, for example the missing review or the fix after a
+failed test. `resume` stays within 1,536 bytes. A reviewer that failed during a
+recovery is settled first.
+
+The installed instructions contain one pointer to
+`<home>/sdlc/instructions/unattended.md`. The start message of an unattended session
+tells the agent to read that file. An ordinary session never loads it, so its
+guidance stays short.
+
+## 12. Requirements and tests
+
+| Requirement | Section | Tests |
+|---|---|---|
+| FR-220 | 2 | T-220, T-225, T-227, T-229, T-240, T-242 |
+| FR-221 | 3 | T-222, T-226, T-229, T-240 |
+| FR-222 | 3 | T-223, T-226, T-229, T-240 |
+| FR-223 | 2.4 | T-221, T-229 |
+| FR-224 | 3, 5 | T-222, T-223, T-224, T-225, T-228, T-229, T-240 |
+| FR-225 | 2, 10, 11 | T-226, T-227, T-228, T-229, T-237, T-238, T-240, T-242 |
+| FR-226 | 3.5 | T-226, T-230 |
+| FR-227 | 8 | T-228, T-230, T-233, T-237, T-239, T-240 |
+| FR-228 | 9, 10 | T-226, T-230, T-231, T-232 |
+| FR-229 | 3.4, 4 | T-233, T-237, T-239 |
+| FR-230 | 6 | T-234, T-235, T-236, T-242 |
+| FR-231 | installed instructions | T-226 |
+| FR-232 | 7 | T-226, T-240, T-241 |
+
+## 13. Operation
+
+- Node.js 22 or later and Git. No runtime packages.
+- Every state change runs under the store's file locks. A lock conflict, invalid
+  input or stale state returns a named error and changes nothing.
+- Prompts, document text and logs are not copied into session state or audit
+  events. They hold digests, short summaries and redacted findings.

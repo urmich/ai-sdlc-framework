@@ -25,6 +25,8 @@ Keep your existing CI/CD workflow, with integration support for
   results instead of reconstructing the project from a conversation.
 - **Make “done” something you can inspect.** Connect requirements to tests and
   use actual execution results to assess readiness.
+- **Hand off a task and come back to a draft PR.** Let independent reviews
+  check the requirements, test plan, design, and code while you do something else.
 - **Keep delivery decisions yours.** Choose when to move forward, skip a stage,
   publish a PR, or authorize an environment handoff.
 
@@ -37,9 +39,10 @@ From the first request to the next handoff, give every change a clearer path for
 | Your advantage | What it looks like in practice |
 | --- | --- |
 | **Build the right thing sooner.** | Turn a broad request into agreed behavior, edge cases, and a plan to test it before implementation starts. [Plan your work](docs/usage/README.md). |
-| **Keep your project's memory.** | Return to saved requirements, decisions, and results when you resume work. Spend less effort piecing together the backstory. [Pick up where you left off](docs/usage/README.md#resume-from-authoritative-records). |
+| **Keep your project's memory.** | Return to saved requirements, decisions, and results when you resume work. Spend less effort piecing together the backstory. [Pick up where you left off](docs/usage/README.md#continue-later). |
 | **Put evidence behind “ready to ship.”** | See which requirements have tests, what actually ran, and what still needs attention - so your next step has a basis you can inspect. [Follow the evidence](docs/usage/evidence.md). |
 | **Keep review in step with your code.** | Track Copilot's review against the code you validated. When that code changes, the workflow calls for a fresh review. [See the review workflow](docs/reference/cli.md#candidate-review-through-copilot-cli-review). |
+| **Step away without losing the checks.** | Start a small, well-described task unattended. Five independent reviews stand between your prompt and a draft PR, and merging stays with you. [Run unattended](docs/usage/unattended.md). |
 | **Bring the tools you already use.** | Keep your test runners and CI/CD, with integration support for GitHub and Azure DevOps workflows. [Explore integrations](docs/integrations/README.md). |
 | **Connect work across repositories.** | Keep related repositories, requirements, and plans together in one coordinated workflow - even when a change spans projects. [See how it fits together](docs/architecture/README.md). |
 | **Move forward on your terms.** | Choose when to skip a stage, publish a PR, or authorize an environment handoff. You keep control of consequential decisions. [Explore the workflow](docs/usage/README.md). |
@@ -62,6 +65,34 @@ Start with a local task. Add provider integrations when your workflow needs them
 You choose your repositories, test runners, and CI/CD; stages can be explicitly
 skipped or reordered. See the [workflow guide](docs/usage/README.md).
 
+## Run it unattended
+
+By default you approve each step. For a small, well-described task you can let Copilot
+work through to a **draft pull request** on its own. Independent reviewers check each
+document, then all three together, then the code. Findings and failed tests are fixed,
+then tested and reviewed again.
+
+![Unattended mode: the five reviews between a requirement and a draft PR](docs/images/ai-sdlc-framework-unattended.svg)
+
+Start a session with `/sdlc-unattended`, then type your task:
+
+```sh
+copilot --autopilot --yolo -i "/sdlc-unattended"
+```
+
+Or give both together, for example in a script:
+
+```sh
+copilot --autopilot --yolo -p "/sdlc-unattended Add CSV export to the monthly report page and open a draft PR against main."
+```
+
+Only that session runs unattended. In every other session you still approve each step.
+The agent works in its own branch and worktree, tests the running code, and stops at
+the draft PR. Merging and deploying stay with you. `--yolo` lets the agent run any
+command your account can, so use an isolated environment and a protected target branch.
+The [unattended guide](docs/usage/unattended.md) covers preparation, limits, and what to
+do when a run stops early.
+
 ## Workflow and trust
 
 You control delivery decisions. The framework provides instructions, skills,
@@ -73,34 +104,21 @@ providers, and production deployment is never automatic. See the
 
 ## Runtime and installation
 
-You need **GitHub Copilot CLI** with instruction, skill, and hook support,
-Node.js **22 or later**, Git, and npm. npm/source usage supports Windows,
-macOS, and Linux.
-
-Install the published npm `latest` into the Copilot home selected by
-`COPILOT_HOME`, or the default home when unset:
+You need **GitHub Copilot CLI**, Node.js **22 or later** with npm, and Git, on Windows,
+macOS or Linux. Install or update with one command:
 
 ```sh
-npx --yes --registry=https://registry.npmjs.org --package=ai-sdlc-framework@latest sdlc install
+npx ai-sdlc-framework@latest install
 ```
 
-Check the installation using its installed entry.
-
-macOS / Linux:
+Check the result:
 
 ```sh
-node "${COPILOT_HOME:-$HOME/.copilot}/sdlc/bin/sdlc.mjs" doctor --home "${COPILOT_HOME:-$HOME/.copilot}"
+npx ai-sdlc-framework@latest doctor
 ```
 
-Windows PowerShell:
-
-```powershell
-$CopilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME ".copilot" }
-node (Join-Path $CopilotHome "sdlc\bin\sdlc.mjs") doctor --home $CopilotHome
-```
-
-Restart Copilot so it loads the installed instructions, skills, and hooks.
-Open a disposable local Git repository with no remote and try:
+Restart Copilot, so that it loads the new instructions, skills and hooks. Then try it
+in a new, empty Git repository:
 
 ```text
 Add a tiny local-only example that prints hello. First gather the requirements
@@ -108,16 +126,14 @@ and explain the observable acceptance conditions. Do not push, open a PR,
 install dependencies, change provider settings, or deploy anything.
 ```
 
-Look for Requirements discovery before implementation. Follow the
-[first-use walkthrough](docs/getting-started/README.md#safe-first-use) to check
-activation on your Copilot version. Doctor checks installation integrity;
-live Copilot compatibility needs that separate observation.
+Copilot should ask about the requirements before it writes code.
+[Getting started](docs/getting-started/README.md) walks through this first task.
 
-`latest` selects a published release. This README describes the source tree;
-check [Releases](https://github.com/urmich/ai-sdlc-framework/releases) and the
-[change history](CHANGELOG.md) for release-specific availability. For updates,
-offline installation, and native channels, use the
-[installation guide](docs/installation/README.md).
+The [installation guide](docs/installation/README.md) has the steps for Windows, macOS
+and Linux: install, check, update, uninstall and start over, also offline or without
+npm. This page describes the source. See
+[Releases](https://github.com/urmich/ai-sdlc-framework/releases) and the
+[change history](CHANGELOG.md) for what each version contains.
 
 ## Explore the source
 
@@ -130,8 +146,9 @@ cd ai-sdlc-framework
 
 The [calculator example on GitHub](https://github.com/urmich/ai-sdlc-framework/tree/main/test/calculator) shows
 a small project's requirements, design, test plan, and framework assessment.
-For source-candidate installation, follow the
-[isolated-home instructions](docs/installation/README.md#choose-a-channel-and-home).
+To try your checkout without touching your own Copilot home, install it into
+[another home folder](docs/installation/README.md#use-another-home-folder) with
+`node bin/sdlc.mjs install --home "<folder>"`.
 
 ## Contributing
 
@@ -152,7 +169,5 @@ For source-candidate installation, follow the
 [Security reporting](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md) ·
 [Ownership and review](OWNERSHIP.md) · [Releasing](RELEASING.md)
 
-An independently maintained, third-party open-source project under the
-[MIT license](LICENSE). Support is best effort. See
-[release limitations](docs/releases/README.md#deferred-launch-limitations)
-for publication gates and deferred work.
+An independent open-source project under the [MIT license](LICENSE), maintained in free
+time.

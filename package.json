@@ -59,6 +59,7 @@
     "OWNERSHIP.md",
     "RELEASING.md",
     "CHANGELOG.md",
-    "docs"
+    "docs",
+    "!docs/sdlc"
   ]
 }

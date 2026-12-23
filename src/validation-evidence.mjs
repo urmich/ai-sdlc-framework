@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { types } from 'node:util';
-import { LIMITS, canonical, choice, createSummarySanitizer, digest, id, object, recordLimit, requireThat,
+import { LIMITS, SdlcError, canonical, choice, createSummarySanitizer, digest, id, object, recordLimit, requireThat,
   safeRecord, safeSummary } from './core.mjs';
 import { readBytes, readJson, readJsonEntries, safePath } from './files.mjs';
 import { validateRecord } from './schemas.mjs';
@@ -254,6 +254,24 @@ export function sanitizeExecutionPayload(bytes) {
   }
   validateRetainedPayload(sanitized);
   return sanitized;
+}
+/**
+ * Redacts a log for display. Retained evidence refuses text that it cannot
+ * parse; here such a line is kept unless it names a secret, because the braces
+ * and quotes that test runners print are what explains a failure.
+ */
+export function readableExecutionLog(contents) {
+  return contents
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu, '[redacted]')
+    .replace(/^[\s\S]*-----END [A-Z ]*PRIVATE KEY-----/u, '[redacted]')
+    .split('\n').map(line => {
+      try { return sanitizePayloadText(line); }
+      catch (error) {
+        if (!(error instanceof SdlcError)) throw error;
+        return [...line.matchAll(/([A-Za-z_][A-Za-z0-9_.-]*)["'\\]*[ \t]*[:=]/gu)]
+          .some(match => sensitivePayloadKey(match[1])) ? '[line withheld: it may contain a secret]' : safeSummary(line);
+      }
+    }).join('\n');
 }
 export async function prepareValidationHistory(store, workItemId, active) {
   const history = new Map();
@@ -1067,7 +1085,7 @@ export async function bindExecutionEvidence(store, tx, cycle, test, evidence,
       original.status === evidence.status && original.expectedMet === evidence.expectedMet &&
       original.owner === evidence.owner && original.host === evidence.host &&
       observationAfterReset(cycle, tx.all(), original), 'EVIDENCE',
-    'Automated credit requires an independently verified producer import or execution result, not caller-authored assertions');
+    'Automated credit requires an independently verified producer import or execution result, not caller-authored assertions. Run a planned local test with `sdlc test run`');
     Object.assign(evidence, original);
   }
   safeRecord(evidence, LIMITS.record);

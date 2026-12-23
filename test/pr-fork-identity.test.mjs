@@ -210,6 +210,20 @@ test('T-101 verified push URL B supports a separately authorized PR through exac
   registerFixtureProviderRequest(f, operation);
   const dispatch = await markDispatching(f.store, f.workItemId, operation.id);
   assert.equal(dispatch.status, 'dispatching');
+  const wrongResult = registerFixtureProviderResult(f, operation, {
+    providerResultId: 'PR-at-A',
+    result: { prId: 'PR-at-A', sourceRef: action.sourceRef,
+      targetRef: action.targetRef, sourceRevision: action.sourceRevision,
+      targetRevision: action.targetRevision, draft: true,
+      sourceRepositoryURL: pushURL,
+      targetRepositoryURL: fetchPublication.remoteRepositoryURL },
+  });
+  const uncertain = await recordOperation(f.store, {
+    workItemId: f.workItemId, operationId: operation.id, status: 'succeeded',
+    observedResult: wrongResult,
+  });
+  assert.equal(uncertain.status, 'uncertain');
+  assert.equal(uncertain.resultProof, undefined);
   const observedResult = registerFixtureProviderResult(f, operation, {
     providerResultId: 'PR-B',
     result: { prId: 'PR-B', sourceRef: action.sourceRef, targetRef: action.targetRef,
@@ -219,7 +233,7 @@ test('T-101 verified push URL B supports a separately authorized PR through exac
   const completed = await recordOperation(f.store, {
     workItemId: f.workItemId, operationId: operation.id, status: 'succeeded',
     observedResult,
-  });
+  }, { reconcile: true });
   assert.equal(completed.status, 'succeeded');
   assert.equal(completed.resultProof.intendedOutcomeDigest, operation.intendedOutcome.digest);
   const pr = { ...prIdentity(), sourceRevision: action.sourceRevision,
@@ -256,24 +270,13 @@ test('T-101 verified push URL B supports a separately authorized PR through exac
   const adopted = await adoptPr(f.store, { workItemId: f.workItemId,
     observation });
   assert.equal(adopted.observation.remoteRepositoryURL, pushURL);
-  assert.equal((await preparePr(f.store, input)).action, 'reuse');
-  const wrong = (await prepare('B-pr-wrong-result', 2)).operation;
-  registerFixtureProviderRequest(f, wrong);
-  await markDispatching(f.store, f.workItemId, wrong.id);
-  const wrongResult = registerFixtureProviderResult(f, wrong, {
-    providerResultId: 'PR-at-A',
-    result: { prId: 'PR-at-A', sourceRef: action.sourceRef,
-      targetRef: action.targetRef, sourceRevision: action.sourceRevision,
-      targetRevision: action.targetRevision, draft: true,
-      sourceRepositoryURL: pushURL,
-      targetRepositoryURL: fetchPublication.remoteRepositoryURL },
-  });
-  assert.equal((await recordOperation(f.store, {
-    workItemId: f.workItemId, operationId: wrong.id, status: 'succeeded',
-    observedResult: wrongResult,
-  })).status, 'uncertain');
-  assert.equal(f.providerRequests.size, 2);
-  assert.equal(f.providerResults.size, 2);
+  assert.equal((await preparePr(f.store, { ...input, matches: [pr] })).action, 'reuse');
+  assert.equal((await preparePr(f.store, input)).action, 'reconcile-before-create');
+  const duplicate = (await prepare('B-pr-duplicate', 2)).operation;
+  await assert.rejects(markDispatching(f.store, f.workItemId, duplicate.id),
+    { code: 'UNCERTAIN' });
+  assert.equal(f.providerRequests.size, 1);
+  assert.equal(f.providerResults.size, 1);
 });
 
 test('T-103 initial fork PR at A requires independently verified source B, not an existing PR', async t => {
@@ -385,7 +388,7 @@ test('T-103 reuses a current same-repository PR with an explicit verified source
 test('T-103 equal branch refs require a distinct verified fork, never URL similarity or legacy identity', async t => {
   const f = await fixture(t);
   await reviewedCoding(f);
-  const { effect: hostedAtA } = await publicationFixture(f);
+  const { effect: hostedAtA, repositoryObservation: hosted } = await publicationFixture(f);
   const sameRef = 'refs/heads/feature/fixture';
   const sameRepository = { ...hostedAtA, targetRef: sameRef };
   const targetRevision = await f.runGit('rev-parse', 'refs/heads/trunk');
@@ -415,7 +418,7 @@ test('T-103 equal branch refs require a distinct verified fork, never URL simila
 
   const forkURL = 'git@git.example.invalid:team/fork.git';
   await f.runGit('remote', 'set-url', '--push', 'origin', forkURL);
-  await observePushRepository(f, forkURL, 'fork-repository-id');
+  const source = await observePushRepository(f, forkURL, 'fork-repository-id');
   const fork = { ...sameRepository, sourceRepositoryURL: forkURL };
   const consent = await grant(f, 'pr-publication', fork, {
     prepared: true, input: 'I authorize a PR from the verified fork with the same branch name.',
@@ -475,6 +478,152 @@ test('T-103 equal branch refs require a distinct verified fork, never URL simila
     .find(record => record.id === prepared.intent.id);
   assert.equal(recordedIntent.status, 'recorded');
   assert.equal(recordedIntent.prRecordId, created.pr.id);
+
+  const observePr = async (source, previousObservationKey) => {
+    f.clock.advance(1);
+    const observedAt = new Date(f.clock.now()).toISOString();
+    const evidenceRef = `fixture:equal-ref-fork:${observedAt}`;
+    const observation = {
+      repositoryId: 'primary', localRepositoryPath: f.repo,
+      remoteRepositoryURL: hosted.remoteRepositoryURL, provider: hosted.provider,
+      connection: hosted.connection, repositoryRef: hosted.repositoryRef,
+      pullRequestRef: pr.prId, sourceRepositoryURL: forkURL,
+      sourceBranchRef: sameRef, targetBranchRef: sameRef,
+      sourceRevision, targetRevision, state: 'active', observedAt, evidenceRef,
+    };
+    f.store.verifyPullRequest = () => ({
+      canonicalLocalRepositoryPath: f.repo, verifiedRemoteRepositoryURL: hosted.remoteRepositoryURL,
+      verifiedProvider: hosted.provider, verifiedConnection: hosted.connection,
+      verifiedRepositoryRef: hosted.repositoryRef, verifiedPullRequestRef: pr.prId,
+      verifiedSourceRepositoryURL: forkURL, verifiedSourceRepositoryRef: source.repositoryRef,
+      verifiedSourceRepositoryConnection: source.connection, verifiedSourceBranchRef: sameRef,
+      verifiedTargetBranchRef: sameRef, verifiedSourceRevision: sourceRevision,
+      verifiedTargetRevision: targetRevision, verifiedState: 'active',
+      verifiedObservedAt: observedAt, verifiedEvidenceRef: evidenceRef,
+    });
+    return (await adoptPr(f.store, { workItemId: f.workItemId, observation,
+      ...(previousObservationKey ? { previousObservationKey } : {}) })).observation;
+  };
+  const original = await observePr(source);
+  const retry = () => preparePr(f.store, input(fork, [pr]));
+  assert.equal((await retry()).action, 'reuse');
+  const implicitSourceAction = { ...action };
+  delete implicitSourceAction.sourceRevision;
+  const implicitSourceRequest = {
+    workItemId: f.workItemId, sessionId: f.sessionId, action: implicitSourceAction,
+    request: { toolName: 'fixture_create_pr', toolArgs: { omitSourceRevision: true }, cwd: f.repo },
+    correlationKey: 'same-name-fork-implicit-source',
+    intent: 'Prepare only the verified fork PR at the current checkout revision',
+  };
+  const { operation: pending } = await prepareOperation(f.store, implicitSourceRequest);
+  assert.equal(pending.intendedOutcome.requested.sourceRevision, sourceRevision);
+  await assert.rejects(markDispatching(f.store, f.workItemId, pending.id), {
+    code: 'UNCERTAIN', message: /reconcile the recorded PR publication before another create/iu,
+  });
+  f.clock.advance(1);
+  const replacement = await observeFixtureRepository(f, {
+    pushURL: true, provider: source.provider, repositoryRef: source.repositoryRef,
+    connection: 'replacement-fork-connection',
+  });
+  const refreshed = await observePr(replacement, original.id);
+  assert.equal(refreshed.sourceRepositoryIdentity.connection, replacement.connection);
+  const reconciled = await retry();
+  assert.equal(reconciled.action, 'reconcile-before-create');
+  assert.equal(reconciled.intent.id, prepared.intent.id);
+  assert.deepEqual(reconciled.intent.sourceRepositoryIdentity, original.sourceRepositoryIdentity);
+  assert.equal((await preparePr(f.store, input(fork))).action, 'reconcile-before-create');
+  await assert.rejects(prepareOperation(f.store, {
+    workItemId: f.workItemId, sessionId: f.sessionId, action,
+    request: { toolName: 'fixture_create_pr', toolArgs: { equalBranchNames: true }, cwd: f.repo },
+    correlationKey: 'same-name-fork-after-source-drift', intent: 'Attempt a second write after source drift',
+  }), { code: 'STALE' });
+  const changedSource = { code: 'STALE', message: /source repository no longer matches/u };
+  await assert.rejects(prepareOperation(f.store, {
+    ...implicitSourceRequest, correlationKey: 'same-name-fork-implicit-source-after-drift',
+  }), changedSource);
+  await assert.rejects(markDispatching(f.store, f.workItemId, pending.id), changedSource);
+  await assert.rejects(adoptPr(f.store, {
+    workItemId: f.workItemId, pr, intentId: prepared.intent.id, operationId: operation.id,
+  }), { code: 'EVIDENCE', message: /PR result source repository no longer matches/u });
+
+  const { sourceRepositoryIdentity, ...legacy } = recordedIntent;
+  await f.store.transaction(f.workItemId, tx => tx.put(legacy));
+  assert.equal((await retry()).action, 'reconcile-before-create');
+  const records = await f.store.records(f.workItemId);
+  assert.deepEqual(records.filter(record => record.type === 'pr-intent'), [legacy]);
+  assert.deepEqual(records.filter(record => record.type === 'operation').map(({ id, status }) => [id, status]).sort(),
+    [[operation.id, 'succeeded'], [pending.id, 'prepared']].sort());
+  assert.equal(f.providerRequests.size, 1);
+  assert.equal(f.providerResults.size, 1);
+});
+
+test('T-231 URL-only fork reuse uses the newest agreeing source observation across members', async t => {
+  const f = await fixture(t);
+  const secondary = await fixture(t, { initialize: false, linkedWorktree: true });
+  await f.runGit('commit', '--allow-empty', '-qm', 'Owned PR fixture source');
+  await f.runGit('branch', 'trunk');
+  await f.store.bindMember({
+    workItemId: f.workItemId, repositoryId: 'secondary', cwd: secondary.repo,
+    sessionId: 'secondary-session',
+  });
+  const { effect, repositoryObservation: hosted } = await publicationFixture(f);
+  const forkURL = 'git@git.example.invalid:team/shared-fork.git';
+  await f.runGit('remote', 'set-url', '--push', 'origin', forkURL);
+  await secondary.runGit('remote', 'set-url', 'origin', forkURL);
+  const source = await observePushRepository(f, forkURL, 'shared-fork-id');
+  const fork = { ...effect, sourceRepositoryURL: forkURL };
+  await grant(f, 'pr-publication', fork, { prepared: true });
+  const { sourceRevision, targetRevision } = await prCreateAction(f, fork);
+  const pr = { ...prIdentity(), sourceRevision, targetRevision,
+    prId: 'PR-from-shared-fork', url: 'https://example.invalid/repository/pull/shared-fork',
+    state: 'active', evidenceRef: 'fixture:shared-fork-pr' };
+  const observedAt = new Date(f.clock.now()).toISOString();
+  f.store.verifyPullRequest = () => ({
+    canonicalLocalRepositoryPath: f.repo, verifiedRemoteRepositoryURL: hosted.remoteRepositoryURL,
+    verifiedProvider: hosted.provider, verifiedConnection: hosted.connection,
+    verifiedRepositoryRef: hosted.repositoryRef, verifiedPullRequestRef: pr.prId,
+    verifiedSourceRepositoryURL: forkURL, verifiedSourceBranchRef: pr.sourceRef,
+    verifiedTargetBranchRef: pr.targetRef, verifiedSourceRevision: sourceRevision,
+    verifiedTargetRevision: targetRevision, verifiedState: pr.state,
+    verifiedObservedAt: observedAt, verifiedEvidenceRef: pr.evidenceRef,
+  });
+  await adoptPr(f.store, { workItemId: f.workItemId, observation: {
+    repositoryId: 'primary', localRepositoryPath: f.repo,
+    remoteRepositoryURL: hosted.remoteRepositoryURL, provider: hosted.provider,
+    connection: hosted.connection, repositoryRef: hosted.repositoryRef,
+    pullRequestRef: pr.prId, sourceRepositoryURL: forkURL,
+    sourceBranchRef: pr.sourceRef, targetBranchRef: pr.targetRef,
+    sourceRevision, targetRevision, state: pr.state, observedAt, evidenceRef: pr.evidenceRef,
+  } });
+  const input = { workItemId: f.workItemId, ...prIdentity(), sourceRevision, targetRevision,
+    remoteSourceRevision: sourceRevision, matches: [pr], localRepositoryPath: f.repo,
+    remoteRepositoryURL: hosted.remoteRepositoryURL, sourceRepositoryURL: forkURL, target: fork.target };
+  await assert.rejects(preparePr(f.store, input), { code: 'EVIDENCE',
+    message: /An existing PR needs a current trusted observation/u });
+  const observeSecondarySource = async connection => {
+    f.clock.advance(1);
+    const observedAt = new Date(f.clock.now()).toISOString();
+    const evidenceRef = `fixture:secondary-shared-fork:${observedAt}`;
+    const revision = await secondary.runGit('rev-parse', 'HEAD');
+    f.repositoryVerifications.set(forkURL, {
+      canonicalLocalRepositoryPath: secondary.repo, verifiedRemoteRepositoryURL: forkURL,
+      verifiedProvider: source.provider, verifiedConnection: connection,
+      verifiedRepositoryRef: source.repositoryRef, verifiedRevision: revision,
+      verifiedObservedAt: observedAt, verifiedEvidenceRef: evidenceRef,
+    });
+    return f.store.observeRepository({
+      workItemId: f.workItemId, repositoryId: 'secondary', localRepositoryPath: secondary.repo,
+      remoteRepositoryURL: forkURL, provider: source.provider, connection,
+      repositoryRef: source.repositoryRef, revision, observedAt, evidenceRef,
+    });
+  };
+  await observeSecondarySource(source.connection);
+  const reused = await preparePr(f.store, input);
+  assert.equal(reused.action, 'reuse');
+  assert.equal(reused.pr.prId, pr.prId);
+  await observeSecondarySource('contradictory-connection');
+  await assert.rejects(preparePr(f.store, input), { code: 'EVIDENCE',
+    message: /Current fork source repository observations disagree/u });
 });
 
 test('T-103 provider-proven fork permits equal-ref observation and exact existing PR reuse', async t => {

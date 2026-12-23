@@ -8,6 +8,17 @@ export const validationDeclarations = {
     {"id": "T-PRD013", "selectors": [
       {"name": "T-PRD013 empty PR checks reject stale identities revisions and corrupt history without writing facts", "parents": []}
     ]}
+  ],
+  "applicability": [{
+    "names": ["automatic sign-off requires independent local Review and post-Review checks"],
+    "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
+    "owner": "auto-doc-review",
+    "reason": "PR-only regression for existing local checkpoint obligations in automatic sign-off.",
+    "prerequisites": ["Node >=22", "Git"]
+  }],
+  "groups": [
+    {"root": "automatic sign-off requires independent local Review and post-Review checks",
+      "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
 };
 import {
@@ -23,7 +34,54 @@ import {
   linkObservation, prIdentity, publicationFixture, observePushRepository, observeHostedBase,
   prCreateAction, successfulCheckMonitor, reviewedCoding,
 } from './pr-support.mjs';
+import { registerArtifact } from '../src/artifacts.mjs';
+import { currentCycle } from '../src/authority.mjs';
+import { handleHook } from '../src/hooks.mjs';
+import { resume } from '../src/recovery.mjs';
 import { retentionFixture, refreshPr, factsInput } from './observation-retention-fixture.mjs';
+
+test('automatic sign-off requires independent local Review and post-Review checks', async t => {
+  const f = await coding(await fixture(t, { compactPath: true, linkedWorktree: true }));
+  const plan = 'docs/test-plan.md';
+  await fs.writeFile(path.join(f.repo, plan), '# Plan\n' +
+    '| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Status | Classification |\n' +
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n' +
+    '| T-unit | FR-001 | AC-001.1 | local | unit | pre-review | automated | agent | local | Unit passes | node --test | NotRun | |\n' +
+    '| T-builtin | FR-001 | AC-001.1 | local | review | review | automated | user | local | Receive interactive Review | GitHub Copilot CLI /review | NotRun | |\n' +
+    '| T-review-extra | FR-001 | AC-001.1 | local | review | review | semi-automated | agent | local | Independent review check passes | Review check procedure | NotRun | |\n' +
+    '| T-post | FR-001 | AC-001.1 | local | workflow | post-review | manual | user | local | Post-Review check passes | Verify handover after /review | NotRun | |\n' +
+    '| T-excluded | FR-001 | AC-001.1 | local | review | review | semi-automated | agent | local | Optional check passes | Optional check procedure | NotRun | out-of-scope |\n');
+  await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
+    repositoryId: 'primary', path: plan });
+  await handleHook(f.store, 'sessionStart', { sessionId: f.sessionId, cwd: f.repo, source: 'startup' },
+    { startup: { unattended: true } });
+  await resume(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, cwd: f.repo });
+  const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
+    configDigest: digest('sign-off configuration'), cause: 'Verify required later checkpoints' });
+  assert.equal(cycle.automaticReview, true);
+  const laterGaps = async input => {
+    const state = await f.store.load(f.workItemId);
+    return evaluateReadiness(state.records, input, {
+      clock: f.clock, cycle: currentCycle(state.records, state.checkpoint),
+    }).gaps.filter(gap => gap.startsWith('automatic-local-check:')).sort();
+  };
+  const signOff = { purpose: 'sign-off', repositoryId: 'primary' };
+  const observe = async (testId, owner, status) => recordTest(f.store, {
+    workItemId: f.workItemId, cycleId: cycle.id, testId, owner, host: 'local',
+    status, expectedMet: status === 'Passed', evidenceRef: `fixture:${testId}:${status}`,
+  });
+  assert.deepEqual(await laterGaps(signOff), [
+    'automatic-local-check:T-post:NotRun', 'automatic-local-check:T-review-extra:NotRun',
+  ]);
+  f.clock.advance(1);
+  await observe('T-review-extra', 'agent', 'Passed');
+  await observe('T-post', 'user', 'Failed');
+  assert.deepEqual(await laterGaps(signOff), ['automatic-local-check:T-post:Failed']);
+  assert.deepEqual(await laterGaps({ environment: 'DEV', repositoryId: 'primary' }), []);
+  f.clock.advance(1);
+  await observe('T-post', 'user', 'Passed');
+  assert.deepEqual(await laterGaps(signOff), []);
+});
 
 test('T-PRD010 empty PR checks persist exact facts with one authoritative history load', async t => {
   const f = await retentionFixture(t);

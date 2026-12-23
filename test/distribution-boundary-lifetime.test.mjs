@@ -452,6 +452,9 @@ test('TOOL02 Windows validation settlement bounds exited roots and failed or sta
           await delay(10);
         }
         phase('root-close');
+        // An unverified stop releases the root so that the command can exit. Hold it
+        // again here, or Node may end the test while the root is still closing.
+        child?.ref();
         await closed;
         if (killer && killer.exitCode === null && killer.signalCode === null) {
           killer.exitCode = 1;

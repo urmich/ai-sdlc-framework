@@ -1,29 +1,12 @@
-# Releasing and change management
+# Releasing
 
-Releases are maintainer-owned, separately authorized operations. A PR, local test
-pass, green hosted check or documentation update does not authorize a version
-bump, tag, publication, provider/trust change or PROD execution.
+Only the maintainer publishes a version, with the *Release* workflow. A pull request, a merge, a
+green check or an agent does not permit a release.
 
-Follow the [release guide](docs/releases/README.md) and preserve the exact
-source/version/destination, frozen artifact IDs/digests, native gate reports and
-per-channel outcomes. Published releases are immutable.
-
-One explicit maintainer release start owns the approved sequence: preflight,
-complete fresh release-prepublication checks, deterministic packaging/native
-validation, immutable publication, then public-consumer acceptance.
-Prerequisites such as `RELEASE_REPOSITORY`, runner/toolchains, protected
-environments, exact OIDC caller/trusted publisher and provider access must be
-verified before dispatch. Source implementation is not evidence those settings
-are effective or the new sequence passed.
-
-For retries, reconcile existing tags/version/releases/assets/provider attempts
-first. Identical saved bytes can resume only within the declared evidence
-currentness contract; conflicts fail without overwriting. Partial npm/GitHub
-publication is retained explicitly, never claimed transactionally rolled back.
-Do not rebuild between channels or repack an existing version.
-
-Record user-facing changes in [CHANGELOG.md](CHANGELOG.md), preserving
-historical outcomes and distinguishing unvalidated/unreleased candidate work.
-Keep detailed operational journals in declared evidence retention rather than
-reader docs. Public announcements require complete applicable proof and
-separate publication authority.
+- The workflow builds the files once, tests them on all four systems, publishes them to npm and
+  GitHub, and then tests the public files. See the [release guide](docs/releases/README.md).
+- A published version never changes. A mistake is fixed with a new version.
+- If publishing stops halfway, look at what is public first. Continue with the same files, or use a
+  new version. Never overwrite anything.
+- Add every change that users notice to the [change history](CHANGELOG.md).
+- Announce a version as verified only after the tests of the public files passed.

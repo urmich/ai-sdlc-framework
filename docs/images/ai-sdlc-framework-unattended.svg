@@ -1,0 +1,274 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1804" viewBox="0 0 1800 1804" role="img" aria-labelledby="title desc">
+  <title id="title">AI SDLC Framework unattended mode</title>
+  <desc id="desc">An agent runs in unattended mode, in a session started with /sdlc-unattended and a launch prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. The code is implemented, committed, tested locally with unit tests first, and independently reviewed. The running candidate is then tested locally, or in DEV if the launch prompt allows it, and whatever the test created is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys beyond DEV. Every document review repeats fixes and focused reviews until a final full review passes. In the code path, a failed local test, a code review finding or a failed test of the running candidate each lead back to a fix, a commit, local tests and a new code review. If the work changes one of the three documents, that document is reviewed on its own and then all three are reviewed together before the code review can start.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8f9fa"/>
+      <stop offset="1" stop-color="#f3f0ff"/>
+    </linearGradient>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#4a8fc9"/></marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#4f9d60"/></marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#d9822b"/></marker>
+    <marker id="arrow-pink" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#c2255c"/></marker>
+    <style>
+      .title { font: 700 44px Inter, Arial, sans-serif; fill: #16191d; text-anchor: middle; }
+      .subtitle { font: 600 23px Inter, Arial, sans-serif; fill: #364152; text-anchor: middle; }
+      .section { font: 700 21px Inter, Arial, sans-serif; fill: #364152; letter-spacing: 2px; }
+      .panel { font: 700 22px Inter, Arial, sans-serif; fill: #111827; text-anchor: middle; }
+      .box-title { font: 700 22px Inter, Arial, sans-serif; fill: #111827; text-anchor: middle; }
+      .box-copy { font: 16px Inter, Arial, sans-serif; fill: #364152; text-anchor: middle; }
+      .gate { font: 700 14px Inter, Arial, sans-serif; fill: #9c4a00; text-anchor: middle; letter-spacing: 1px; }
+      .stop-label { font: 700 18px Inter, Arial, sans-serif; fill: #a51111; text-anchor: middle; letter-spacing: 1px; }
+      .edge { font: 600 14px Inter, Arial, sans-serif; fill: #a61e4d; text-anchor: middle; }
+      .edge-good { font: 600 14px Inter, Arial, sans-serif; fill: #2b8a3e; text-anchor: middle; }
+      .start { font: 600 14px Inter, Arial, sans-serif; fill: #364152; text-anchor: middle; }
+      .start-label { font: 700 14px Inter, Arial, sans-serif; fill: #364152; text-anchor: middle; letter-spacing: 1px; }
+      .note { font: 600 16px Inter, Arial, sans-serif; fill: #364152; text-anchor: middle; }
+      .support { font: 17px Inter, Arial, sans-serif; fill: #364152; text-anchor: middle; }
+      .footer { font: 600 17px Inter, Arial, sans-serif; fill: #495057; text-anchor: middle; }
+      .legend { font: 600 14px Inter, Arial, sans-serif; fill: #364152; }
+      .step { font: 700 14px Inter, Arial, sans-serif; fill: #ffffff; text-anchor: middle; }
+      .define { fill: #d0ebff; stroke: #1971c2; stroke-width: 3; }
+      .test { fill: #e5dbff; stroke: #7048e8; stroke-width: 3; }
+      .build { fill: #d3f9d8; stroke: #2b8a3e; stroke-width: 3; }
+      .release { fill: #fff3bf; stroke: #e67700; stroke-width: 3; }
+      .review { fill: #ffe3ec; stroke: #c2255c; stroke-width: 3; }
+      .person { fill: #fff4e6; stroke: #f08c00; stroke-width: 2; }
+      .stop { fill: #ffe3e3; stroke: #c92a2a; stroke-width: 3; }
+      .neutral { fill: #ffffff; stroke: #adb5bd; stroke-width: 2; }
+      .connector { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+      .dashed { stroke-dasharray: 9 7; }
+      .c-blue { stroke: #4a8fc9; }
+      .c-green { stroke: #4f9d60; }
+      .c-orange { stroke: #d9822b; }
+      .c-pink { stroke: #c2255c; }
+    </style>
+  </defs>
+
+  <rect width="1800" height="1804" fill="url(#background)"/>
+  <circle cx="1700" cy="50" r="170" fill="#dbe4ff" opacity="0.55"/>
+  <circle cx="60" cy="1734" r="170" fill="#e5dbff" opacity="0.45"/>
+
+  <rect x="70" y="1068" width="1660" height="226" rx="26" class="neutral"/>
+  <rect x="70" y="1312" width="1660" height="354" rx="26" class="neutral"/>
+  <path d="M250 222 L250 304" class="connector c-orange" marker-end="url(#arrow-orange)"/>
+  <path d="M430 366 L496 366" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M685 428 L685 461 L250 461 L250 490" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M430 556 L496 556" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M685 618 L685 651 L250 651 L250 680" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M430 746 L496 746" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M685 808 L685 870" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M470 986 L470 1020 L904 1020 L904 366 L936 366" class="connector c-green" marker-end="url(#arrow-green)"/>
+  <path d="M1125 428 L1125 490" class="connector c-green" marker-end="url(#arrow-green)"/>
+  <path d="M1125 618 L1125 680" class="connector c-green" marker-end="url(#arrow-green)"/>
+  <path d="M1310 732 L1336 732 L1336 384 L1315 384" class="connector c-pink dashed" marker-end="url(#arrow-pink)"/>
+  <path d="M1310 556 L1336 556" class="connector c-pink dashed"/>
+  <path d="M1560 304 L1560 282 L1125 282 L1125 299" class="connector c-pink dashed" marker-end="url(#arrow-pink)"/>
+  <path d="M1310 802 L1363 802 L1363 366 L1386 366" class="connector c-orange" marker-end="url(#arrow-orange)"/>
+  <path d="M1560 428 L1560 490" class="connector c-orange" marker-end="url(#arrow-orange)"/>
+  <path d="M1560 618 L1560 680" class="connector c-orange" marker-end="url(#arrow-orange)"/>
+  <path d="M1560 740 L1560 784" class="connector c-orange dashed" marker-end="url(#arrow-orange)"/>
+  <path d="M180 1180 L218 1180" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M462 1180 L528 1180" class="connector c-pink" marker-end="url(#arrow-pink)"/>
+  <path d="M772 1180 L838 1180" class="connector c-pink" marker-end="url(#arrow-pink)"/>
+  <path d="M1082 1180 L1149 1180" class="connector c-pink" marker-end="url(#arrow-pink)"/>
+  <path d="M1393 1180 L1459 1180" class="connector c-pink" marker-end="url(#arrow-pink)"/>
+  <path d="M1273 1226 L1273 1248 L652 1248 L652 1231" class="connector c-pink dashed" marker-end="url(#arrow-pink)"/>
+  <path d="M962 1226 L962 1248" class="connector c-pink dashed"/>
+  <path d="M342 1134 L342 1120 L1583 1120 L1583 1130" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M180 1520 L218 1520" class="connector c-green" marker-end="url(#arrow-green)"/>
+  <path d="M468 1520 L520 1520" class="connector c-green" marker-end="url(#arrow-green)"/>
+  <path d="M742 1520 L794 1520" class="connector c-green" marker-end="url(#arrow-green)"/>
+  <path d="M1024 1520 L1077 1520" class="connector c-orange" marker-end="url(#arrow-orange)"/>
+  <path d="M1393 1520 L1445 1520" class="connector c-orange" marker-end="url(#arrow-orange)"/>
+  <path d="M345 1474 L345 1405 L367 1405" class="connector c-pink dashed" marker-end="url(#arrow-pink)"/>
+  <path d="M607 1405 L633 1405 L633 1470" class="connector c-green" marker-end="url(#arrow-green)"/>
+  <path d="M1237 1566 L1237 1596 L345 1596 L345 1571" class="connector c-pink dashed" marker-end="url(#arrow-pink)"/>
+  <path d="M633 1566 L633 1596" class="connector c-pink dashed"/>
+  <path d="M911 1566 L911 1596" class="connector c-pink dashed"/>
+
+  <text x="900" y="66" class="title">Unattended mode: from requirement to draft PR</text>
+  <text x="900" y="101" class="subtitle">Which reviews run, when they run, and where a person decides</text>
+  <rect x="70" y="124" width="1660" height="98" rx="20" class="person"/>
+  <text x="900" y="158" class="box-title">Agent runs in unattended mode</text>
+  <text x="900" y="186" class="box-copy">Started with /sdlc-unattended, it works in its own worktree from requirement to draft PR.</text>
+  <text x="900" y="209" class="box-copy">The launch prompt states the outcome. It alone can allow a commit, a push, a DEV deployment and a draft PR.</text>
+  <text x="70" y="260" class="section">1  SPECIFY</text>
+  <text x="940" y="260" class="section">2  IMPLEMENT AND VERIFY</text>
+  <text x="1390" y="260" class="section">3  HAND OVER</text>
+  <rect x="70" y="304" width="360" height="124" rx="20" class="define"/>
+  <rect x="82" y="316" width="30" height="28" rx="14" fill="#1971c2"/>
+  <text x="97" y="335" class="step">1</text>
+  <text x="250" y="351" class="box-title">Requirements</text>
+  <text x="250" y="379" class="box-copy">Outcome, constraints and</text>
+  <text x="250" y="402" class="box-copy">acceptance criteria</text>
+  <rect x="500" y="304" width="370" height="124" rx="20" class="review"/>
+  <rect x="512" y="316" width="40" height="28" rx="14" fill="#c2255c"/>
+  <text x="532" y="335" class="step">R1</text>
+  <text x="685" y="351" class="box-title">Requirements review</text>
+  <text x="685" y="379" class="box-copy">Clear, complete, testable,</text>
+  <text x="685" y="402" class="box-copy">no contradictions</text>
+  <rect x="353" y="445" width="230" height="32" rx="16" class="person"/>
+  <text x="468" y="466" class="gate">DELEGATED APPROVAL</text>
+  <rect x="70" y="494" width="360" height="124" rx="20" class="test"/>
+  <rect x="82" y="506" width="30" height="28" rx="14" fill="#7048e8"/>
+  <text x="97" y="525" class="step">2</text>
+  <text x="250" y="541" class="box-title">Test Plan</text>
+  <text x="250" y="569" class="box-copy">Evidence planned for every</text>
+  <text x="250" y="592" class="box-copy">acceptance criterion</text>
+  <rect x="500" y="494" width="370" height="124" rx="20" class="review"/>
+  <rect x="512" y="506" width="40" height="28" rx="14" fill="#c2255c"/>
+  <text x="532" y="525" class="step">R2</text>
+  <text x="685" y="541" class="box-title">Test Plan review</text>
+  <text x="685" y="569" class="box-copy">Covers each criterion with</text>
+  <text x="685" y="592" class="box-copy">positive and negative cases</text>
+  <rect x="353" y="635" width="230" height="32" rx="16" class="person"/>
+  <text x="468" y="656" class="gate">DELEGATED APPROVAL</text>
+  <rect x="70" y="684" width="360" height="124" rx="20" class="define"/>
+  <rect x="82" y="696" width="30" height="28" rx="14" fill="#1971c2"/>
+  <text x="97" y="715" class="step">3</text>
+  <text x="250" y="731" class="box-title">Technical Design</text>
+  <text x="250" y="759" class="box-copy">Architecture that satisfies</text>
+  <text x="250" y="782" class="box-copy">both earlier documents</text>
+  <rect x="500" y="684" width="370" height="124" rx="20" class="review"/>
+  <rect x="512" y="696" width="40" height="28" rx="14" fill="#c2255c"/>
+  <text x="532" y="715" class="step">R3</text>
+  <text x="685" y="731" class="box-title">Design review</text>
+  <text x="685" y="759" class="box-copy">Sound and traceable to</text>
+  <text x="685" y="782" class="box-copy">requirements and tests</text>
+  <rect x="70" y="874" width="800" height="112" rx="20" class="review"/>
+  <rect x="82" y="886" width="40" height="28" rx="14" fill="#c2255c"/>
+  <text x="102" y="905" class="step">R4</text>
+  <text x="470" y="915" class="box-title">Cross-document review</text>
+  <text x="470" y="943" class="box-copy">Requirements, Test Plan and Technical Design together: no gaps, drift or conflicts</text>
+  <text x="470" y="966" class="box-copy">Coding cannot start until this review passes</text>
+  <rect x="572" y="1004" width="230" height="32" rx="16" class="person"/>
+  <text x="687" y="1025" class="gate">DELEGATED APPROVAL</text>
+  <rect x="940" y="304" width="370" height="124" rx="20" class="build"/>
+  <rect x="952" y="316" width="30" height="28" rx="14" fill="#2b8a3e"/>
+  <text x="967" y="335" class="step">4</text>
+  <text x="1125" y="351" class="box-title">Implement and commit</text>
+  <text x="1125" y="379" class="box-copy">Code and tests from the design</text>
+  <text x="1125" y="402" class="box-copy">Commit before validation starts</text>
+  <rect x="940" y="494" width="370" height="124" rx="20" class="build"/>
+  <rect x="952" y="506" width="30" height="28" rx="14" fill="#2b8a3e"/>
+  <text x="967" y="525" class="step">5</text>
+  <text x="1125" y="541" class="box-title">Test locally</text>
+  <text x="1125" y="569" class="box-copy">Unit tests first, then the rest</text>
+  <text x="1125" y="592" class="box-copy">Results belong to these exact files</text>
+  <rect x="940" y="684" width="370" height="150" rx="20" class="review"/>
+  <rect x="952" y="696" width="40" height="28" rx="14" fill="#c2255c"/>
+  <text x="972" y="715" class="step">R5</text>
+  <text x="1125" y="732" class="box-title">Code review</text>
+  <text x="1125" y="760" class="box-copy">Changed code and all it can affect</text>
+  <text x="1125" y="784" class="box-copy">Specifications changed since approval</text>
+  <text x="1125" y="806" class="box-copy">A reviewer other than the author</text>
+  <text x="1125" y="868" class="note">Review findings or a failed test:</text>
+  <text x="1125" y="890" class="note">back to step 4, then test and review again</text>
+  <rect x="1390" y="304" width="340" height="124" rx="20" class="release"/>
+  <rect x="1402" y="316" width="30" height="28" rx="14" fill="#e67700"/>
+  <text x="1417" y="335" class="step">6</text>
+  <text x="1576" y="351" class="box-title">Test running candidate</text>
+  <text x="1560" y="379" class="box-copy">Locally, or in DEV if the prompt allows</text>
+  <text x="1560" y="402" class="box-copy">Removes what the test created</text>
+  <rect x="1390" y="494" width="340" height="124" rx="20" class="release"/>
+  <rect x="1402" y="506" width="30" height="28" rx="14" fill="#e67700"/>
+  <text x="1417" y="525" class="step">7</text>
+  <text x="1560" y="541" class="box-title">Push and draft PR</text>
+  <text x="1560" y="569" class="box-copy">Only if the launch prompt allows it</text>
+  <text x="1560" y="592" class="box-copy">Reports passed, failed or blocked</text>
+  <rect x="1390" y="684" width="340" height="56" rx="28" class="stop"/>
+  <text x="1560" y="719" class="stop-label">THE RUN ENDS HERE</text>
+  <rect x="1390" y="788" width="340" height="198" rx="20" class="person"/>
+  <text x="1560" y="849" class="box-title">A person takes over</text>
+  <text x="1560" y="877" class="box-copy">Review the draft PR</text>
+  <text x="1560" y="900" class="box-copy">Sign off when the evidence is there</text>
+  <text x="1560" y="923" class="box-copy">Merge</text>
+  <text x="1560" y="946" class="box-copy">Deploy and accept the release</text>
+  <text x="1560" y="1012" class="note">The run never merges, and never</text>
+  <text x="1560" y="1034" class="note">deploys beyond DEV.</text>
+  <text x="900" y="1104" class="panel">How each document review, R1 to R4, reaches a pass</text>
+  <rect x="222" y="1134" width="240" height="92" rx="20" class="review"/>
+  <text x="342" y="1176" class="box-title">Full review</text>
+  <text x="342" y="1204" class="box-copy">Complete scope</text>
+  <rect x="532" y="1134" width="240" height="92" rx="20" class="define"/>
+  <text x="652" y="1176" class="box-title">Fix the document</text>
+  <text x="652" y="1204" class="box-copy">Resolve every finding</text>
+  <rect x="842" y="1134" width="240" height="92" rx="20" class="review"/>
+  <text x="962" y="1176" class="box-title">Focused review</text>
+  <text x="962" y="1204" class="box-copy">Only findings and their fixes</text>
+  <rect x="1153" y="1134" width="240" height="92" rx="20" class="review"/>
+  <text x="1273" y="1176" class="box-title">Full review again</text>
+  <text x="1273" y="1204" class="box-copy">Fresh reviewer, same files</text>
+  <rect x="1463" y="1134" width="240" height="92" rx="20" class="define"/>
+  <text x="1583" y="1176" class="box-title">Passed</text>
+  <text x="1583" y="1204" class="box-copy">Continue to the next step</text>
+  <rect x="94" y="1164" width="86" height="32" rx="16" class="neutral"/>
+  <text x="137" y="1185" class="start-label">START</text>
+  <text x="137" y="1216" class="start">new or changed</text>
+  <text x="137" y="1234" class="start">document</text>
+  <text x="497" y="1171" class="edge">findings</text>
+  <text x="1117" y="1171" class="edge">clean</text>
+  <text x="1428" y="1171" class="edge">clean</text>
+  <text x="820" y="1268" class="edge">new findings: repeat</text>
+  <text x="462" y="1114" class="edge">no findings</text>
+  <text x="900" y="1348" class="panel">How the code reaches the draft: every fix, both test steps and R5</text>
+  <rect x="222" y="1474" width="246" height="92" rx="20" class="build"/>
+  <rect x="234" y="1486" width="30" height="28" rx="14" fill="#2b8a3e"/>
+  <text x="249" y="1505" class="step">4</text>
+  <text x="363" y="1516" class="box-title">Implement or fix</text>
+  <text x="345" y="1544" class="box-copy">Then commit</text>
+  <rect x="524" y="1474" width="218" height="92" rx="20" class="build"/>
+  <rect x="536" y="1486" width="30" height="28" rx="14" fill="#2b8a3e"/>
+  <text x="551" y="1505" class="step">5</text>
+  <text x="645" y="1516" class="box-title">Test locally</text>
+  <text x="633" y="1544" class="box-copy">Unit tests first</text>
+  <rect x="798" y="1474" width="226" height="92" rx="20" class="review"/>
+  <rect x="810" y="1486" width="40" height="28" rx="14" fill="#c2255c"/>
+  <text x="830" y="1505" class="step">R5</text>
+  <text x="924" y="1516" class="box-title">Code review</text>
+  <text x="911" y="1544" class="box-copy">An independent reviewer</text>
+  <rect x="1081" y="1474" width="312" height="92" rx="20" class="release"/>
+  <rect x="1093" y="1486" width="30" height="28" rx="14" fill="#e67700"/>
+  <text x="1108" y="1505" class="step">6</text>
+  <text x="1257" y="1516" class="box-title">Test running candidate</text>
+  <text x="1237" y="1544" class="box-copy">Locally, or in DEV if allowed</text>
+  <rect x="1449" y="1474" width="254" height="92" rx="20" class="release"/>
+  <rect x="1461" y="1486" width="30" height="28" rx="14" fill="#e67700"/>
+  <text x="1476" y="1505" class="step">7</text>
+  <text x="1594" y="1516" class="box-title">Push and draft PR</text>
+  <text x="1576" y="1544" class="box-copy">If the prompt allows</text>
+  <rect x="94" y="1504" width="86" height="32" rx="16" class="neutral"/>
+  <text x="137" y="1525" class="start-label">START</text>
+  <text x="137" y="1556" class="start">documents</text>
+  <text x="137" y="1574" class="start">passed R4</text>
+  <text x="770" y="1511" class="edge-good">pass</text>
+  <text x="1052" y="1511" class="edge-good">clean</text>
+  <text x="1421" y="1511" class="edge-good">pass</text>
+  <rect x="371" y="1366" width="236" height="78" rx="20" class="review"/>
+  <text x="489" y="1402" class="box-title">Document reviews</text>
+  <text x="489" y="1430" class="box-copy">Its own review, then R4</text>
+  <text x="273" y="1434" class="edge">document</text>
+  <text x="273" y="1452" class="edge">changed</text>
+  <text x="1136" y="1400" class="support">If the work changes a document, that document is reviewed on its own again, and then</text>
+  <text x="1136" y="1424" class="support">all three together (R4). R5 cannot start until R4 has passed on the current versions.</text>
+  <text x="679" y="1586" class="edge">test fails</text>
+  <text x="953" y="1586" class="edge">findings</text>
+  <text x="1283" y="1586" class="edge">test fails</text>
+  <text x="900" y="1626" class="support">Every fix is a new candidate: it is committed, tested locally and reviewed again. After R5 findings, R5 is first focused and then full.</text>
+  <text x="900" y="1650" class="support">If step 6 is blocked, or its failure cannot be fixed in this run, the draft PR says so. A failed local test never reaches a draft.</text>
+  <text x="900" y="1698" class="support">A rejected reviewer model is retried once with the session default. If a reviewer still cannot run, the run stops and sdlc status says why.</text>
+  <rect x="150" y="1726" width="28" height="18" rx="5" class="define"/>
+  <text x="190" y="1740" class="legend">Define and design</text>
+  <rect x="385" y="1726" width="28" height="18" rx="5" class="test"/>
+  <text x="425" y="1740" class="legend">Plan evidence</text>
+  <rect x="590" y="1726" width="28" height="18" rx="5" class="build"/>
+  <text x="630" y="1740" class="legend">Build and test</text>
+  <rect x="805" y="1726" width="28" height="18" rx="5" class="release"/>
+  <text x="845" y="1740" class="legend">Run and hand over</text>
+  <rect x="1050" y="1726" width="28" height="18" rx="5" class="review"/>
+  <text x="1090" y="1740" class="legend">Independent review</text>
+  <rect x="1300" y="1726" width="28" height="18" rx="5" class="person"/>
+  <text x="1340" y="1740" class="legend">Authority, direct or delegated</text>
+  <text x="900" y="1778" class="footer">Delegated approval moves the work to its next phase. Only the launch prompt can allow a commit, a push, a DEV deployment or a draft PR.</text>
+</svg>

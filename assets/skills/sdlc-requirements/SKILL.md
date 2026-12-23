@@ -35,7 +35,8 @@ equivalent of “Next, let’s design the Test Plan so we have a quality gate fo
 these outcomes.” Use conventional professional terminology and avoid obscure
 implementation-specific state jargon.
 Prepare the Requirements → Test Design decision against retrievable snapshots,
-capture the user's reply and apply it. Without that approval or a scoped explicit
+capture the user's reply and apply it. In unattended mode, the Requirements
+review in `{{UNATTENDED_INSTRUCTIONS}}` replaces that reply. Without that approval or a scoped explicit
 override, managed lifecycle state remains here. Apply the shared lifecycle-intent
 guide if the user asks for later-phase work; do not infer an override from the
 requested deliverable alone.

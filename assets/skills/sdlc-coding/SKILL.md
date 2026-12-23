@@ -31,9 +31,14 @@ or impose this repository's mandatory coverage check on consumer CI.
 
 After every implementation/test/configuration fix, create a current candidate
 validation cycle and reset current test projections to NotRun. Run the full local
-unit suite first, then every other required local check. Preserve prior results as
+unit suite first, then every other required local check: `sdlc test run` runs the
+planned commands in that order and records the results. Preserve prior results as
 historical. No automatic DEV-specific build, deployment or test after a fix.
 Multiple locally validated fixes may precede one authorized DEV attempt.
+
+In unattended mode, follow `{{UNATTENDED_INSTRUCTIONS}}` from here: an independent
+candidate review, the runtime test and the authorized draft PR. Otherwise continue
+with the next paragraph.
 
 After local success, direct the user to GitHub Copilot CLI `/review`. Use that
 built-in review agent's findings rather than substituting self-review or a custom

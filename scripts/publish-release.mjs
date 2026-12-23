@@ -114,31 +114,7 @@ export async function preflightRelease({ sourceCommit, version, repository, rele
   // selected protected-main source without independently auditing that policy.
   const main = await requireValue(api, `${prefix}/branches/main`);
   if (main?.protected !== true || main.commit?.sha !== sourceCommit) throw new Error('Source must be the current accepted protected-main candidate');
-  const statuses = await requireValue(api, `${prefix}/commits/${sourceCommit}/status`);
-  const requiredContexts = ['framework/validation', 'framework/approval', 'framework/coverage'];
-  let sourceAcceptance = { kind: 'exact-source-statuses', revision: sourceCommit };
-  if (requiredContexts.some(context => statuses.statuses?.some(status => status.context === context && status.state !== 'success'))) {
-    throw new Error('A required current source status is non-passing');
-  }
-  if (!requiredContexts.every(context => statuses.statuses?.some(status => status.context === context && status.state === 'success'))) {
-    const merged = [];
-    for (let page = 1; ; page++) {
-      const pulls = await requireValue(api, `${prefix}/commits/${sourceCommit}/pulls?per_page=100&page=${page}`);
-      if (!Array.isArray(pulls)) throw new Error('Accepted protected-main PR/source facts are unavailable');
-      merged.push(...pulls.filter(pr => pr.merged_at && pr.base?.ref === 'main' && pr.merge_commit_sha === sourceCommit));
-      if (pulls.length < 100) break;
-    }
-    if (merged.length !== 1 || !/^[a-f0-9]{40}$/u.test(merged[0].head?.sha ?? '')) {
-      throw new Error('Source needs passing exact-source checks or its one accepted protected-main merge record');
-    }
-    const accepted = await requireValue(api, `${prefix}/commits/${merged[0].head.sha}/status`);
-    if (!requiredContexts.every(context => accepted.statuses?.some(status => status.context === context && status.state === 'success'))) {
-      throw new Error('Accepted merge lacks its required validation/approval/coverage checks');
-    }
-    sourceAcceptance = { kind: 'accepted-protected-main-merge', revision: sourceCommit,
-      pullRequest: merged[0].number, acceptedHead: merged[0].head.sha,
-      releaseNativeCredit: 'NotRun-fresh-R-PRE-required' };
-  }
+  const sourceAcceptance = await requireAcceptedSource(api, prefix, sourceCommit);
   const npmEnvironment = await requireValue(api, `${prefix}/environments/npm`);
   if (!Array.isArray(npmEnvironment.protection_rules)) throw new Error('Effective npm environment protection facts are unavailable');
   if (npmEnvironment.protection_rules?.some(rule => rule.type === 'required_reviewers' && rule.reviewers?.length ||
@@ -172,6 +148,43 @@ export async function preflightRelease({ sourceCommit, version, repository, rele
     existing: { npm: Boolean(existingNpm), tag: existingTag.status !== 404 }, irreversibleEffects: 'NotRun' };
   if (outputFile) await writeJson(outputFile, result);
   return result;
+}
+
+// The result of the newest GitHub Actions check run with this name, or null when there is none.
+async function checkResult(api, prefix, revision, name) {
+  const { check_runs: runs } = await requireValue(api, `${prefix}/commits/${revision}/check-runs?check_name=${
+    encodeURIComponent(name)}&filter=latest&per_page=100`);
+  if (!Array.isArray(runs)) throw new Error('Check results of the release source are unavailable');
+  const [newest] = runs.filter(run => run.name === name && run.head_sha === revision && run.app?.slug === 'github-actions')
+    .sort((left, right) => right.id - left.id);
+  return newest ? newest.conclusion ?? 'running' : null;
+}
+
+// GitHub's branch rules only merge an approved pull request whose tests passed. The release
+// reads both facts back: the merge itself and the checks on its head and on the merged source.
+async function requireAcceptedSource(api, prefix, sourceCommit) {
+  const merged = [];
+  for (let page = 1; ; page++) {
+    const pulls = await requireValue(api, `${prefix}/commits/${sourceCommit}/pulls?per_page=100&page=${page}`);
+    if (!Array.isArray(pulls)) throw new Error('Accepted protected-main PR/source facts are unavailable');
+    merged.push(...pulls.filter(pr => pr.merged_at && pr.base?.ref === 'main' && pr.merge_commit_sha === sourceCommit));
+    if (pulls.length < 100) break;
+  }
+  if (merged.length !== 1 || !/^[a-f0-9]{40}$/u.test(merged[0].head?.sha ?? '')) {
+    throw new Error('The release source needs its one accepted protected-main merge record');
+  }
+  const acceptedHead = merged[0].head.sha;
+  const sourceTests = await checkResult(api, prefix, sourceCommit, 'All tests passed');
+  if (![null, 'running', 'success'].includes(sourceTests)) {
+    throw new Error('The tests of the release source did not pass');
+  }
+  for (const name of ['All tests passed', 'Requirements coverage']) {
+    if (await checkResult(api, prefix, acceptedHead, name) !== 'success') {
+      throw new Error(`The merged pull request has no passing "${name}" check`);
+    }
+  }
+  return { kind: 'accepted-protected-main-merge', revision: sourceCommit, pullRequest: merged[0].number,
+    acceptedHead, releaseNativeCredit: 'NotRun-fresh-R-PRE-required' };
 }
 
 export async function githubRequest(route, { method = 'GET', body, bytes, binary = false } = {}) {

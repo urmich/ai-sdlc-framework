@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { digest, requireThat } from '../src/core.mjs';
 import { sanitizeExecutionPayload } from 'ai-sdlc-framework/evidence';
 import { repositoryRoot } from './test-runner.mjs';
@@ -505,25 +506,35 @@ export function nativeToolchainFailureAnnotation(error, stage) {
     text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 }
 
+const optionNames = { target: 'target', 'output-dir': 'outputDir', profile: 'profile', component: 'component',
+  'framework-shard': 'shard', role: 'role' };
+
+export function parseNativeToolchainOptions(args) {
+  let values = {};
+  try {
+    ({ values } = parseArgs({ args, options: { cleanup: { type: 'boolean' },
+      ...Object.fromEntries(Object.keys(optionNames).map(name => [name, { type: 'string', multiple: true }])) } }));
+  } catch { /* An unknown or incomplete option leaves no request, so that the usage text appears. */ }
+  const { cleanup = false, ...given } = values;
+  const request = Object.fromEntries(Object.entries(given).map(([name, [value]]) => [optionNames[name], value]));
+  const { target, outputDir, ...part } = request;
+  const expected = ['profile', 'component', 'role', ...(part.component === 'homebrew' ? [] : ['shard'])];
+  requireThat(target && outputDir && Object.values(given).every(selected => selected.length === 1) &&
+    (Object.keys(part).length === 0 || !cleanup && Object.keys(part).length === expected.length &&
+      expected.every(name => part[name])), 'INPUT',
+  'Usage: native-toolchain.mjs [--cleanup] --target PLATFORM --output-dir OWNED_DIRECTORY ' +
+    '[--profile pr --component framework --framework-shard SHARD --role ROLE | --profile pr --component homebrew --role ROLE]');
+  return { cleanup, request };
+}
+
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2);
-  const cleanup = args[0] === '--cleanup';
+  const stage = args.includes('--cleanup') ? 'cleanup' : 'bootstrap';
   try {
-    if (cleanup) args.shift();
-    requireThat((args.length === 4 || !cleanup && args.length === 10 &&
-      args[4] === '--profile' && args[6] === '--component' && args[7] === 'homebrew' && args[8] === '--role' ||
-      !cleanup && args.length === 12 &&
-      args[4] === '--profile' && args[6] === '--component' && args[8] === '--framework-shard' &&
-      args[10] === '--role') && args[0] === '--target' && args[2] === '--output-dir',
-      'INPUT', 'Usage: native-toolchain.mjs [--cleanup] --target PLATFORM --output-dir OWNED_DIRECTORY ' +
-      '[--profile pr --component framework --framework-shard SHARD --role ROLE | --profile pr --component homebrew --role ROLE]');
-    const request = { target: args[1], outputDir: args[3],
-      ...(args.length === 12 ? { profile: args[5], component: args[7], shard: args[9], role: args[11] } :
-        args.length === 10 ? { profile: args[5], component: args[7], role: args[9] } : {}) };
-    if (cleanup) await cleanupNativeToolchain(request);
-    else await bootstrapNativeToolchain(request);
+    const { cleanup, request } = parseNativeToolchainOptions(args);
+    await (cleanup ? cleanupNativeToolchain : bootstrapNativeToolchain)(request);
   } catch (error) {
-    console.error(nativeToolchainFailureAnnotation(error, cleanup ? 'cleanup' : 'bootstrap'));
+    console.error(nativeToolchainFailureAnnotation(error, stage));
     throw error;
   }
 }

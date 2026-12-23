@@ -5,6 +5,7 @@ import { commitMessage, history } from './git.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { activeEvents, boundToCycle, currentCycle, currentStagingResultEventIds, eventAppliesToCycle } from './authority.mjs';
 import { bindOperationHistory } from './validation-evidence.mjs';
+import { verifyDelegatedProvenance } from './doc-review.mjs';
 
 export function formatEvents(events) {
   requireThat(events.length > 0, 'INPUT', 'Select at least one effective event to audit');
@@ -71,7 +72,9 @@ export async function recordAudit(store, input) {
     return { verified: events.map(event => event.id), commit: input.commit };
   });
 }
-export async function replayAudit(store, workItemId, { persist = false, recovery = false } = {}) {
+export async function replayAudit(store, workItemId, { persist = false, recovery = false, allowInconsistent = false } = {}) {
+  requireThat(!persist || !allowInconsistent, 'INPUT',
+    'Inconsistent audit diagnostics are read-only and cannot persist replayed events');
   const { metadata, manifest } = await store.manifest(workItemId);
   const archived = [];
   for (const name of await listJson(path.join(store.workPath(workItemId),
@@ -95,6 +98,16 @@ export async function replayAudit(store, workItemId, { persist = false, recovery
   const events = [...byId.values()].sort((a, b) => a.sequence - b.sequence);
   const gaps = [];
   for (let index = 0; index < events.length; index++) if (events[index].sequence !== index + 1) gaps.push(`sequence-before-${events[index].sequence}-unavailable`);
+  const delegatedProvenance = {};
+  for (const event of events) {
+    if (!event.delegatedDocReview) continue;
+    const provenance = await verifyDelegatedProvenance(store, event, archived);
+    delegatedProvenance[event.id] = provenance;
+    if (!allowInconsistent && provenance === 'inconsistent') {
+      requireThat(false, 'PROVENANCE',
+        `Delegated audit event ${event.id} has inconsistent local provenance`);
+    }
+  }
   if (persist) {
     const state = await store.load(workItemId);
     requireThat(recovery === true && state.recoveryRequired,
@@ -165,5 +178,5 @@ export async function replayAudit(store, workItemId, { persist = false, recovery
       });
     }
   }, { allowRecoveryRequired: true });
-  return { events, locations, gaps, historyStartsAt: manifest.historyStartsAt, provenance: 'Git proves the recorded claim, not independent user intent or edit execution time.' };
+  return { events, locations, gaps, delegatedProvenance, historyStartsAt: manifest.historyStartsAt, provenance: 'Git proves the recorded claim, not independent user intent or edit execution time.' };
 }

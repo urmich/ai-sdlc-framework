@@ -22,4 +22,6 @@ Verify provider/scheduler capabilities; never invent operational identifiers.
 
 Explain significant trade-offs and unverified assumptions. Keep history in Git.
 Update the living Test Plan for newly discovered scenarios. No implementation
-until the user approves Coding or explicitly overrides that gate.
+until the user approves Coding or explicitly overrides that gate. In unattended
+mode, the document's own review and the review of all three documents replace
+that approval.

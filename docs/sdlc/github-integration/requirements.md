@@ -1,55 +1,25 @@
 # Requirements: Grounded GitHub SDLC delivery
 
-## Current product scope
+The framework uses facts from GitHub at every stage: which repository and pull request are
+meant, whether a check really ran, and which file a build produced.
 
-Deliver usable GitHub integration for the whole framework product: grounded
-Requirements -> one living Test Plan -> Technical Design -> implementation ->
-unit-first validation -> built-in candidate Review -> separately authorized
-publication and environment handoffs. The framework owns exact context,
-evidence admission, authority accounting and recovery. Copilot and authorized
-provider tools may own native operations; the framework need not duplicate
-GitHub's API surface.
+The [Test Plan](test-plan.md) lists the tests, and the [Technical Design](technical-design.md)
+explains the solution.
 
-This is maintenance of the existing `github-integration` canonical artifact
-for `wi-github-integration` on `github-integration/trusted-adapters`. The explicit
-October 12 scope-cut direction governs current release scope. This document
-does not rewrite historical approved snapshots, record a new phase approval,
-complete Review or grant an external action. Original approvals and prior
-evidence remain in their actual ledger/session references, not copied here.
+## Scope
 
-Keep every existing Azure baseline obligation and all nine core result
-families. Keep exact repository/source/candidate/PR/check/run/attempt/artifact/
-release/deployment context and outcomes needed for user-authorized delivery.
-Keep truthful provider limitations, privacy, durable uncertainty and recovery.
-Local-only actions remain local; lifecycle recommendations remain advisory
-and user-governed. Actual host, provider and IAM controls enforce permissions.
+- The framework verifies evidence and records permission. Copilot or another authorized tool
+  performs the action on GitHub. The framework does not copy GitHub's API.
+- It covers nine kinds of results: execution, test, artifact, deployment, pull request, Git ref,
+  merge, policy and notification.
+- What it did for Azure DevOps before must still work.
+- Local work stays local. GitHub's own permissions decide what is allowed.
+- A fact without enough proof stays unverified.
 
-### Removed default features
+It does not administer GitHub: no management of runners, caches, secrets, environments, rulesets,
+webhooks, projects, Codespaces, repositories, releases or merge queues.
 
-The release does not require endpoint exhaustiveness or a parallel native
-control-plane SDK. Remove compulsory Codespaces/cloud-environment control and
-export vaults; Projects UI/schema CRUD; runner, cache and runner-group
-administration; secrets, OIDC and variables administration; environment and
-ruleset administration; enterprise audit, personal notification and webhook
-administration; repository CRUD; generic registry restore; release and security
-administration; stack and merge-queue managers. Do not retain hidden optional
-SDKs, error-only substitutes or obsolete catalogs merely because they were
-written.
-
-These cuts do not remove relevant source reading, exact release/deployment
-results, policy observations/results, notification publication results or
-authorized core actions. A provider tool can perform an independently authorized
-operation while the framework verifies its actual supported result through an
-existing core contract. A fact without enough proof stays limited/unverified;
-it is not relabeled unsupported solely to excuse required core behavior.
-
-The actual public facade now retains 28 exports from seven nested modules:
-`connection.mjs`, `execution-adapter.mjs`, `host.mjs`, `repository.mjs`,
-`schemas.mjs`, `store-bridge.mjs` and `transport.mjs`. The host uses manually
-supplied existing verifier callbacks and `legacyOperations`; it does not
-acquire PR/check/artifact/delivery proof through removed native domain factories.
-Authorized tools and trusted callbacks own that acquisition. Exact module
-inventory is source fact, not execution acceptance or a coverage denominator.
+The public functions are listed in the [reader guide](../../integrations/github-adapters.md).
 
 ## FR-140: Identify GitHub executions and their exact attempts
 

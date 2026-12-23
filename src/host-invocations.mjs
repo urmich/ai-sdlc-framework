@@ -12,6 +12,11 @@ function supportedContract(contract) {
   return true;
 }
 
+export function supportsAtomicPrDescriptionDraft(contract) {
+  return contract != null && Object.hasOwn(contract, 'supportsAtomicPrDescriptionDraft') &&
+    contract.supportsAtomicPrDescriptionDraft === true;
+}
+
 function normalizedArgs(toolName, value) {
   let args = value;
   if (typeof args === 'string') {
@@ -37,7 +42,7 @@ function normalizedArgs(toolName, value) {
 // a hook payload. An ID-shaped payload alone cannot establish call provenance.
 export async function prepareHostInvocation({
   sessionId, toolName, toolArgs, cwd, shell, hostCallId,
-}, { adapterContract } = {}) {
+}, { adapterContract, bindPrDescriptionDraft = false } = {}) {
   text(sessionId, 'host session ID');
   text(toolName, 'host tool name');
   requireThat(typeof cwd === 'string' && path.isAbsolute(cwd), 'PATH',
@@ -67,6 +72,8 @@ export async function prepareHostInvocation({
       adapterId: adapterContract.adapterId,
       dispatchIdField: adapterContract.dispatchIdField,
       resultIdField: adapterContract.resultIdField,
+      ...(bindPrDescriptionDraft ?
+        { supportsAtomicPrDescriptionDraft: supportsAtomicPrDescriptionDraft(adapterContract) } : {}),
     });
     invocation.hostCallIdDigest = digest(hostCallId);
   }
@@ -74,12 +81,12 @@ export async function prepareHostInvocation({
 }
 
 export async function matchHostInvocation(prepared, callback, {
-  adapterContract,
+  adapterContract, bindPrDescriptionDraft = false,
 } = {}) {
   requireThat(prepared && typeof prepared === 'object' &&
     typeof prepared.fingerprint === 'string', 'INPUT',
   'Expected a prepared host invocation');
-  const observed = await prepareHostInvocation(callback, { adapterContract });
+  const observed = await prepareHostInvocation(callback, { adapterContract, bindPrDescriptionDraft });
   if (prepared.fingerprint !== observed.fingerprint ||
       prepared.sessionDigest !== observed.sessionDigest ||
       prepared.toolName !== observed.toolName ||
@@ -99,6 +106,7 @@ export async function matchHostInvocation(prepared, callback, {
   return { status: 'matched', bindingDigest: digest({
     fingerprint: prepared.fingerprint,
     adapterId: prepared.hostAdapterId,
+    ...(bindPrDescriptionDraft ? { hostContractDigest: prepared.hostContractDigest } : {}),
     hostCallIdDigest: prepared.hostCallIdDigest,
   }) };
 }

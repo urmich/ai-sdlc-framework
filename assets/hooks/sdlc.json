@@ -1,7 +1,7 @@
 {
   "version": 1,
   "hooks": {
-    "sessionStart": [{"type":"command","exec":"node","args":["__SDLC_ENTRY__","hook","sessionStart"],"timeoutSec":5}],
+    "sessionStart": [{"type":"command","exec":"node","args":["__SDLC_ENTRY__","hook","sessionStart"],"timeoutSec":15}],
     "userPromptSubmitted": [{"type":"command","exec":"node","args":["__SDLC_ENTRY__","hook","userPromptSubmitted"],"timeoutSec":5}],
     "preToolUse": [{"type":"command","exec":"node","args":["__SDLC_ENTRY__","gate"],"timeoutSec":5}],
     "postToolUse": [{"type":"command","exec":"node","args":["__SDLC_ENTRY__","hook","postToolUse"],"timeoutSec":5}],

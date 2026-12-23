@@ -1,16 +1,12 @@
 # AI SDLC Framework - Test Design / Test Plan
 
-| Field | Value |
-| --- | --- |
-| Status | Existing implementation candidate; FR-054 Technical Design, not execution evidence |
-| Current phase | Existing candidate validation; FR-054 Technical Design |
-| Validates | [Requirements](requirements.md), FR-001 to FR-054 |
-| Bound by | Existing baseline and FR-054 [Technical Design](technical-design.md#17-third-party-oss-trust-and-supply-chain-evidence) |
-| FR-054 advancement to Test Design | Authorized by the user on 2026-09-17 |
-| Advancement to Technical Design | Existing baseline authorized on 2026-09-07; FR-054 authorized by the user on 2026-09-17 |
-| Advancement to Coding | Existing baseline authorized by the user; excludes FR-054 |
+How the [Requirements](requirements.md) FR-001 to FR-054 are tested. The
+[Technical Design](technical-design.md) explains the solution. T-53 to T-59 belong
+to FR-054, which is not implemented.
 
-This is one living document, not separate Test Design and Test Plan files.
+This is one living document, not separate Test Design and Test Plan files. The
+`Status` column is the last recorded result. The result for a commit is in its CI
+run.
 
 ## 1. Approach and limits
 
@@ -25,10 +21,8 @@ under FR-006, not a weaker default for projects using the framework. Manual
 observation is deliberately lightweight; automate structural assertions where
 they are actually deterministic.
 
-FR-054 additionally maps every acceptance criterion explicitly in section 3.1.
-Its focused repository checks and external observations remain separate. This
-The subsequent FR-054 Technical Design authorization does not authorize
-implementation, GitHub-setting changes, publication, or a consumer exception request.
+[Section 3.1](#31-fr-054-acceptance-criterion-traceability) maps every condition of
+FR-054 to its tests.
 
 Following the methodology before the framework is installed is useful design
 feedback, not proof its eventual implementation works. Post-installation
@@ -85,39 +79,19 @@ automated/semi-automated checks are agent/runner-owned. T-35 is a user-invoked
 automated `/review` command. STAGING ownership and host restrictions are tested as
 contracts, not by accessing a secured environment.
 
-The 2026-10-21 T-42 amendment replaces the literal v1.2.0 prerequisite with
-version-independent ownership-format compatibility. Its earlier `Passed`
-projection remains historical for the earlier definition, not credit for this
-amendment or proof of a genuine private v1.2.0 binary. The actual old-install
-producer is public v0.3.1, source commit
-`8b2e4e8719b407454e28f84d716907b0ff834d3c`, retained in
-`test/fixtures/upgrade-v0.3.1-source.tar.gz` with source-provenance record
-`test/fixtures/upgrade-v0.3.1-source.json`.
-Execute that release's CLI only to establish its genuine installation;
-the verified current package's updater performs replacement. Verify the updated
-installed CLI/doctor and an idempotent current installed update. Controlled
-version-label fixtures do not modify package versions or impersonate releases.
-The amended case is `NotRun` pending actual validation; its new/changed assertions
-are required PR coverage, not additions to the finite local sanity gate.
+T-42 tests the update from a real old installation: the public version 0.3.1,
+commit `8b2e4e8719b407454e28f84d716907b0ff834d3c`, from
+`test/fixtures/upgrade-v0.3.1-source.tar.gz`. Its own CLI installs it. Then the
+current package updates it, and `doctor` and a second update must pass.
 
 ## 3. Checkpoints and coverage
 
-The 2026-10-25 definition-maintenance amendment uses supported execution
-environments, modes and checkpoints for T-51, T-52, T-58, T-59 and T-60.
-Their complete detailed obligations are retained in the named procedures below,
-not oversized catalog outcome cells. `local` describes execution outside DEV or
-STAGING, including authorized hosted/clean-client locations; it grants no
-provider, publication or deployment permission. T-52 retains a manual/user
-aggregate for its required hands-on managed-client observations, with separate
-automated/provider and manual/user component definitions in procedure T-52.
-An agent-driven semi-automated scenario never requires user scenario steps.
-T-60's release-handoff placement is post-review, not an unsupported checkpoint.
-All five amended cases remain `NotRun`; earlier approved snapshots, SHAs and
-execution evidence remain historical and unchanged. T-53's current identity
-assertion uses the public maintainer handle while retaining legal attribution;
-its prior approved definition remains in its historical snapshot.
-These retained feature-acceptance procedures do not replace the current
-[finite contributor gate](../../contributing/README.md).
+T-51, T-52, T-58, T-59 and T-60 are described in the procedures below the table.
+`local` means "not a DEV or STAGING deployment". It can be a hosted system or
+another computer.
+
+These cases test the framework. What a contributor runs before a pull request is in
+the [contributor guide](../../contributing/README.md).
 
 | ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Observe or assert | Implementation | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -280,25 +254,9 @@ to hide the gaps.
 
 ## 5. Cost and design maintenance
 
-The available development window is roughly one to one and a half days.
-Deterministic cases stay small and run locally; manual review accompanies work
-already happening. No AI evaluation suite is planned.
+The automatic cases stay small. They use temporary folders and a controlled clock,
+not real pipelines or AI sessions. The manual cases are observed during work that
+happens anyway.
 
-T-16..T-46 cover the design's concrete failure paths, deployment/PR requirements,
-candidate Review, installable package CI, and focused engineering instructions.
-The five-minute default and retained stored cadences are tested with virtual
-time, not long-running AI sessions. The changed T-25/T-30 interval cases are
-PR-only regressions under the repository testing policy, owned by
-`pipeline-monitor-contract`, with independent repository-local homes and clocks,
-one process slot and no shared resources or cross-root dependencies. They add
-no critical selectors or budget growth. Current revised case projections remain
-NotRun until applicable identity-bound evidence is admitted; original outcomes
-and approved snapshots remain historical.
-T-53..T-57 likewise use small deterministic fixtures and virtual time for
-exception expiry, evidence freshness, and scheduled vulnerability discovery.
-T-58..T-59 remain separately authorized observations, not an expensive campaign
-or authority to implement code or modify external controls during Technical Design.
-These are focused contract cases, not extra product scope. Add or refine a short
-case when implementation or observation exposes a new defect. Do not turn these
-checkpoints into a project simulation or silently
-reduce the required behavior to obtain green results.
+When a new defect is found, add or refine a short case. Do not reduce the required
+behavior to get a green result.
