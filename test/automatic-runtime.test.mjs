@@ -76,6 +76,9 @@ const execute = promisify(execFile);
 const runtimePath = 'runtime-cli.mjs';
 const runtimeTarget = 'local-standalone-cli';
 const configDigest = digest('runtime validation fixture configuration');
+// recordFixtureTests() adds real time to the clock, so this must outlast a slow machine. It stays
+// below the 60 seconds after which the observed pull requests of this test expire.
+const evidenceMaxAgeMs = 30_000;
 const planHeader = '# Plan\n| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Status |\n' +
   '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n';
 const unitRow = '| T-unit | FR-001 | AC-001.1 | local | unit | pre-review | automated | agent | local | Unit passes | node --test | NotRun |\n';
@@ -209,7 +212,7 @@ async function runLocalRuntime(f, cycle, argument, { nativeKind = 'native', impl
     workItemId: f.workItemId, cycleId: cycle.id,
     evaluation: evaluateReadiness(spec, [report], { profile,
       executions: [{ id: 'local-runtime-cli', context }], now: finishedAt,
-      policy: { maxAgeMs: 1000, revisionPolicy: 'content', verifierIds: [facts.verifierId] },
+      policy: { maxAgeMs: evidenceMaxAgeMs, revisionPolicy: 'content', verifierIds: [facts.verifierId] },
       barriers: [] }),
     bindings: [{ testId: test.id, runtimeIdentity: { artifactSha256, instanceId, target: runtimeTarget } }],
   };
@@ -741,7 +744,7 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
     }
     const beforeFix = await readTestEvidence(f.store, { workItemId: f.workItemId, cycleId: cycle.id, testId: 'T-runtime' });
     assert.deepEqual(beforeFix.observations.map(item => item.status).sort(), ['Failed', 'Passed', 'Passed', 'Passed']);
-    f.clock.advance(1001);
+    f.clock.advance(evidenceMaxAgeMs + 1);
     assert.equal((await readiness(f)).gaps[0].code, 'RUNTIME_EVIDENCE_STALE');
     const stale = await draftReport(f, { ...reportInput, cleanup: successCleanup });
     assert.equal(stale.testingStatus, 'Unverified');
