@@ -3,7 +3,7 @@ import os from 'node:os';
 import * as fs from 'node:fs/promises';
 import { LIMITS, PHASES, SdlcError, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
 import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, safePath, updateJson, withLock, writeJson } from './files.mjs';
-import { HOSTS, hostHome } from './hosts.mjs';
+import { DEFAULT_HOST, hostHome, HOSTS, installedHost } from './hosts.mjs';
 import { bindingKey, checkoutIdentity, git, identity, repositoryPaths, requireCompleteHistory, sameBinding, validateAutomaticWorktree, validateBinding, validateWorktreeBinding } from './git.mjs';
 import { validateManifest, validateRecord } from './schemas.mjs';
 import { sameNativePath, withinNativePath } from './platform.mjs';
@@ -564,7 +564,8 @@ export async function isNonRepositoryWorkspace(cwd, error) {
 }
 export class Store {
   constructor(home = undefined, options = {}) {
-    this.host = options.host ?? HOSTS.copilot;
+    this.host = options.host ?? DEFAULT_HOST;
+    this.hostIsKnown = options.host !== undefined;
     this.home = hostHome(this.host, home);
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
     this.clock = options.clock ?? Date;
@@ -589,6 +590,10 @@ export class Store {
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
     requireThat(sameNativePath(await canonicalPath(this.runtime), this.runtime), 'PATH', 'Runtime storage must not traverse symlinks');
     await privateDirectory(this.runtime);
+    if (!this.hostIsKnown) {
+      this.host = HOSTS[await installedHost(this.home)] ?? this.host;
+      this.hostIsKnown = true;
+    }
     return this;
   }
   async runtimeInstance({ create = false } = {}) {
@@ -936,7 +941,7 @@ export class Store {
     const sessionId = id(input.sessionId);
     const session = await readJson(this.sessionPath(sessionId), { optional: true });
     const receiptId = input.receiptId ?? session?.lastReceiptId;
-    requireThat(receiptId, 'PROVENANCE', 'Initialization requires a captured development request in this session');
+    requireThat(receiptId, 'PROVENANCE', 'Initialization requires a captured development request in this session. Ask the user to state or confirm the task in a message');
     const receipt = await readJson(path.join(this.runtime, 'sessions', sessionId, 'receipts', `${id(receiptId)}.json`));
     requireThat(receipt.sessionId === sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source), 'PROVENANCE', 'Initialization request provenance is unavailable');
     const registryFile = path.join(this.runtime, 'registry.json');

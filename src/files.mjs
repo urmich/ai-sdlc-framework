@@ -8,10 +8,6 @@ import { canonical, digest, newId, parseJson, LIMITS, requireThat } from './core
 import { isWindowsDevicePath, sameNativePath, withinNativePath } from './platform.mjs';
 import { beginInstallActivity, finishInstallActivity } from './install-progress.mjs';
 
-export function resolveCopilotHome(home = process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot')) {
-  return path.resolve(home);
-}
-
 export async function exists(file) {
   try { await fs.lstat(file); return true; }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }

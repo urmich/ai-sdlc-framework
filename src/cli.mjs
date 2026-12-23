@@ -43,6 +43,8 @@ async function stdinJson(stream) {
   const input = Buffer.concat(chunks).toString('utf8').trim();
   return input ? parseJson(input) : {};
 }
+const advisoryText = result => result.advisory && result.advisoryReason ?
+  `AI SDLC advisory: ${String(result.advisoryReason).replace(/\s+/gu, ' ').slice(0, 500)}` : null;
 const packageMetadata = await readJson(new URL('../package.json', import.meta.url));
 export const HELP = `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]
@@ -65,10 +67,9 @@ Commands:
   audit format|record|replay | gate | hook EVENT
   check artifacts|state|history|evidence|all [--offset N --limit N] [--finding N] | prune
 JSON mutations read stdin or --input-file FILE. No network, commit or push commands.
-Use --host claude for Claude Code; the default is copilot. Use --home for another framework home;
---cwd, --session, --repository identify context.
-See docs/reference/cli.md (installed: <COPILOT_HOME>/sdlc/cli.md or
-<CLAUDE_CONFIG_DIR>/sdlc/cli.md) for contracts.`;
+Use --host for the agent CLI, as your installation guide says, and --home for another framework
+home; --cwd, --session, --repository identify context.
+See docs/reference/cli.md (installed: sdlc/cli.md in the framework home) for contracts.`;
 
 export async function runCli(argv = process.argv.slice(2), io = process, { createStore } = {}) {
   const parsed = parseArguments(argv);
@@ -164,7 +165,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     const call = host.readHook(event, body);
     const result = !call ? {} : command === 'gate' ? await gate(store, call.payload) :
       await handleHook(store, call.event, call.payload, call.options);
-    return { result, output: host.writeHook(event, result), exitCode: 0 };
+    return { result, output: host.writeHook(event, result, advisoryText(result)), exitCode: 0 };
   }
   let workItemId = flags['work-item'] ?? body.workItemId;
   const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance', 'worktree'].includes(command);
@@ -189,7 +190,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     case 'worktree':
       if (subcommand === 'list') result = await store.listReservations(cwd);
       else if (subcommand === 'release') {
-        const actors = [body.sessionId, sessionId, process.env.COPILOT_AGENT_SESSION_ID, ...hostSessions].filter(Boolean);
+        const actors = [body.sessionId, sessionId, process.env[host.words.SESSION_VARIABLE], ...hostSessions].filter(Boolean);
         const sessions = await Promise.all(actors.map(actor => readDocReviewSession(store, actor)));
         requireThat(!body.abandon || !sessions.some(isAutonomousDocReviewActive), 'AUTHORITY',
         'Only a person can abandon a work item; run this command outside unattended mode');

@@ -49,12 +49,12 @@ export async function createWorkspace(tools) {
         close() { child.stdin.end(); return closed; },
       };
     },
-    async openWindow({ modelUrl, prompt, timeoutMs }) {
+    async openWindow({ modelUrl, prompt, timeoutMs, mode = ['--permission-mode', 'default'] }) {
       // What Claude Code asks on its first start in a folder.
       await fs.writeFile(path.join(cliHome, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, theme: 'dark',
         customApiKeyResponses: { approved: [KEY.slice(-20)], rejected: [] },
         projects: { [repository]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, allowedTools: [] } } }));
-      return openWindow([binary, '--permission-mode', 'default', '--debug-file', log, prompt],
+      return openWindow([binary, ...mode, '--debug-file', log, prompt],
         { cwd: repository, timeoutMs, env: { ...environment(modelUrl), TERM: 'xterm-256color' } });
     },
   };

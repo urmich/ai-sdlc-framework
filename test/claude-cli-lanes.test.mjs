@@ -26,7 +26,7 @@ export const validationDeclarations = {
 };
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLAUDE_TESTED_VERSION } from '../src/hosts.mjs';
+import { CLAUDE_TESTED_VERSION } from '../src/host-claude.mjs';
 import { assertLanes } from './cli-sessions/lanes.mjs';
 
 test('T-248 the Claude Code sessions run on all four lanes with a pinned version and no credentials', async () => {

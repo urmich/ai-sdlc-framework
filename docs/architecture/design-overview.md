@@ -6,7 +6,7 @@ has the details.
 
 ## What it does
 
-When you ask Copilot to change software, the framework leads the work through a fixed
+When you ask the agent to change software, the framework leads the work through a fixed
 order: agree on the requirements, plan the tests, design, code, test, review. A
 question that needs no change is simply answered.
 
@@ -17,12 +17,12 @@ Development request
   -> Requirements -- you approve --> Test Plan
   -- you approve --> Technical Design
   -- you approve --> Coding <-> local tests, unit tests first
-  -> Copilot CLI /review
+  -> built-in code review of the agent CLI
   -- you confirm the review and permit the push, pull request or DEV --> DEV: build, deploy, test
   -- you confirm DEV and permit STAGING --> STAGING: build, deploy, test by the configured owner
   -- you confirm STAGING --> recommendation for PROD (never automatic)
 
-Any fix: local tests again, unit tests first, and a new /review.
+Any fix: local tests again, unit tests first, and a new review.
 ```
 
 - One answer can confirm a step and permit the next.
@@ -33,7 +33,7 @@ Any fix: local tests again, unit tests first, and a new /review.
 - You can ask for an early draft pull request with only the documents.
 
 In [unattended mode](../usage/unattended.md), independent reviews take the place of
-your approvals and of `/review`, and the run ends at a draft pull request:
+your approvals and of the built-in review, and the run ends at a draft pull request:
 
 ```text
 /sdlc-unattended + the task, with permission to push, open a draft PR and perhaps deploy to DEV
@@ -54,7 +54,7 @@ A document changed in Coding:   its own review -> review of all three -> code re
 ```text
 You
   |
-Copilot CLI: instructions + skills
+Agent CLI: instructions + skills
   |                                      |
 Local sdlc CLI <------- hooks ------>  Agent's tools
   |                                      |
@@ -62,15 +62,15 @@ Records and evidence                   Git, CI/CD, cloud provider
 ```
 
 - **Instructions and skills** tell the agent how to work in each phase.
-- **Hooks** are small programs that Copilot calls when a session starts, a message
+- **Hooks** are small programs that the agent CLI calls when a session starts, a message
   arrives or a tool runs. They capture your decisions and recognize actions.
 - **The `sdlc` CLI** keeps the records and checks them. It is offline.
 - **The agent's tools** do everything that touches a network, with your credentials.
 
 ## The main decisions
 
-1. **Install once.** The framework lives in Copilot's home folder and works in every
-   repository. A repository adds its own commands and rules in a small configuration
+1. **Install once.** The framework lives in the home folder of your agent CLI and works in
+   every repository. A repository adds its own commands and rules in a small configuration
    file, and those rules win.
 2. **The agent reasons, the CLI does the bookkeeping.** Whether a requirement makes
    sense is for a person or a reviewer to judge. Whether it was approved, and in which
@@ -84,7 +84,7 @@ Records and evidence                   Git, CI/CD, cloud provider
    review sees a candidate that already passes them. Every fix repeats both.
 6. **Guide, do not block.** You can override every rule, and an unknown command still
    runs. The framework then gives no credit for it. Real access control belongs to
-   Copilot, the operating system and your Git host.
+   your agent CLI, the operating system and your Git host.
 7. **Never repeat an action with an unknown result.** A lost answer does not mean that a
    deployment did not start. The framework looks up the existing run first.
 8. **Keep different facts apart.** A code review, a pull request approval, a green

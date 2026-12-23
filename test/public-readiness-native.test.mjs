@@ -3405,11 +3405,12 @@ test('T-PRD017 every test runs in exactly one part, together with the tests it d
 test('T-PRD017 the slowest tests are spread over the bodies and unrelated edits move nothing', async () => {
   const inventory = await compileValidationInventory(repositoryRoot);
   const plan = await fs.readFile(path.join(repositoryRoot, 'docs', 'sdlc', 'public-readiness', 'test-plan.md'), 'utf8');
-  const slowest = [['test/github-retained-identity-acceptance.test.mjs', 'retained identity acceptance through existing public consumers'],
-    ['test/workflow.test.mjs', 'T-18 superseded current-cycle evidence is pruned from the active working set']]
+  const slowest = [['test/auto-doc-review.test.mjs', 'T-230 automatic candidate Review binds the selected reviewer and current validation'],
+    ['test/github-retained-identity-acceptance.test.mjs', 'retained identity acceptance through existing public consumers'],
+    ['test/auto-doc-review.test.mjs', 'T-233 automatic review narrows until a clean focused pass']]
     .map(([file, name]) => inventory.cases.find(test => test.file === file && test.name === name).id);
   const { parts } = nativeFrameworkShardPlan({ inventory, plan, target: 'macos-x64' });
-  assert.equal(new Set(slowest.map(id => parts.find(part => part.assertionIds.includes(id)).shard)).size, 2);
+  assert.equal(new Set(slowest.map(id => parts.find(part => part.assertionIds.includes(id)).shard)).size, 3);
   const f = partitionFixture();
   const edited = f.compile(f.sources.map(source => source.file.endsWith('.test.mjs') ?
     { ...source, contents: `${source.contents}// An unrelated comment\n` } : source));

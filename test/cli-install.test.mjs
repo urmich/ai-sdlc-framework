@@ -58,6 +58,7 @@ import { readJson, writeJson } from '../src/files.mjs';
 import { digest, LIMITS, safeRecord } from '../src/core.mjs';
 import { evaluateGate as gate } from '../src/gate.mjs';
 import { runCli } from '../src/cli.mjs';
+import { DEFAULT_HOST } from '../src/hosts.mjs';
 const execute = promisify(execFile);
 const packageVersion = JSON.parse(await fs.readFile(
   new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -186,9 +187,10 @@ test('T-23 install/update/uninstall preserve user files, paths with spaces, modi
     const installedPath = path.join(f.home, `sdlc/instructions/${name}.md`);
     assert.ok(installedGlobal.includes(JSON.stringify(installedPath)));
     assert.ok(installedCodingSkill.includes(JSON.stringify(installedPath)));
-    assert.deepEqual(await fs.readFile(installedPath), canonicalInstalledText(
-      await fs.readFile(path.join('assets', 'instructions', `${name}.md`))),
-    'Installed focused guidance must preserve the current source instructions');
+    const source = canonicalInstalledText(await fs.readFile(path.join('assets', 'instructions', `${name}.md`)));
+    assert.equal(await fs.readFile(installedPath, 'utf8'),
+      source.toString('utf8').replaceAll('{{PROJECT_INSTRUCTIONS}}', DEFAULT_HOST.words.PROJECT_INSTRUCTIONS),
+      'Installed focused guidance must preserve the current source instructions');
   }
   assert.ok(installedGlobal.includes(JSON.stringify(lifecycleIntent)));
   for (const skill of ['sdlc', 'sdlc-requirements', 'sdlc-test-design',

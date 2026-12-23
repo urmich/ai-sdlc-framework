@@ -7,7 +7,7 @@ import { activeEvents, applicableOverride, currentAutomaticReview, currentCycle,
 import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { effectiveEnvironments } from './policy.mjs';
-import { HOSTS } from './hosts.mjs';
+import { DEFAULT_HOST } from './hosts.mjs';
 import { candidateContentDigest, candidateSnapshot, startCycle } from './validation.mjs';
 import { TERMINAL } from './operations.mjs';
 import { cycleTests } from './validation-catalog.mjs';
@@ -236,7 +236,7 @@ export function nextAction(state, clock = Date, {
   docReviewSequences = null,
   candidateReview = null,
   specificationReview = null,
-  host = HOSTS.copilot,
+  host = DEFAULT_HOST,
 } = {}) {
   const { checkpoint, records } = state;
   const uncertain = records.filter(r => r.type === 'operation' && ['dispatching', 'uncertain'].includes(r.status));

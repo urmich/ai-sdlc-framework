@@ -8,9 +8,7 @@ import { atomicWrite, canonicalPath, exists, readBytes, readJson,
   writeJson } from './files.mjs';
 import { platformCapabilities } from './platform.mjs';
 import { checkPackagedDocumentation, rebaseDocumentationLinks } from './documentation-links.mjs';
-import { typedMessage } from './unattended.mjs';
-import { HOSTS, selectHost } from './hosts.mjs';
-import { inspectSettings, readSettings, settingsWithHooks, settingsWithoutHooks } from './claude-settings.mjs';
+import { DEFAULT_HOST, guideFor, HOSTS, isGuideOfAnother, selectHost } from './hosts.mjs';
 import { installPhase, installProgress, observeInstallOperation, observeInstallPhase } from './install-progress.mjs';
 
 const SOURCE_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -22,7 +20,7 @@ const REQUIRED_INSTALLED_FILES = [
   'sdlc/bin/sdlc.mjs',
   ...['artifacts', 'audit', 'authority', 'checks', 'claude-settings', 'cli', 'cli-arguments', 'core', 'decisions',
     'coverage', 'coverage-cli', 'current-evidence', 'doc-review', 'evidence', 'external-results', 'files', 'gate', 'git', 'hooks',
-    'documentation-links', 'host-invocations', 'hosts', 'install', 'install-progress', 'monitor-evidence', 'monitors',
+    'documentation-links', 'host-claude', 'host-copilot', 'host-invocations', 'hosts', 'install', 'install-progress', 'monitor-evidence', 'monitors',
     'observation-retention', 'operations',
     'planned-tests', 'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
@@ -199,7 +197,7 @@ function validateOwnershipManifest(manifest) {
     ownedBlock(manifest.instructionsBlock) : null;
   requireThat(block && block.text === manifest.instructionsBlock,
     'INSTALL_CONFLICT', 'Malformed ownership instructions block');
-  requireThat(manifest.host === undefined || manifest.host === 'claude' &&
+  requireThat(manifest.host === undefined || Object.hasOwn(HOSTS, manifest.host) && HOSTS[manifest.host].settings &&
     typeof manifest.settingsOriginallyExisted === 'boolean',
   'INSTALL_CONFLICT', 'Malformed ownership of the agent CLI settings');
   requireThat((manifest.instructionsOriginallyExisted === undefined ||
@@ -224,7 +222,7 @@ export async function selectMaintenanceSource(store, input) {
     'receipts', `${receiptId}.json`));
   requireThat(receipt.sessionId === sessionId &&
     ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
-    receipt.inputDigest === digest(typedMessage(input.input)) &&
+    receipt.inputDigest === digest(store.host.typedMessage(input.input)) &&
     receipt.captureProvenance === 'supported-input-hook',
   'PROVENANCE', 'Maintenance source selection requires the matching captured user input');
   const sourceRoot = await canonicalPath(input.sourceRoot);
@@ -282,8 +280,10 @@ async function distributionOperation(home, sourceRoot, host) {
       files.set(target, canonicalInstalledText(contents[index]));
     }
   }
-  files.set('sdlc/package.json',
-    canonicalInstalledText(await readBytes(path.join(sourceRoot, 'package.json'), LIMITS.artifact)));
+  // The installed copy needs the name, version and entry points, not the text for the npm page.
+  // It also has to know its agent CLI when the manifest is lost, or it would take another home.
+  const { description, keywords, scripts, ...metadata } = await readJson(path.join(sourceRoot, 'package.json'));
+  files.set('sdlc/package.json', Buffer.from(`${JSON.stringify({ ...metadata, installedFor: host.id }, null, 2)}\n`));
   for (const directory of ['skills', 'templates', 'instructions']) {
     const additions = await readInstallInputs(
       await filesUnder(path.join(sourceRoot, 'assets', directory)), async relative => {
@@ -295,7 +295,7 @@ async function distributionOperation(home, sourceRoot, host) {
       });
     for (const [target, content] of additions) files.set(target, content);
   }
-  if (!host.settingsFile) {
+  if (!host.settings) {
     const hooks = await readJson(path.join(sourceRoot, 'assets', 'hooks', 'sdlc.json'));
     for (const handlers of Object.values(hooks.hooks)) for (const handler of handlers) {
       handler.exec = process.execPath;
@@ -304,19 +304,23 @@ async function distributionOperation(home, sourceRoot, host) {
     files.set(HOOK_FILE, Buffer.from(`${canonical(hooks)}\n`));
   }
   // Development records stay in the repository; a source checkout has them, the package does not.
-  const documents = (await filesUnder(path.join(sourceRoot, 'docs')))
-    .filter(relative => relative.split(path.sep)[0] !== 'sdlc');
+  // An installation holds the guide of its own agent CLI only.
+  const documents = (await filesUnder(path.join(sourceRoot, 'docs'))).filter(relative =>
+    relative.split(path.sep)[0] !== 'sdlc' &&
+    !isGuideOfAnother(host, relative.split(path.sep).join('/')));
+  const guide = (name, content) => name.endsWith('.md') ?
+    Buffer.from(guideFor(host, canonicalInstalledText(content).toString('utf8'))) : canonicalInstalledText(content);
   const documentContents = await readInstallInputs(documents, relative =>
     readBytes(path.join(sourceRoot, 'docs', relative), LIMITS.artifact));
   for (const [index, relative] of documents.entries()) {
     files.set(path.posix.join('sdlc', 'docs', relative.split(path.sep).join('/')),
-      canonicalInstalledText(documentContents[index]));
+      guide(relative, documentContents[index]));
   }
   for (const name of ['README.md', 'CONTRIBUTING.md', 'SUPPORT.md', 'SECURITY.md',
     'CODE_OF_CONDUCT.md', 'OWNERSHIP.md', 'RELEASING.md', 'CHANGELOG.md', 'LICENSE']) {
     requireThat(await exists(path.join(sourceRoot, name)), 'INSTALL',
       `Replacement package is incomplete: missing ${name}`);
-    files.set(`sdlc/${name}`, canonicalInstalledText(
+    files.set(`sdlc/${name}`, guide(name,
       await readBytes(path.join(sourceRoot, name), LIMITS.artifact)));
   }
   for (const [name, source] of [
@@ -337,7 +341,7 @@ async function distributionOperation(home, sourceRoot, host) {
     await readBytes(path.join(sourceRoot, 'assets', 'instructions.md'))).toString('utf8');
   const block = `${BLOCK_START}\n${instructions.trimEnd()}\n${BLOCK_END}`;
   for (const relative of REQUIRED_INSTALLED_FILES) {
-    requireThat(files.has(relative) || (relative === HOOK_FILE && host.settingsFile), 'INSTALL',
+    requireThat(files.has(relative) || (relative === HOOK_FILE && host.settings), 'INSTALL',
       `Replacement package is incomplete: missing ${relative}`);
   }
   const documentation = await observeInstallPhase('documentation', () =>
@@ -354,15 +358,16 @@ async function distributionOperation(home, sourceRoot, host) {
 const changeMode = change => change.mode ?? (change.relative === 'sdlc/bin/sdlc.mjs' ? 0o700 : 0o600);
 
 async function planSettings(store, update) {
-  const target = path.join(store.home, store.host.settingsFile);
-  const before = await readSettings(target);
+  const { settings } = store.host;
+  const target = path.join(store.home, settings.file);
+  const before = await settings.read(target);
   const content = update(before);
   return { existed: before !== null, change: content === before ? null : {
-    relative: store.host.settingsFile, target, before, content,
+    relative: settings.file, target, before, content,
     mode: before === null ? 0o600 : (await fs.stat(target)).mode & 0o777 } };
 }
 const planSettingsRemoval = async (store, manifest) => (await planSettings(store, content =>
-  settingsWithoutHooks(store.home, content, { createdByUs: manifest?.settingsOriginallyExisted === false }))).change;
+  store.host.settings.withoutHooks(store.home, content, { createdByUs: manifest?.settingsOriginallyExisted === false }))).change;
 const writeSettings = change => change.content === null ? fs.unlink(change.target) :
   atomicWrite(change.target, change.content, { mode: change.mode });
 async function installLocked(store, {
@@ -402,7 +407,7 @@ async function installLocked(store, {
     }
     if (nextInstructions !== original) changes.push({ relative: host.instructionsFile, target: instructionsFile,
       before: await exists(instructionsFile) ? Buffer.from(original) : null, content: Buffer.from(nextInstructions) });
-    const settings = host.settingsFile ? await planSettings(store, content => settingsWithHooks(store.home, content)) : null;
+    const settings = host.settings ? await planSettings(store, content => host.settings.withHooks(store.home, content)) : null;
     // The hooks come last, when everything they run is in place.
     if (settings?.change) changes.push(settings.change);
     installPhase('replacement-preflight', 'end', changes.length);
@@ -501,7 +506,7 @@ async function cleanInstallOperation(store, {
   return result;
 }
 async function uninstallLocked(store) {
-    const { instructionsFile: instructionsName, settingsFile } = store.host;
+    const { instructionsFile: instructionsName, settings } = store.host;
     const manifestLiteral = await purgeOwnedPath(store.home,
       'sdlc/install-manifest.json');
     try {
@@ -546,11 +551,11 @@ async function uninstallLocked(store) {
       if (error.code !== 'ENOENT') throw error;
     }
     // The hooks go first, so that none is left without the command it runs.
-    if (settingsFile) {
+    if (settings) {
       const change = await planSettingsRemoval(store, manifest);
       if (change) {
         await writeSettings(change);
-        removed.push(`${settingsFile}:hooks`);
+        removed.push(`${settings.file}:hooks`);
       }
     }
     for (const [relative, hash] of Object.entries(files)) {
@@ -609,7 +614,7 @@ async function uninstallLocked(store) {
     };
 }
 async function preflightPurge(store) {
-  const { instructionsFile: instructionsName, settingsFile } = store.host;
+  const { instructionsFile: instructionsName, settings } = store.host;
   const instructionsEntry = await purgeOwnedPath(store.home, instructionsName);
   let instructions = null;
   let instructionsFile = instructionsEntry;
@@ -652,11 +657,11 @@ async function preflightPurge(store) {
     .then(file => ({ relative, file }))));
   return {
     instructions,
-    hook: settingsFile ? null : await purgeOwnedPath(store.home, HOOK_FILE),
-    settings: settingsFile ? await planSettingsRemoval(store,
+    hook: settings ? null : await purgeOwnedPath(store.home, HOOK_FILE),
+    settings: settings ? await planSettingsRemoval(store,
       await readJson(path.join(store.home, 'sdlc', 'install-manifest.json'), { optional: true }).catch(() => null)) : null,
     directories,
-    cleanupDirectories: await Promise.all([...(settingsFile ? [] : ['hooks']), 'skills']
+    cleanupDirectories: await Promise.all([...(settings ? [] : ['hooks']), 'skills']
       .map(relative => purgeOwnedPath(store.home, relative))),
   };
 }
@@ -684,11 +689,11 @@ async function purgeLocked(store) {
       removed.push(HOOK_FILE);
     }
     if (plan.settings) {
-      const current = await readSettings(plan.settings.target);
+      const current = await store.host.settings.read(plan.settings.target);
       requireThat(current?.equals(plan.settings.before), 'INSTALL_CONFLICT',
         'settings.json changed during purge preflight');
       await writeSettings(plan.settings);
-      removed.push(`${store.host.settingsFile}:hooks`);
+      removed.push(`${store.host.settings.file}:hooks`);
     }
     for (const { relative, file: planned } of plan.directories) {
       const current = await purgeOwnedPath(store.home, relative);
@@ -771,7 +776,7 @@ async function doctorOperation(store) {
       }
     }
   }
-  if (manifest && host.settingsFile) findings.push(...await inspectSettings(store.home));
+  if (manifest && host.settings) findings.push(...await host.settings.inspect(store.home));
   const platform = await platformCapabilities();
   return { nodeVersion: process.version, nodeSupported: Number(process.versions.node.split('.')[0]) >= 22,
     installed: Boolean(manifest), home: store.home, findings,
@@ -798,7 +803,7 @@ async function doctorOperation(store) {
       } } };
 }
 
-export async function distribution(home, sourceRoot = SOURCE_ROOT, host = HOSTS.copilot) {
+export async function distribution(home, sourceRoot = SOURCE_ROOT, host = DEFAULT_HOST) {
   return observeInstallOperation(() => observeInstallPhase('distribution', () =>
     distributionOperation(home, sourceRoot, host)));
 }

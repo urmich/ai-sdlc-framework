@@ -134,7 +134,7 @@ test('T-PRD046 migrated package sources preserve installed compatibility and usa
   assert.equal(help.exitCode, 0);
   assert.equal(help.result.help.split('\n')[0], `AI SDLC Framework ${pkg.version}`);
   assert.match(help.result.help, /docs\/reference\/cli\.md/u);
-  assert.match(help.result.help, /<COPILOT_HOME>\/sdlc\/cli\.md/u);
+  assert.match(help.result.help, /sdlc\/cli\.md in the framework home/u);
   assert.doesNotMatch(help.result.help, /See docs\/cli\.md/u);
   for (const [old, current] of documentationMigrations) {
     await assert.rejects(fs.stat(path.join(source, old)), { code: 'ENOENT' });

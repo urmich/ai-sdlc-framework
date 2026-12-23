@@ -4,10 +4,20 @@ import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { LIMITS, digest, requireThat, SdlcError } from './core.mjs';
 import { exists, readBytes } from './files.mjs';
-import { CLAUDE_HOOKS } from './hosts.mjs';
 import { sameNativePath } from './platform.mjs';
 
 export const SETTINGS_FILE = 'settings.json';
+// Claude Code event, the framework's command for it, and its time limit in seconds.
+export const CLAUDE_HOOKS = [
+  ['SessionStart', 'sessionStart', 15],
+  ['UserPromptSubmit', 'userPromptSubmitted', 15],
+  ['PreToolUse', 'gate', 5],
+  ['PostToolUse', 'postToolUse', 5],
+  ['PostToolUseFailure', 'postToolUseFailure', 5],
+  ['PreCompact', 'preCompact', 5],
+  ['Stop', 'agentStop', 5],
+  ['SessionEnd', 'sessionEnd', 5],
+];
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const installedEntry = home => path.join(home, 'sdlc', 'bin', 'sdlc.mjs');

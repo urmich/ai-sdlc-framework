@@ -2,13 +2,15 @@ import { PHASES, choice, digest, id, object, requireThat, strings, text, timesta
 import { currentDeployment, hasCurrentExecutionProof, operationMatchesCurrentSource,
   publicationDestination } from './current-evidence.mjs';
 import { cycleTests } from './validation-catalog.mjs';
+import { HOSTS } from './hosts.mjs';
 import { executionSourceEligible, retainedExecutionProofEligible, lookupOperation, observationAfterReset,
   reduceTestHistory, testHistory } from './validation-evidence.mjs';
 
 export const KINDS = ['approval', 'stage-completion', 'override', 'out-of-scope-execution',
   'out-of-scope-documentation', 'scope-inclusion', 'pr-publication', 'dev-authorization',
   'review-result', 'staging-promotion', 'staging-result', 'revocation', 'permission', 'work-completion'];
-export function validateEffect(kind, effect, { strict = false } = {}) {
+// A new decision names the `host` that made it. A stored one can come from any.
+export function validateEffect(kind, effect, { strict = false, host } = {}) {
   choice(kind, KINDS, 'decision kind');
   object(effect, ['transition', 'completedStage', 'cycleId', 'candidateDigest', 'testSpecDigest', 'target',
     'configDigest', 'deploymentId', 'artifactId', 'outcome', 'rules', 'scope', 'lifetime', 'grant', 'repositoryId',
@@ -138,8 +140,9 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
   if (kind === 'review-result') {
     choice(effect.status, ['Passed', 'ChangesRequired', 'Blocked'], 'review outcome');
     text(effect.evidenceRef, 'review evidence reference');
-    requireThat(/^(?:copilot-cli:\/review|claude-code:\/code-review)(?::|\/|$)/u.test(effect.evidenceRef),
-      'PROVENANCE', 'Review evidence must reference the built-in review: copilot-cli:/review or claude-code:/code-review');
+    requireThat((host ? [host] : Object.values(HOSTS)).some(({ reviewReference }) =>
+      effect.evidenceRef.startsWith(reviewReference) && /^(?:$|[:/])/u.test(effect.evidenceRef.slice(reviewReference.length))),
+    'PROVENANCE', `Review evidence must reference the built-in review${host ? `: ${host.reviewReference}` : ''}`);
     text(effect.summary, 'review summary', 600);
     strings(effect.blockingFindings, 'blocking review findings', 20);
     requireThat(effect.status !== 'Passed' || (effect.blockingFindings.length === 0 && effect.completedStage === 'review'),

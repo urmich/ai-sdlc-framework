@@ -43,8 +43,11 @@ import { activeStartupGeneration } from '../src/doc-review.mjs';
 import { readJson } from '../src/files.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { resume } from '../src/recovery.mjs';
-import { sessionMode, typedMessage } from '../src/unattended.mjs';
+import { HOSTS } from '../src/hosts.mjs';
+import { sessionMode } from '../src/unattended.mjs';
 import { artifact, captureUserInput, fixture, grant } from './helpers.mjs';
+
+const { typedMessage } = HOSTS.copilot;
 
 const OFF = { unattended: false };
 const ON = { unattended: true };
@@ -103,7 +106,7 @@ test('T-242 only a first message that starts with the command asks for unattende
     [inWindow(TASK).replaceAll('sdlc-unattended', 'another-skill'), OFF],
     [`Copied log:\n${inWindow(TASK)}`, OFF],
     ['', OFF], [undefined, OFF], [null, OFF], [true, OFF], [['/sdlc-unattended'], OFF],
-  ]) assert.deepEqual(sessionMode(message), expected, JSON.stringify(message)?.slice(0, 200));
+  ]) assert.deepEqual(sessionMode(typeof message === 'string' ? typedMessage(message) : message), expected, JSON.stringify(message)?.slice(0, 200));
 
   assert.equal(typedMessage(inWindow()), '/sdlc-unattended');
   assert.equal(typedMessage(inWindow('First line.\n\n- second line')), '/sdlc-unattended First line.\n\n- second line');
@@ -119,9 +122,9 @@ test('T-242 only a first message that starts with the command asks for unattende
   // A long message must not slow the hook down.
   const before = performance.now();
   sessionMode(`/sdlc-unattended ${'--reviewer-model "'.repeat(20_000)}`);
-  sessionMode(inWindow('\nARGUMENTS: '.repeat(20_000), ' '.repeat(100_000)));
+  typedMessage(inWindow('\nARGUMENTS: '.repeat(20_000), ' '.repeat(100_000)));
   sessionMode(`${' '.repeat(LIMITS.input)}x`);
-  sessionMode(inWindow(undefined, '').repeat(1000));
+  typedMessage(inWindow(undefined, '').repeat(1000));
   assert.ok(performance.now() - before < 2000);
 });
 

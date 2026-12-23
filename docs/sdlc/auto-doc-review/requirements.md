@@ -52,7 +52,9 @@ is affected.
   same everywhere. A program that calls the framework's hooks itself passes the first
   message in the `sessionStart` payload. An agent CLI whose start hook does not know the
   message decides with the first message that the user types, as
-  [Claude Code](../claude-code-support/requirements.md) does.
+  [Claude Code](../claude-code-support/requirements.md) does. The instructions and the
+  guide of an installation describe the start for its own agent CLI only
+  ([FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own)).
 
 ## FR-221: Review each specification document
 

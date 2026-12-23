@@ -337,6 +337,7 @@ test('T-246 the user confirms Claude Code\'s own review of an attended candidate
   const confirm = evidenceRef => applyDecision(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, receiptId: receipt.id,
     input, kind: 'review-result', effect: { ...effect, evidenceRef } });
   await assert.rejects(() => confirm('claude-code:/simplify'), { code: 'PROVENANCE' });
+  await assert.rejects(() => confirm('copilot-cli:/review'), { code: 'PROVENANCE', message: /claude-code:\/code-review/u });
   await confirm('claude-code:/code-review');
   assert.doesNotMatch(await next(), /\/code-review/u);
 });

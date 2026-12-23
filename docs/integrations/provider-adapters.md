@@ -41,7 +41,7 @@ import { attachMonitor, verifyMonitorLink } from
   'ai-sdlc-framework/monitors';
 import { Store } from 'ai-sdlc-framework/store';
 
-const store = new Store(process.env.COPILOT_HOME);
+const store = new Store('/path/to/the/home/folder');
 await store.ready();
 
 registerProviderAdapter({

@@ -1445,7 +1445,7 @@ export async function prepareDocReview(store, input) {
           'parentSessionModel must be a string model identifier');
         const givenParent = input.parentSessionModel.trim();
         const { reviewerModels } = store.host;
-        // A sub-agent of Claude Code takes `opus`, not the full name of the model.
+        // Some CLIs start a sub-agent only with a short name of the model.
         const trimmedParent = reviewerModels ?
           givenParent.toLowerCase().split(/[^a-z]+/u).find(word => reviewerModels.includes(word)) : givenParent;
         requireThat(trimmedParent !== undefined, 'INPUT',

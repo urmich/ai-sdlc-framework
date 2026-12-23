@@ -25,7 +25,7 @@ change
 | Part | Code |
 | --- | --- |
 | Test inventory, profiles and runner | `scripts/validation-inventory.mjs`, `test-profiles.mjs`, `test-runner.mjs`, `test-worker.mjs`, `test-scheduling.mjs`, `test-budget.mjs` |
-| Tests on the four systems | `scripts/ci.mjs`, `native-validation.mjs`, `native-toolchain.mjs`, `.github/workflows/ci.yml`, `native-tests.yml`, `copilot-cli.yml` |
+| Tests on the four systems | `scripts/ci.mjs`, `native-validation.mjs`, `native-toolchain.mjs`, `.github/workflows/ci.yml`, `native-tests.yml`, `copilot-cli.yml`, `claude-cli.yml` |
 | Evidence and readiness, also for other projects | `src/evidence.mjs`, `validation-readiness.mjs`, `validation-report.mjs`, `validation-evidence.mjs`, `validation-catalog.mjs` |
 | Requirements coverage in the pull request | `src/coverage.mjs`, `coverage-cli.mjs`, `.github/workflows/coverage.yml` |
 | Merge rules | `.github/rulesets/`, `.github/CODEOWNERS`, `scripts/workflow-policy.mjs` |
@@ -140,7 +140,7 @@ Two rules decide how this repository uses CI:
 read-only permission and no secrets.
 
 ```text
-minimum-node, copilot-cli --------------------------------------+
+minimum-node, copilot-cli, claude-cli --------------------------+
 source -> units on each system -> other tests on that system ---+-> All tests passed
 ```
 
@@ -153,8 +153,8 @@ source -> units on each system -> other tests on that system ---+-> All tests pa
 4. **Homebrew.** Each Mac runs a real installation, upgrade and removal with a Homebrew of its own,
    in a short path that the job creates and removes. A real system installation is never used.
 5. **Minimum Node.** One job runs the local gate on the oldest supported version.
-6. **Copilot CLI.** The installed framework runs in the real Copilot CLI on all four systems, with a
-   script in place of the model.
+6. **Copilot CLI** and **Claude Code.** The installed framework runs in each real agent CLI on all
+   four systems, with a script in place of the model. Each job has only its own CLI.
 7. **All tests passed.** This job always runs, because GitHub counts a skipped required check as
    passed. It first requires that every other job succeeded. Then it reads the reports of all parts
    and fails if a planned test is missing, was skipped without a declared reason, ran twice, or

@@ -175,7 +175,7 @@ export async function checkDocumentationLinks(documents, lookup) {
   return { diagnostics: [...new Set(diagnostics)].sort(), edges };
 }
 
-export function checkPackagedDocumentation(files, { managedInstructions, instructionsFile = 'copilot-instructions.md' } = {}) {
+export function checkPackagedDocumentation(files, { managedInstructions, instructionsFile = 'instructions.md' } = {}) {
   const graph = new Map(files);
   if (managedInstructions !== undefined) graph.set(instructionsFile, Buffer.from(managedInstructions));
   const documents = new Map([...graph].filter(([file]) =>

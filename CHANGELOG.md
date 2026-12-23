@@ -4,9 +4,8 @@
 
 ### Added
 
-- **Unattended mode.** Copilot can take one task to a draft PR while nobody watches.
-  Start a session with `/sdlc-unattended`, for example
-  `copilot --autopilot --yolo -i "/sdlc-unattended"`. Independent reviewers check the
+- **Unattended mode.** The agent can take one task to a draft PR while nobody watches.
+  Start a session with `/sdlc-unattended`. Independent reviewers check the
   Requirements, the Test Plan, the Technical Design, all three together, and the code.
   The agent then tests the running code, locally or in DEV if you allow it. Findings and
   failed tests are fixed, then tested and reviewed again. The run stops at the draft PR.
@@ -15,11 +14,16 @@
 - `/sdlc-unattended` applies to the one session whose first message starts with it. The
   framework reads that message itself, so the mode does not depend on the AI model. In
   every other session you still approve each step.
-- **Claude Code.** The framework also works in Claude Code, with the same phases, records,
-  reviews and unattended mode. Install it with
-  `npx ai-sdlc-framework@latest install --host claude`. Copilot and Claude Code can be
-  used on one computer and in one repository. See
-  [Use the framework with Claude Code](docs/installation/claude-code.md).
+<!-- for claude -->
+- **Claude Code.** The framework works in Claude Code, with all phases, records, reviews and
+  unattended mode. Install it with `npx ai-sdlc-framework@latest install --host claude`. See
+  [Claude Code](docs/installation/claude-code.md).
+<!-- end -->
+<!-- for repository -->
+- **One installation for each agent CLI.** GitHub Copilot CLI and Claude Code can be used on
+  one computer and in one repository. Each installation is complete by itself and contains
+  only the guides of its own CLI.
+<!-- end -->
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
   reviews. `sdlc decision prepare|apply --delegated` moves between the
   specification phases on the strength of a passing review.
@@ -54,7 +58,7 @@ These apply in interactive mode too. Check them before you upgrade:
 - An interactive session cannot write in a worktree or branch that an unattended
   run has reserved.
 - The npm package and the installed copy no longer contain the internal development
-  records (`docs/sdlc`). An update removes them from the Copilot home. They remain in
+  records (`docs/sdlc`). An update removes them from the home folder. They remain in
   the repository.
 
 For contributors:
@@ -68,8 +72,8 @@ For contributors:
 ### Fixed
 
 - On a slow or busy disk, a session could start without recording the user's
-  first message, because Copilot runs the session-start and first-message hooks
-  together. Each now waits for the other to finish.
+  first message, because the agent CLI can run the session-start and first-message
+  hooks together. Each now waits for the other to finish.
 
 ### Documentation
 

@@ -33,6 +33,12 @@ make this outcome observable and testable; they are not a project-wide completio
 checklist or an executable Test Plan. The framework's own Test Design must wait
 for the user's approval to leave this requirements phase.
 
+**Agent CLIs.** The framework was first built for GitHub Copilot CLI, and this document
+names that CLI, its commands and its files. The same requirements hold for every other
+supported agent CLI, with its own commands and files in their place. Installations for
+different CLIs are independent: none mentions, needs or changes another one. See
+[FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own).
+
 ## 2. Goals
 
 The framework must enable the agent to:
@@ -1037,6 +1043,9 @@ descriptive process documentation.
 - AC-027.5: Installation and usage documentation lets a user install the
   framework into Copilot CLI and configure it for a repository without reading
   its source.
+
+An installation contains the instructions, skills and guides for its own agent CLI only
+([FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own)).
 
 **Source:** S-01, S-24. Exact names, packaging, and execution mechanisms belong
 in Technical Design.

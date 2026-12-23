@@ -1,7 +1,7 @@
 # Standalone archives
 
 For maintainers. These archives install the framework without npm. Users find the steps under
-[Install without npm](../../docs/installation/README.md#install-without-npm).
+[Install without npm](../../docs/installation/copilot-cli.md#install-without-npm).
 
 | Archive | Content |
 | --- | --- |

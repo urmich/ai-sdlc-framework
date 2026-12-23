@@ -4,11 +4,16 @@
 
 AI coding agents can anchor on an early solution, fill knowledge gaps with
 guesses, or miss constraints your team takes for granted. AI SDLC Framework
-gives **GitHub Copilot CLI** and **Claude Code** a spec-driven development workflow:
+gives your agent CLI a spec-driven development workflow:
 agent skills and hooks help surface assumptions, ask for missing context, and agree on what
 "done" means before coding. Those decisions carry into the test plan and code
 review, so you can check whether the result solves the right problem and keep
 control of delivery decisions.
+
+<!-- for repository -->
+It works with **GitHub Copilot CLI** and with **Claude Code**. Each installation is
+complete by itself.
+<!-- end -->
 
 Keep your existing CI/CD workflow, with integration support for
 **GitHub Actions** and **Azure Pipelines**.
@@ -41,7 +46,7 @@ From the first request to the next handoff, give every change a clearer path for
 | **Build the right thing sooner.** | Turn a broad request into agreed behavior, edge cases, and a plan to test it before implementation starts. [Plan your work](docs/usage/README.md). |
 | **Keep your project's memory.** | Return to saved requirements, decisions, and results when you resume work. Spend less effort piecing together the backstory. [Pick up where you left off](docs/usage/README.md#continue-later). |
 | **Put evidence behind “ready to ship.”** | See which requirements have tests, what actually ran, and what still needs attention - so your next step has a basis you can inspect. [Follow the evidence](docs/usage/evidence.md). |
-| **Keep review in step with your code.** | Track the review of Copilot or Claude Code against the code you validated. When that code changes, the workflow calls for a fresh review. [See the review workflow](docs/reference/cli.md#candidate-review-through-copilot-cli-review). |
+| **Keep review in step with your code.** | Track the built-in review of your agent CLI against the code you validated. When that code changes, the workflow calls for a fresh review. [See the review workflow](docs/reference/cli.md#candidate-review-through-the-built-in-review). |
 | **Step away without losing the checks.** | Start a small, well-described task unattended. Five independent reviews stand between your prompt and a draft PR, and merging stays with you. [Run unattended](docs/usage/unattended.md). |
 | **Bring the tools you already use.** | Keep your test runners and CI/CD, with integration support for GitHub and Azure DevOps workflows. [Explore integrations](docs/integrations/README.md). |
 | **Connect work across repositories.** | Keep related repositories, requirements, and plans together in one coordinated workflow - even when a change spans projects. [See how it fits together](docs/architecture/README.md). |
@@ -74,25 +79,30 @@ then tested and reviewed again.
 
 ![Unattended mode: the five reviews between a requirement and a draft PR](docs/images/ai-sdlc-framework-unattended.svg)
 
-Start a session with `/sdlc-unattended`, then type your task:
+Start a session with `/sdlc-unattended`, then type your task.
+
+<!-- for copilot -->
+With GitHub Copilot CLI:
 
 ```sh
 copilot --autopilot --yolo -i "/sdlc-unattended"
 ```
+<!-- end -->
 
-Or give both together, for example in a script:
+<!-- for claude -->
+With Claude Code:
 
 ```sh
-copilot --autopilot --yolo -p "/sdlc-unattended Add CSV export to the monthly report page and open a draft PR against main."
+claude --dangerously-skip-permissions "/sdlc-unattended"
 ```
+<!-- end -->
 
 Only that session runs unattended. In every other session you still approve each step.
 The agent works in its own branch and worktree, tests the running code, and stops at
-the draft PR. Merging and deploying stay with you. `--yolo` lets the agent run any
-command your account can, so use an isolated environment and a protected target branch.
-The [unattended guide](docs/usage/unattended.md) covers preparation, limits, and what to
-do when a run stops early. In Claude Code, start the session with
-[`claude --dangerously-skip-permissions`](docs/installation/claude-code.md#run-unattended).
+the draft PR. Merging and deploying stay with you. The agent can run any command your
+account can, so use an isolated environment and a protected target branch.
+The [unattended guide](docs/usage/unattended.md) covers scripts, preparation, limits, and
+what to do when a run stops early.
 
 ## Workflow and trust
 
@@ -105,24 +115,28 @@ providers, and production deployment is never automatic. See the
 
 ## Runtime and installation
 
-You need **GitHub Copilot CLI** or **Claude Code**, Node.js **22 or later** with npm, and
-Git, on Windows, macOS or Linux. Install or update with one command, here for Copilot:
+You need your agent CLI, Node.js **22 or later** with npm, and Git, on Windows, macOS or
+Linux. Install or update with one command, and check the result with the other.
+
+<!-- for copilot -->
+For **GitHub Copilot CLI**:
 
 ```sh
 npx ai-sdlc-framework@latest install
-```
-
-Check the result:
-
-```sh
 npx ai-sdlc-framework@latest doctor
 ```
+<!-- end -->
 
-For Claude Code, add `--host claude` to both commands. You can install both on one
-computer. [Use the framework with Claude Code](docs/installation/claude-code.md) says
-what differs.
+<!-- for claude -->
+For **Claude Code**:
 
-Restart Copilot or Claude Code, so that it loads the new instructions, skills and hooks.
+```sh
+npx ai-sdlc-framework@latest install --host claude
+npx ai-sdlc-framework@latest doctor --host claude
+```
+<!-- end -->
+
+Restart the agent CLI, so that it loads the new instructions, skills and hooks.
 Then try it in a new, empty Git repository:
 
 ```text
@@ -135,8 +149,7 @@ The agent should ask about the requirements before it writes code.
 [Getting started](docs/getting-started/README.md) walks through this first task.
 
 The [installation guide](docs/installation/README.md) has the steps for Windows, macOS
-and Linux: install, check, update, uninstall and start over, also offline or without
-npm. This page describes the source. See
+and Linux: install, check, update, uninstall and start over, also offline. This page describes the source. See
 [Releases](https://github.com/urmich/ai-sdlc-framework/releases) and the
 [change history](CHANGELOG.md) for what each version contains.
 
@@ -151,9 +164,23 @@ cd ai-sdlc-framework
 
 The [calculator example on GitHub](https://github.com/urmich/ai-sdlc-framework/tree/main/test/calculator) shows
 a small project's requirements, design, test plan, and framework assessment.
-To try your checkout without touching your own Copilot home, install it into
-[another home folder](docs/installation/README.md#use-another-home-folder) with
-`node bin/sdlc.mjs install --home "<folder>"`.
+To try your checkout without touching your own home folder, install it into another one.
+
+<!-- for copilot -->
+With GitHub Copilot CLI:
+
+```sh
+node bin/sdlc.mjs install --home "<folder>"
+```
+<!-- end -->
+
+<!-- for claude -->
+With Claude Code:
+
+```sh
+node bin/sdlc.mjs install --host claude --home "<folder>"
+```
+<!-- end -->
 
 ## Contributing
 
@@ -163,8 +190,7 @@ To try your checkout without touching your own Copilot home, install it into
 - **Contribute a focused improvement** to the docs, examples, or implementation.
   Start with [Contributing](CONTRIBUTING.md) and the
   [testing guide](docs/contributing/README.md) for local checks and PR requirements.
-- **Help bring this workflow to another AI coding tool.** GitHub Copilot CLI is
-  the supported runtime today. If you use Claude Code, Cursor, Gemini CLI, or
+- **Help bring this workflow to another AI coding tool.** If you use Cursor, Gemini CLI, or
   Codex, [open an issue](https://github.com/urmich/ai-sdlc-framework/issues) to
   discuss what support would require.
 

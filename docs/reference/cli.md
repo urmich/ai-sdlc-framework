@@ -1,12 +1,12 @@
 # CLI reference
 
 This page describes every `sdlc` command: its input, its result and what it refuses.
-You rarely type these commands yourself. Copilot runs most of them while you work.
+You rarely type these commands yourself. The agent runs most of them while you work.
 
 - To install, update or remove the framework, see
   [Installation](../installation/README.md).
 - To run without a person, see [Run unattended](../usage/unattended.md). Its command,
-  `/sdlc-unattended`, belongs in a Copilot message. [How it is read](#unattended-mode).
+  `/sdlc-unattended`, belongs in a message to the agent. [How it is read](#unattended-mode).
 
 ## Command index
 
@@ -40,7 +40,7 @@ You rarely type these commands yourself. Copilot runs most of them while you wor
 | [`check`](#check) | Verify documents, records and evidence |
 | [`audit format`, `record`, `replay`](#audit-format-record-and-replay) | Carry decisions in commit messages |
 | [`prune`](#prune) | Archive finished records |
-| [`maintenance select`](#maintenance-select) | Allow a source checkout to maintain the installation from inside Copilot |
+| [`maintenance select`](#maintenance-select) | Allow a source checkout to maintain the installation from inside the agent's session |
 
 **For integrations**
 
@@ -48,7 +48,7 @@ You rarely type these commands yourself. Copilot runs most of them while you wor
 | --- | --- |
 | [`coverage prepare`, `inspect`](../usage/evidence.md) | Map requirements to tests for a pull request description |
 | [`readiness evaluate`, `report`](../usage/evidence.md) | Evaluate normalized test results |
-| [`gate`, `hook EVENT`](#hooks-and-the-gate) | Entry points that Copilot or Claude Code calls |
+| [`gate`, `hook EVENT`](#hooks-and-the-gate) | Entry points that the agent CLI calls |
 
 ## Conventions
 
@@ -65,19 +65,27 @@ Records refuse text that looks like a credential.
 
 **Output.** JSON by default. `--human` prints a short readable view.
 
-**Home folder.** Records live in the home folder that `--home` names, else
-`COPILOT_HOME`, else `~/.copilot`. With `--host claude` it is `CLAUDE_CONFIG_DIR`, else
-`~/.claude`. The installed copy for Claude Code uses its own home without an option.
+**Home folder.** Records live in the home folder that `--home` names, else in that of the
+agent CLI.
+
+<!-- for copilot -->
+For GitHub Copilot CLI that is `COPILOT_HOME`, else `~/.copilot`.
+<!-- end -->
+
+<!-- for claude -->
+For Claude Code that is `CLAUDE_CONFIG_DIR`, else `~/.claude`. The installed copy finds it
+without an option. The npm package needs `--host claude`.
+<!-- end -->
 
 ### Options
 
 | Option | Meaning |
 | --- | --- |
 | `--home PATH` | Home folder for this command |
-| `--host HOST` | `copilot` (default) or `claude`. See [Claude Code](../installation/claude-code.md). |
+| `--host HOST` | The agent CLI, if the [installation guide](../installation/README.md) says so |
 | `--cwd PATH` | Repository or worktree; default is the current folder |
 | `--work-item ID` | Work item; otherwise found through the session |
-| `--session ID` | Session; default is `SDLC_SESSION_ID`, in Claude Code also `CLAUDE_CODE_SESSION_ID` |
+| `--session ID` | Session; default is `SDLC_SESSION_ID`, or what the agent CLI sets in its shell if the framework can read it |
 | `--repository ID` | One repository of a work item that spans several |
 | `--input-file FILE`, `--input-json JSON` | Input without standard input |
 | `--human`, `--json` | Output format |
@@ -105,7 +113,7 @@ sessions must not share a session ID.
 | --- | --- |
 | `install` | Installs the framework, or replaces an older version in place. `update` does the same. |
 | `install --purge-existing` | Removes all framework files and records first. This cannot be undone. |
-| `uninstall` | Removes the framework's files, its block in `copilot-instructions.md` or `CLAUDE.md`, and its hooks in Claude Code's `settings.json`. Keeps the records. |
+| `uninstall` | Removes the framework's files, instructions and hooks. Keeps the records and everything of yours. |
 | `uninstall --purge` | Also removes the records. This cannot be undone. |
 | `doctor` | Checks the installed files and reports what the environment lacks. Changes nothing. |
 
@@ -113,7 +121,7 @@ sessions must not share a session ID.
 - An installation checks every destination first and restores the previous files when it
   fails. It never touches files that it does not own. When you edited an installed
   file, it stops with `INSTALL_CONFLICT` and names the file.
-- `doctor` checks files. It cannot tell whether a running Copilot or Claude Code has
+- `doctor` checks files. It cannot tell whether a running agent CLI has
   loaded them.
 
 ### maintenance select
@@ -149,9 +157,9 @@ branch. These are refused: the primary checkout, a detached or shared branch, th
 default branch, a checkout that another run reserved, a shallow clone, Git before 2.31
 (before 2.36 for paths that contain line breaks), and a worktree that encloses another
 one. The search for enclosed worktrees skips deeper levels of ignored folders such as
-`node_modules`. The reservation holds for all homes on this machine, of Copilot and of
-Claude Code, not for other machines. When the default branch is unknown, `init` returns
-a `warning`, because the code review needs it.
+`node_modules`. The reservation holds for every framework home on this machine, not for
+other machines. When the default branch is unknown, `init` returns a `warning`, because
+the code review needs it.
 
 **Before a repository exists,** a session may start in a folder outside Git. After the
 user's request the gate accepts plain `git clone`, `git init`, `git switch` and
@@ -235,8 +243,17 @@ its hash and origin, not the conversation.
 - **`receipt latest`** returns the latest receipt of the session.
 - **`receipt capture`**: `{sessionId,source,input,timestamp?}`. Keeps a message for
   reference. It gives no authority, because only a message that a hook captured does.
-  An agent cannot create a user message with it. The answer to `ask_user` in an
-  unattended session gives none either, because no person wrote it.
+  An agent cannot create a user message with it.
+
+<!-- for copilot -->
+In GitHub Copilot CLI the answer to `ask_user` counts as a message, except in an
+unattended session, because there no person wrote it.
+<!-- end -->
+
+<!-- for claude -->
+In Claude Code an answer to `AskUserQuestion` and a plan approved in plan mode are not
+messages and give no authority.
+<!-- end -->
 
 ### decision prepare and apply
 
@@ -381,12 +398,21 @@ for STAGING. The owner is the `user`, an `agent`, the `provider` or an
 
 ## Reviews
 
-### Candidate Review through Copilot CLI `/review`
+### Candidate Review through the built-in review
 
-In an ordinary session you start Copilot's built-in `/review` after the local tests
-pass, or `/code-review` in Claude Code. The framework has no command for it. The agent
-records the result that you confirm. For Claude Code, `evidenceRef` starts with
-`claude-code:/code-review`:
+In an ordinary session you start the built-in review of your agent CLI after the local
+tests pass. The framework has no command for it. The agent records the result that you
+confirm. `evidenceRef` names the review.
+
+<!-- for copilot -->
+In GitHub Copilot CLI you type `/review`, and `evidenceRef` starts with
+`copilot-cli:/review`.
+<!-- end -->
+
+<!-- for claude -->
+In Claude Code you type `/code-review`, and `evidenceRef` starts with
+`claude-code:/code-review`.
+<!-- end -->
 
 ```json
 {
@@ -401,7 +427,7 @@ records the result that you confirm. For Claude Code, `evidenceRef` starts with
     "testSpecDigest": "test-spec-sha256",
     "configDigest": "configuration-revision",
     "status": "Passed",
-    "evidenceRef": "copilot-cli:/review/session-reference",
+    "evidenceRef": "<built-in review>/session-reference",
     "summary": "No blocking findings",
     "blockingFindings": [],
     "completedStage": "review"
@@ -478,7 +504,7 @@ was left out, the next review covers the full scope again.
   findings, the model and the effort must match what the hook saw.
 - Without a confirmed model, use `session-default` and `modelConfirmed: false`. Use the
   same values for a `Blocked` review without an answer.
-- If Copilot refused the model or effort, repeat the same attempt as the hook or
+- If the CLI refused the model or effort, repeat the same attempt as the hook or
   `resume` says. Then set `fallbackUsed: true` with a `fallbackReason` and the
   `fallbackCategory` that was recorded: `model-unavailable`, `effort-unavailable`,
   `invalid-config` or `runtime-fallback`.
@@ -537,7 +563,7 @@ One operation stands for one external action, such as a push or a deployment.
   and reconcile. An override of the rule `uncertain-retry` permits a new operation; the
   old one stays visible.
 - An operation ID belongs to one request. A different request returns `ID_CONFLICT`.
-- After Copilot's tool call returns, the operation is marked uncertain, because the hook
+- After the agent's tool call returns, the operation is marked uncertain, because the hook
   data cannot tell a late answer from a repeated call. Reconcile it.
 - A managed push has one remote, one push URL and one full
   `refs/heads/source:refs/heads/target`. Force and delete need their own overrides.
@@ -739,29 +765,36 @@ prove when code was written.
 
 ## Hooks and the gate
 
-`hooks/sdlc.json` in the home folder connects Copilot to the framework. `hook EVENT`
-reads the event as JSON. The fields follow the
+The agent CLI calls the framework through hooks. `hook EVENT` reads the event as JSON,
+with the fields that the agent CLI sends.
+
+<!-- for copilot -->
+For GitHub Copilot CLI the hooks are in `hooks/sdlc.json` in the home folder. The fields
+follow the
 [Copilot hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference).
-For Claude Code the hooks are in `settings.json`, call the command with `--host claude`,
-and pass the fields of Claude Code.
+<!-- end -->
+
+<!-- for claude -->
+For Claude Code the hooks are in `settings.json` in the home folder. The fields follow the
+[Claude Code hooks reference](https://code.claude.com/docs/en/hooks).
+<!-- end -->
 
 | Event | What the framework does |
 | --- | --- |
 | `sessionStart` | Decides the [mode](#unattended-mode) and gives the agent the state of its work |
 | `userPromptSubmitted` | Captures the message as a receipt |
 | `preToolUse` (`gate`) | Links a tool call to a prepared operation or review |
-| `postToolUse`, `postToolUseFailure` | Records answers of `ask_user` in Copilot, of reviewers and of operations |
+| `postToolUse`, `postToolUseFailure` | Records the results of reviewers and operations |
 | `preCompact`, `agentStop`, `sessionEnd` | Keeps the state for the next session |
 
 **The gate is advisory.** It gives credit to actions that it recognizes and blocks
 nothing. An unknown command, an error or a timeout falls through to the normal
-permissions of Copilot or Claude Code. The hooks and the local records are not a security boundary against a
-program that can write to your files.
+permissions of your agent CLI. The hooks and the local records are not a security
+boundary against a program that can write to your files.
 
 ### Unattended mode
 
-`sessionStart` reads the first message of the session from `initialPrompt` and decides
-the mode of that session:
+The first message of a session decides its mode:
 
 ```text
 /sdlc-unattended [--reviewer-model ID] [--reviewer-effort LEVEL] [task]
@@ -774,17 +807,23 @@ the mode of that session:
 | `--reviewer-effort LEVEL` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Default: that of the session. |
 | Task | Everything else. Without it the agent asks for the task. Options after the first word of the task belong to the task. |
 
-- Claude Code gives the first message to `userPromptSubmitted`, not to `sessionStart`. The
-  mode is decided there by the same rule, also after `/clear`. The model is `opus`,
-  `sonnet`, `haiku` or `fable`, and `none` and `minimal` are not available.
-- In its window Copilot adds the text of the `sdlc-unattended` skill to the message. The
-  framework removes it again before it applies the rule.
-- A start without `initialPrompt` is attended. A resumed session is decided again from
-  the message that it is resumed with.
+- A resumed session is decided again from the message that it is resumed with.
 - The mode is saved with the session, so `status` and `resume` show it after a
   compaction. It is not saved anywhere else.
-- If a reviewer option is not valid, or Copilot refuses it when a review starts, that
+- If a reviewer option is not valid, or the CLI refuses it when a review starts, that
   review uses the model and effort of the session. The record gives the reason.
+
+<!-- for copilot -->
+GitHub Copilot CLI gives the first message to `sessionStart` as `initialPrompt`. A start
+without it is attended. In its window Copilot adds the text of the `sdlc-unattended` skill
+to the message, and the framework removes it before it applies the rule.
+<!-- end -->
+
+<!-- for claude -->
+In Claude Code the first message that you type decides, also after `/clear`. It reaches the
+framework through `userPromptSubmitted`. The model is `opus`, `sonnet`, `haiku` or `fable`, and the efforts `none` and `minimal` are not
+available.
+<!-- end -->
 
 ## Storage and limits
 

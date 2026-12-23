@@ -16,7 +16,7 @@ permission still comes from the launch prompt.
 
 | Part | Module | Section |
 |---|---|---|
-| The command, the mode of a session, receipts | `src/unattended.mjs`, `src/hooks.mjs` | [2](#2-how-a-run-starts) |
+| The command, the mode of a session, receipts | `src/unattended.mjs`, `src/hooks.mjs`, the [adapter](../claude-code-support/technical-design.md#1-one-adapter-for-each-host) of the agent CLI | [2](#2-how-a-run-starts) |
 | Review attempts, snapshots, verdicts | `src/doc-review.mjs`, `src/gate.mjs` | [3](#3-reviews) |
 | Specification changes during Coding | `src/doc-review.mjs`, `src/recovery.mjs` | [4](#4-specification-changes-during-coding) |
 | Approval from a review, and its proof | `src/decisions.mjs`, `src/authority.mjs`, `src/audit.mjs` | [5](#5-approval-from-a-review) |
@@ -60,6 +60,9 @@ a model, a file or a process lookup, so the same message always gives the same m
 
 ### 2.2 What the agent CLI passes on
 
+This is different for every agent CLI, so it is in the CLI's adapter. This section describes
+Copilot's, `src/host-copilot.mjs`.
+
 Copilot gives the first message to the `sessionStart` hook as `initialPrompt`. The text
 depends on how the session was started:
 
@@ -74,9 +77,9 @@ In a window the message arrives in one of two forms:
   skill's context, as its arguments.
 - Otherwise the whole message stands behind the texts of all the skills that it names.
 
-`typedMessage()` restores what the user typed from both forms, and `sessionMode()` then
-applies the rule of 2.1 to it. Text in any other form is taken as typed, so the mode
-stays off.
+`typedMessage()` of the adapter restores what the user typed from both forms, and
+`sessionMode()` then applies the rule of 2.1 to it. Text in any other form is taken as
+typed, so the mode stays off.
 
 The skill exists because Copilot's window refuses commands that it does not know. Its
 text decides nothing: it tells the agent to follow the mode that the framework

@@ -13,6 +13,12 @@ Everything here is implemented, except [section 17](#17-third-party-oss-trust-an
 [repository evidence](../repository-evidence/technical-design.md) and
 [tests and release](../public-readiness/technical-design.md).
 
+This document names the commands and files of GitHub Copilot CLI, for which the framework
+was first built. Everything that belongs to one agent CLI is in an adapter of its own, and
+no other part of the framework knows it. The
+[design for more than one agent CLI](../claude-code-support/technical-design.md#1-one-adapter-for-each-host)
+describes the adapters and how an installation gets only the text for its own CLI.
+
 ## 1. Design intent
 
 Design for every requirement, with the simplest mechanism that satisfies it.

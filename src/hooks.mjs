@@ -14,14 +14,13 @@ import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionSt
   docReviewStartupIsCurrent, extractDocReviewAttemptId, failOpenDocReviewAttempt,
   markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, persistSessionGeneration,
   readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, unattendedGuide, withSessionStartupLock } from './doc-review.mjs';
-import { isHostContinuation, sessionMode, typedMessage } from './unattended.mjs';
+import { sessionMode } from './unattended.mjs';
 
-// Copilot runs the session-start and first-prompt hooks together, and both update
+// A CLI can run the session-start and first-prompt hooks together, and both update
 // the session record. If either gave up, the session would silently start without
 // unattended mode or without the user's instruction. A busy disk can hold the lock for
 // a while. The time limits in assets/hooks/sdlc.json leave room for every wait.
 const SESSION_LOCK = { waitMs: 3000 };
-const HOST_ANSWER = /^\s*(?:User responded: )?The user is not available to respond\b/u;
 
 async function persistReceipt(store, input, captureProvenance) {
   object(input, ['sessionId', 'source', 'input', 'timestamp', 'pendingDecisionId', 'sourceRef'],
@@ -106,6 +105,7 @@ async function decideSessionMode(store, sessionId, settings, { startupToken, sou
   return context && await docReviewStartupIsCurrent(store, sessionId, startupToken) ? context : '';
 }
 
+const typedMode = (store, message) => sessionMode(typeof message === 'string' ? store.host.typedMessage(message) : undefined);
 const reviewerSettings = (store, settings) => ({ ...settings,
   models: store.host.reviewerModels, efforts: store.host.reviewerEfforts });
 
@@ -201,7 +201,7 @@ export async function handleHook(store, event, payload, options = {}) {
           return session;
         }, SESSION_LOCK);
       } else {
-        const settings = options.startup ?? sessionMode(payload?.initialPrompt);
+        const settings = options.startup ?? typedMode(store, payload?.initialPrompt);
         autoContext = await decideSessionMode(store, sessionId, reviewerSettings(store, settings), { startupToken, source });
       }
       return { additionalContext: `${BASE_CONTEXT(store.host)}${autoContext}` };
@@ -211,25 +211,24 @@ export async function handleHook(store, event, payload, options = {}) {
   if (event === 'userPromptSubmitted') {
     const prompt = normalized.prompt;
     requireThat(typeof prompt === 'string', 'HOOK', 'userPromptSubmitted requires the actual user prompt');
-    if (isHostContinuation(prompt)) return {};
+    if (store.host.isOwnMessage(prompt)) return {};
     if (options.rejectScheduled && await isScheduledPrompt(store, prompt)) {
       return { additionalContext: 'AI SDLC: this text was scheduled by an agent, so it is not recorded as a message of the user and approves nothing.' };
     }
     const timestamp = typeof normalized.timestamp === 'number' ?
       new Date(normalized.timestamp).toISOString() :
       normalized.timestamp ?? now(store.clock);
-    await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: typedMessage(prompt), timestamp },
+    await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: store.host.typedMessage(prompt), timestamp },
       'supported-input-hook');
     const { awaitsFirstMessage: awaited } = await readJson(store.sessionPath(sessionId));
-    const context = awaited && await decideSessionMode(store, sessionId, reviewerSettings(store, sessionMode(prompt)),
+    const context = awaited && await decideSessionMode(store, sessionId, reviewerSettings(store, typedMode(store, prompt)),
       { startupToken: awaited.token, source: awaited.source, firstMessage: true });
     return context ? { additionalContext: context.trim() } : {};
   }
   if (event === 'postToolUse' && normalized.toolName === 'ask_user') {
     const result = normalized.toolResult?.textResultForLlm ?? normalized.toolResult?.text_result_for_llm;
     requireThat(typeof result === 'string', 'HOOK', 'Unsupported ask_user response payload; use a plain user prompt instead');
-    // Without a person, Copilot answers the question itself. That is not user input.
-    if (HOST_ANSWER.test(result) || isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId))) return {};
+    if (store.host.isOwnAnswer(result) || isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId))) return {};
     await persistReceipt(store, { sessionId, source: 'ask_user', input: result },
       'supported-input-hook');
     return {};

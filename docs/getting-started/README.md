@@ -5,7 +5,7 @@ where to go next.
 
 ## What you need
 
-- GitHub Copilot CLI, or [Claude Code](../installation/claude-code.md)
+- An agent CLI that the framework supports, and that works on your computer
 - Node.js 22 or later, with npm
 - Git
 - Windows, macOS or Linux
@@ -15,24 +15,43 @@ system.
 
 ## Install
 
+<!-- for copilot -->
+For GitHub Copilot CLI:
+
 ```sh
 npx ai-sdlc-framework@latest install
 npx ai-sdlc-framework@latest doctor
 ```
+<!-- end -->
 
-`doctor` should report `"installed": true` and no findings. Close and restart Copilot,
-so that it loads the new instructions, skills and hooks. For Claude Code, add
-`--host claude` to both commands.
+<!-- for claude -->
+For Claude Code:
+
+```sh
+npx ai-sdlc-framework@latest install --host claude
+npx ai-sdlc-framework@latest doctor --host claude
+```
+<!-- end -->
+
+`doctor` should report `"installed": true` and no findings. Close and restart your agent
+CLI, so that it loads the new instructions, skills and hooks.
 
 ## Your first task
 
-Create an empty Git repository without a remote and start Copilot in it:
+Create an empty Git repository without a remote:
 
 ```sh
 git init hello-sdlc
 cd hello-sdlc
-copilot
 ```
+
+<!-- for copilot -->
+Start GitHub Copilot CLI in it with `copilot`.
+<!-- end -->
+
+<!-- for claude -->
+Start Claude Code in it with `claude`.
+<!-- end -->
 
 Enter this prompt:
 
@@ -42,16 +61,16 @@ and explain the observable acceptance conditions. Do not push, open a PR,
 install dependencies, change provider settings, or deploy anything.
 ```
 
-Copilot should ask or state what the example has to do and how you can tell that it
+The agent should ask or state what the example has to do and how you can tell that it
 works, and wait for your approval. If it does, the framework is active. Stop here, or
 approve the requirements and continue with the test plan.
 
-### If Copilot starts coding at once
+### If the agent starts coding at once
 
-- Restart Copilot. A session that was open during the installation does not know the
+- Restart your agent CLI. A session that was open during the installation does not know the
   framework.
-- Run `doctor` again. If you use `COPILOT_HOME` or `--home`, check that Copilot uses the
-  same folder.
+- Run `doctor` again. If you chose another home folder, check that your agent CLI uses the
+  same one.
 - Ask for a development task, not a question. The framework stays out of plain
   questions.
 - Look for conflicting rules in your repository's own instructions.
@@ -61,16 +80,16 @@ what you expected and saw. Leave out private conversations and logs.
 
 ## Work on your own project
 
-Start Copilot in your repository and describe the change you want. The normal path is:
+Start your agent CLI in your repository and describe the change you want. The normal path is:
 
-**Requirements → Test Plan → Technical Design → Coding → local tests → `/review`**
+**Requirements → Test Plan → Technical Design → Coding → local tests → review**
 
-You approve each step before the next one starts. You can also tell Copilot to skip or
+You approve each step before the next one starts. You can also tell the agent to skip or
 reorder a step. That does not turn missing tests into passed ones, and it grants no
 permission to push or deploy.
 
 The framework writes these documents into your repository. Its records of approvals and
-test results stay in Copilot's home folder on your machine.
+test results stay in the home folder of your agent CLI, on your machine.
 
 ## Next steps
 

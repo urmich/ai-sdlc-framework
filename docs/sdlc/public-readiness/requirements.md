@@ -392,7 +392,9 @@ instead of relying on the developer's Windows machine.
 
 ### FR-209: Organize documentation by audience and topic
 
-Separate product documentation from internal development records.
+Separate product documentation from internal development records. Text that only the users
+of one agent CLI need is marked, so that an installation contains no text for another one
+([FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own)).
 
 **Definition of Done**
 

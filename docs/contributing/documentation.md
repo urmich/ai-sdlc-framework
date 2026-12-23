@@ -24,6 +24,15 @@ GitHub address.
 - Do not name a framework version, because the page outlives it. Link to
   [Releases](https://github.com/urmich/ai-sdlc-framework/releases) or use `@latest`.
 
+## Text for one agent CLI
+
+An installation contains the text for its own agent CLI only. In a page for all readers, say
+"the agent" or "your agent CLI". Put what only one CLI needs into a part of its own: a line
+`<!-- for NAME -->` before it and a line `<!-- end -->` after it. NAME is the `id` of the CLI's
+adapter in `src/`, or `repository` for text that helps to choose a CLI and is not installed.
+
+GitHub and npm show all parts. A test fails if an installed page mentions another CLI.
+
 ## What the check verifies
 
 ```sh
@@ -34,7 +43,7 @@ node scripts/check-docs.mjs
   full GitHub addresses of files in this repository.
 - Every topic can be reached from the main README.
 - Reader pages do not link to files that are not shipped.
-- The *Package facts* in the installation guide match `package.json` and the archives.
+- The *Package facts* in the installation overview match `package.json` and the archives.
 - No page names an old version or claims more than the packages contain.
 - Each feature in `docs/sdlc` has exactly its three documents.
 

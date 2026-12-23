@@ -10,6 +10,11 @@ run.
 
 ## 1. Approach and limits
 
+These tests use GitHub Copilot CLI's commands and files, unless a row says otherwise. The
+[test plan for Claude Code](../claude-code-support/test-plan.md) covers what differs for
+another agent CLI. Its T-250 checks for each of them that an installation works alone and
+mentions no other one.
+
 Keep validation short: observe this framework's own development and run small
 deterministic checks over files, Git metadata, and CLI contracts. No separate
 product, simulated development project, scripted AI sessions, model-judged

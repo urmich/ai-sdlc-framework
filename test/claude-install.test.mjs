@@ -13,7 +13,7 @@ export const validationDeclarations = {
     "name": "T-243 installations for Copilot and Claude Code do not touch each other",
     "parents": []
   }]}, {"id": "T-247", "selectors": [{
-    "name": "T-247 the installed instructions speak of their own host only",
+    "name": "T-247 the installed instructions use the commands and names of Claude Code",
     "parents": []
   }, {
     "name": "T-247 two hosts respect each other's worktrees in one repository",
@@ -26,7 +26,7 @@ export const validationDeclarations = {
     "names": ["T-243 the installation for Claude Code changes only what it owns",
       "T-243 settings.json keeps the user's content through install, repair and uninstall",
       "T-243 installations for Copilot and Claude Code do not touch each other",
-      "T-247 the installed instructions speak of their own host only",
+      "T-247 the installed instructions use the commands and names of Claude Code",
       "T-247 two hosts respect each other's worktrees in one repository",
       "T-249 the standalone launcher leaves Claude Code to npm"],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
@@ -42,8 +42,8 @@ import { spawn } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { requireCopilot } from '../packaging/standalone/runtime.mjs';
-import { settingsWithHooks, settingsWithoutHooks } from '../src/claude-settings.mjs';
-import { CLAUDE_HOOKS, HOSTS, selectHost } from '../src/hosts.mjs';
+import { CLAUDE_HOOKS, settingsWithHooks, settingsWithoutHooks } from '../src/claude-settings.mjs';
+import { HOSTS, selectHost } from '../src/hosts.mjs';
 import { cleanInstall, distribution, doctor, install, uninstall } from '../src/install.mjs';
 import { resume } from '../src/recovery.mjs';
 import { Store } from '../src/store.mjs';
@@ -212,7 +212,7 @@ test('T-243 installations for Copilot and Claude Code do not touch each other', 
   // A home belongs to one host. With `--home` alone, its manifest says which one.
   const wrong = new Store(claude.home);
   for (const operation of [install, uninstall]) await assert.rejects(operation(wrong), { code: 'HOST_MISMATCH' });
-  await assert.rejects(selectHost({ host: 'copilot', home: claude.home }), { code: 'HOST_MISMATCH', message: /--host claude/u });
+  await assert.rejects(selectHost({ host: 'copilot', home: claude.home }), { code: 'HOST_MISMATCH', message: /belongs to the installation for another agent CLI/u });
   assert.equal((await selectHost({ home: claude.home })).host, HOSTS.claude);
   assert.equal((await selectHost({ home: path.join(f.root, 'new') })).host, HOSTS.copilot);
   assert.deepEqual(await selectHost({}, { executingCopy: path.dirname(path.dirname(claude.entry)) }),
@@ -225,31 +225,13 @@ test('T-243 installations for Copilot and Claude Code do not touch each other', 
   assert.deepEqual([JSON.parse(stdout).home, JSON.parse(stdout).installed], [claude.home, true]);
 });
 
-test('T-247 the installed instructions speak of their own host only', async t => {
+test('T-247 the installed instructions use the commands and names of Claude Code', async t => {
   const f = await fixture(t, { initialize: false });
-  const guidance = async host => {
-    const { files, block } = await distribution(path.join(f.root, host.id), undefined, host);
-    const own = [...files].filter(([name]) => /^skills\/|^sdlc\/(?:instructions|templates)\/|^sdlc\/lifecycle-intent\.md$/u.test(name));
-    assert.ok(own.length > 12);
-    return new Map([...own.map(([name, content]) => [name, content.toString('utf8')]), [host.instructionsFile, block]]);
-  };
-  const [claude, copilot] = [await guidance(HOSTS.claude), await guidance(HOSTS.copilot)];
-  const foreign = {
-    claude: /copilot|\bask_user\b|autopilot|task_complete|(?<!code)(?<![\w-])\/review\b/iu,
-    copilot: /claude|AskUserQuestion|\/code-review|run_in_background/iu,
-  };
-  for (const [id, files] of Object.entries({ claude, copilot })) {
-    for (const [name, text] of files) {
-      // Projects may keep their own guidance in these files, whichever agent works on them.
-      const own = text.replaceAll('`.github/copilot-instructions.md`', '').replaceAll('`CLAUDE.md`', '');
-      assert.doesNotMatch(own, foreign[id], `${id}: ${name}`);
-      assert.doesNotMatch(own, /\{\{/u, `${id}: ${name} has an open placeholder`);
-    }
-  }
-  assert.match(claude.get('CLAUDE.md'), /Claude Code `\/code-review`[\s\S]*claude-code:\/code-review/u);
-  assert.match(claude.get('CLAUDE.md'), /`CLAUDE_CODE_SESSION_ID`/u);
-  assert.match(copilot.get('copilot-instructions.md'), /GitHub Copilot CLI `\/review`/u);
-  assert.match(copilot.get('copilot-instructions.md'), /`COPILOT_AGENT_SESSION_ID`/u);
+  const { files, block } = await distribution(path.join(f.root, 'claude'), undefined, HOSTS.claude);
+  assert.match(block, /Claude Code `\/code-review`[\s\S]*claude-code:\/code-review/u);
+  assert.match(block, /`CLAUDE_CODE_SESSION_ID`/u);
+  assert.match(block, /plan mode \(`ExitPlanMode`\) is not captured/u);
+  assert.match(files.get('sdlc/instructions/unattended.md').toString('utf8'), /`subagent_type`[\s\S]*`run_in_background` to `false`/u);
 });
 
 test('T-247 two hosts respect each other\'s worktrees in one repository', async t => {

@@ -57,8 +57,8 @@ node scripts/test-runner.mjs targeted --name "^T-PRD048 " test/public-readiness-
 - **A new test runs on pull requests.** Do not add it to the critical profile because it is
   fast or a unit test. `AGENTS.md` and `.github/testing-policy.md` in the repository explain the
   choice.
-- **Use a folder of your own** under `.test-data`. Never use your real Copilot or Claude Code
-  home, a global npm folder, a provider setting or a published release.
+- **Use a folder of your own** under `.test-data`. Never use the real home of
+  your agent CLI, a global npm folder, a provider setting or a published release.
 - **Do not share state.** Test files run in parallel in separate processes. Tests in one file run
   one after the other, because they may share environment variables.
 - **Skip honestly.** If a tool or system is missing, report `NotRun` with the reason. Never turn
@@ -73,24 +73,31 @@ npm run package:artifact
 npm run verify:package
 ```
 
-### Copilot CLI and Claude Code sessions
+### Sessions in the real agent CLI
 
-`test/copilot-cli` runs the packaged framework inside the real GitHub Copilot CLI, and
-`test/claude-cli` inside the real Claude Code:
+These tests run the packaged framework inside a real agent CLI.
+
+<!-- for copilot -->
+GitHub Copilot CLI:
 
 ```sh
 cd test/copilot-cli
 node --test session.test.mjs
 ```
+<!-- end -->
+
+<!-- for claude -->
+Claude Code:
 
 ```sh
 cd test/claude-cli
 node --test session.test.mjs
 ```
+<!-- end -->
 
-Each takes about two minutes and needs Git and access to the npm registry. The first
+Each folder has only its own agent CLI, so it also shows that no other one is needed. Each takes about two minutes and needs Git and access to the npm registry. The first
 run downloads the version pinned in that folder. Everything is installed under
-`.test-data`, never in your own Copilot or Claude Code home. Both play the same steps,
+`.test-data`, never in your own home folder. All play the same steps,
 from `test/cli-sessions/journey.mjs`.
 
 No subscription, sign-in or AI model is involved. A script plays the model: it answers
@@ -109,10 +116,17 @@ pull request that it was asked to open.
 
 CI runs them for every pull request, with the same versions on every system. To move to
 a newer version, change it in the `package.json` of that folder, run
-`npm install --package-lock-only` there and commit both files. For Claude Code, also
-change `CLAUDE_TESTED_VERSION` in `src/hosts.mjs`. For Copilot, first check that
+`npm install --package-lock-only` there and commit both files.
+
+<!-- for copilot -->
+For Copilot, first check that
 [Copilot CLI starts on Intel Macs again](https://github.com/github/copilot-cli/issues/5782):
 versions 1.0.128 and 1.0.129 do not.
+<!-- end -->
+
+<!-- for claude -->
+For Claude Code, also change `CLAUDE_TESTED_VERSION` in `src/host-claude.mjs`.
+<!-- end -->
 
 ## Complete hosted PR gate
 
@@ -132,7 +146,7 @@ The jobs behind `All tests passed`:
 | `Freeze source candidate` | Checks the source, builds the package once and divides the tests into parts |
 | `Linux x64 units`, then `Linux x64 tests`, and the same for Windows, Apple silicon and Intel Mac | Run all tests that apply to the system, with that package |
 | `Minimum supported Node compatibility` | Checks that the framework works on the oldest supported Node |
-| `Copilot CLI`, `Claude Code` | Run the [sessions above](#copilot-cli-and-claude-code-sessions) |
+| One job for each agent CLI, with its name | Runs the [sessions above](#sessions-in-the-real-agent-cli) |
 
 - A missing tool, a missing job, an unexpected skip or a cancelled run fails the check.
 - A new push cancels the run of the previous one.

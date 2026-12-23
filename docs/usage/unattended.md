@@ -1,44 +1,62 @@
 # Run unattended
 
-In unattended mode Copilot takes one task to a **draft pull request** while you do
+In unattended mode the agent takes one task to a **draft pull request** while you do
 something else. Independent reviewers check each document and the code in place of your
 approvals. You review and merge the draft.
 
-To run a session unattended, start it with `/sdlc-unattended`:
-
-```sh
-copilot --autopilot --yolo -i "/sdlc-unattended"
-```
-
-Copilot opens and asks for the task. Type it, and leave the rest to the agent:
+To run a session unattended, start it with `/sdlc-unattended`. The agent asks for the task.
+Type it, and leave the rest to the agent:
 
 ```text
 Add CSV export to the monthly report page and open a draft PR against main.
 ```
 
-From a script or scheduler, give the command and the task together:
+From a script or scheduler, give the command and the task together.
+
+<!-- for copilot -->
+**With GitHub Copilot CLI**
+
+```sh
+copilot --autopilot --yolo -i "/sdlc-unattended"
+```
 
 ```sh
 copilot --autopilot --yolo -p "/sdlc-unattended Add CSV export to the monthly report page and open a draft PR against main."
 ```
 
-In Claude Code, start with `claude --dangerously-skip-permissions` instead. See
-[what differs there](../installation/claude-code.md#run-unattended).
+| Part | What it does |
+| --- | --- |
+| `--autopilot` | Keeps Copilot working without waiting for you after each answer |
+| `--yolo` | Lets the agent run every command that your account can run |
+| `-i`, `-p` | Opens a window, or runs without one |
+<!-- end -->
+
+<!-- for claude -->
+**With Claude Code**
+
+```sh
+claude --dangerously-skip-permissions "/sdlc-unattended"
+```
+
+```sh
+claude --dangerously-skip-permissions -p "/sdlc-unattended Add CSV export to the monthly report page and open a draft PR against main."
+```
+
+| Part | What it does |
+| --- | --- |
+| `--dangerously-skip-permissions` | Lets the agent run every command that your account can run. Claude Code asks you once to accept this, and refuses it for the administrator `root`. |
+| `-p` | Runs without a window |
+<!-- end -->
+
+**The agent can then run any command that your account can.** Use a container or virtual
+machine that holds only the credentials for the task, and
+[protect the target branch](#before-you-start).
 
 Run these commands in your repository, after you have
 [installed the framework](../installation/README.md). They are the same on macOS, Linux
 and Windows. On Windows, use PowerShell or Command Prompt: Git Bash turns a text that
 starts with `/` into a file path. The agent creates its own branch and worktree, so your
 checkout stays as it is.
-
-| Part | Belongs to | What it does |
-| --- | --- | --- |
-| `/sdlc-unattended` | The framework | Lets reviewers stand in for your approvals, in this session only |
-| `--autopilot` | Copilot | Keeps Copilot working without waiting for you after each answer |
-| `--yolo` | Copilot | Lets the agent run every command that your account can run |
-
-`--yolo` is powerful. Use a container or virtual machine that holds only the
-credentials for the task, and [protect the target branch](#before-you-start).
 
 ![Unattended mode: the five reviews between a requirement and a draft PR](../images/ai-sdlc-framework-unattended.svg)
 
@@ -54,13 +72,21 @@ session asks for your approval at each step, even one that runs at the same time
 | `Add CSV export …` | You approve each step |
 | `Explain what /sdlc-unattended does` | You approve each step |
 
-- **It works in an open Copilot window too.** Type `/new`, then `/sdlc-unattended` with
-  or without the task.
-- **The mode stays for the whole session,** also after Copilot compacts a long
-  conversation. If you type the command later in a session, nothing changes.
+- **It works in an open window too.** Start a new conversation there, then type
+  `/sdlc-unattended` with or without the task.
+- **The mode stays for the whole session,** also after a long conversation was
+  compacted. If you type the command later in a session, nothing changes.
 - **Nothing is saved for other sessions.** There is nothing to switch off. A session
   that you [resume](#resume-or-take-over) asks for approvals again, unless you resume it
   with the command.
+
+<!-- for copilot -->
+In GitHub Copilot CLI, `/new` starts a new conversation.
+<!-- end -->
+
+<!-- for claude -->
+In Claude Code, `/clear` starts a new conversation.
+<!-- end -->
 
 The framework reads the first message itself when the session starts. The AI model does
 not decide the mode, and nothing that happens later in the session changes it.
@@ -143,38 +169,65 @@ tickets can contain instructions that nobody approved.
 
 ### Useful options
 
-These belong to Copilot. Put them before `-i` or `-p`:
+<!-- for copilot -->
+**Options of GitHub Copilot CLI.** Put them before `-i` or `-p`:
 
-| Copilot option | Use it to |
+| Option | Use it to |
 | --- | --- |
 | `--max-ai-credits 500` | Limit what the run may spend |
 | `--max-autopilot-continues 100` | Let a long run continue more often than Copilot's default |
 | `--allow-tool` rules in place of `--yolo` | Allow less. A command outside the rules is denied and can stop the run. Copilot cannot allow `gh pr create` without `gh pr merge`. |
 
-They can change between Copilot versions. See `copilot --help`.
+They can change between versions. See `copilot --help`.
+<!-- end -->
 
-These belong to the framework. Put them directly after `/sdlc-unattended`:
+<!-- for claude -->
+**Options of Claude Code.** Put them before the message:
 
-| Framework option | Use it to |
+| Option | Use it to |
+| --- | --- |
+| `--max-budget-usd 20` | Limit what the run may spend, together with `-p` |
+| `--permission-mode` and the `permissions` in `settings.json`, in place of `--dangerously-skip-permissions` | Allow less. A command that is not allowed is denied and can stop the run. |
+
+They can change between versions. See `claude --help`.
+<!-- end -->
+
+**Options of the framework.** Put them directly after `/sdlc-unattended`, for example
+`/sdlc-unattended --reviewer-effort high`:
+
+| Option | Use it to |
 | --- | --- |
 | `--reviewer-model <model>` | Choose the model of the reviewers |
 | `--reviewer-effort <level>` | Choose their reasoning effort: `low`, `medium`, `high`, `xhigh` or `max` |
 
-```sh
-copilot --autopilot --yolo -i "/sdlc-unattended --reviewer-effort high"
-```
+<!-- for claude -->
+In Claude Code the model is `opus`, `sonnet`, `haiku` or `fable`.
+<!-- end -->
 
 Without them, reviewers use the model and effort of the session. They also do so if they
 cannot run with your choice, and the record says that.
 
 ## Check on a run
 
-From your repository:
+Run these commands in your repository.
+
+<!-- for copilot -->
+With GitHub Copilot CLI:
 
 ```sh
 npx ai-sdlc-framework@latest worktree list
 npx ai-sdlc-framework@latest status --work-item "<id>" --session "<id>" --human
 ```
+<!-- end -->
+
+<!-- for claude -->
+With Claude Code:
+
+```sh
+npx ai-sdlc-framework@latest worktree list --host claude
+npx ai-sdlc-framework@latest status --host claude --work-item "<id>" --session "<id>" --human
+```
+<!-- end -->
 
 The first command shows each run with its folder, work item and session. The second
 shows its phase and next step. Leave out `--human` for the full record, with every
@@ -189,7 +242,7 @@ review and test.
 | You did not allow the next step | Do that step yourself, or resume and allow it. |
 | Local tests fail and the agent cannot fix them | Read the failure in `status`. Fix the cause, or resume with more guidance. |
 | A reviewer could not run, or its answer did not match the files | Read the reason in `status`, fix it and resume. |
-| A tool was denied, or Copilot reached its credit or continuation limit | Allow it or raise the limit, and resume. |
+| A tool was denied, or the run reached a limit that you set | Allow it or raise the limit, and resume. |
 
 ### How the running code is tested
 
@@ -214,18 +267,15 @@ follow that pull request afterwards.
 
 ## Resume or take over
 
-`worktree list` shows the folder of the run. Start Copilot there:
+`worktree list` shows the folder of the run. Start your agent CLI there:
 
-- **Continue unattended:** start the session with the command again.
-
-  ```sh
-  copilot --autopilot --yolo -p "/sdlc-unattended Resume the CSV export and open a draft PR against main."
-  ```
+- **Continue unattended:** start the session with the command again, for example
+  `/sdlc-unattended Resume the CSV export and open a draft PR against main.`
 
   Repeat what you allow, because the agent takes it only from the messages of the new
   session.
-- **Continue yourself:** run `copilot` and ask it to resume. You approve the remaining
-  steps.
+- **Continue yourself:** start an ordinary session and ask the agent to resume. You approve
+  the remaining steps.
 
 Finished work, results and open findings are kept in both cases.
 
@@ -237,23 +287,37 @@ Finished work, results and open findings are kept in both cases.
 3. Merge and deploy when you are satisfied. Neither happens automatically.
 
 Further changes need new local tests and a new code review. To have the framework
-check whether the pull request is ready to merge, ask Copilot for a sign-off. It needs
+check whether the pull request is ready to merge, ask the agent for a sign-off. It needs
 a [provider adapter](../integrations/provider-adapters.md).
 
 ## Free a branch or worktree
 
 A run reserves its branch and worktree, so that no other run overwrites its work. If
-the worktree or the Copilot home was deleted, free the branch. `worktree list` marks
-such an entry with `releasable: true`:
+the worktree or the home folder of the framework was deleted, free the branch.
+`worktree list` marks such an entry with `releasable: true`, and `worktree release`
+frees it.
+
+<!-- for copilot -->
+With GitHub Copilot CLI:
 
 ```sh
 echo '{"branch":"feature/csv-export"}' | npx ai-sdlc-framework@latest worktree release
 ```
+<!-- end -->
+
+<!-- for claude -->
+With Claude Code:
+
+```sh
+echo '{"branch":"feature/csv-export"}' | npx ai-sdlc-framework@latest worktree release --host claude
+```
+<!-- end -->
 
 To give up unfinished work, remove its worktree with `git worktree remove` and use
 `{"branch":"feature/csv-export","abandon":true}`. Only a person can do that. Neither
 command deletes a branch or a commit.
 
+<!-- for copilot -->
 ## Use your own harness
 
 The mode is not tied to Copilot's command line. A program that runs its own agent loop
@@ -285,8 +349,9 @@ can use it if it calls the framework's hooks.
 5. Load `copilot-instructions.md` and the `skills` folder from that home into your
    agent.
 
-**Limit:** the files are laid out for Copilot. A harness that starts reviewers or reports their answers in another form will find its
-reviews `Blocked`, not passed.
+**Limit:** the files are laid out for Copilot. A harness that starts reviewers or reports
+their answers in another form will find its reviews `Blocked`, not passed.
+<!-- end -->
 
 ## What the mode never does
 
@@ -295,7 +360,8 @@ reviews `Blocked`, not passed.
 - It never merges, marks a draft as ready, or changes branch protection.
 - It never accepts a missing or failed review as a pass.
 
-The agent follows these rules. Copilot's permissions and your Git host enforce them.
+The agent follows these rules. The permissions of your agent CLI and your Git host enforce
+them.
 
 Exact commands and records: [CLI reference](../reference/cli.md#automatic-reviews).
 Design and tests: [development records](https://github.com/urmich/ai-sdlc-framework/blob/main/docs/sdlc/auto-doc-review/requirements.md).

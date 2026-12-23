@@ -1567,7 +1567,7 @@ test('T-42 README documents cross-platform npm migration and complete maintenanc
   const readme = await fs.readFile('README.md', 'utf8');
   assert.ok(markdownLinks(readme).links.includes('docs/installation/README.md'),
     'README must link to the installation guide regardless of link wording');
-  const installation = await fs.readFile('docs/installation/README.md', 'utf8');
+  const installation = await fs.readFile('docs/installation/copilot-cli.md', 'utf8');
   const platforms = ['Windows', 'macOS', 'Linux'];
   const heading = text => installation.indexOf(`\n${text}\n`);
   const next = installation.indexOf('\n## ', heading('## Linux') + 1);

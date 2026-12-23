@@ -21,7 +21,6 @@ import { requirePublicationSourceObservation, selectedPublicationRepositoryURL,
 import { currentDeployment, publicationDestination, requireCurrentCandidateRevisions,
   requireCurrentDeployment,
   requireCurrentRepositoryEvidence } from './current-evidence.mjs';
-import { typedMessage } from './unattended.mjs';
 
 async function validatePublicationDecision(kind, effect, tx) {
   if (kind !== 'pr-publication' &&
@@ -100,7 +99,7 @@ export async function prepareDecision(store, input) {
       'Delegated approval is restricted to specification-phase transitions (requirements -> test-design -> technical-design -> coding)',
     );
   }
-  validateEffect(input.kind, input.effect, { strict: true });
+  validateEffect(input.kind, input.effect, { strict: true, host: store.host });
   const requestedId = input.id ? id(input.id) : null;
   requireThat(!requestedId || requestedId.length <= 94, 'INPUT',
     'Decision ID must leave room for the durable event prefix');
@@ -397,7 +396,7 @@ export async function applyDecision(store, input) {
     }
     receipt = await readJson(path.join(store.runtime, 'sessions', id(input.sessionId), 'receipts', `${id(input.receiptId)}.json`), { limit: LIMITS.record });
     requireThat(receipt.sessionId === input.sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
-      receipt.inputDigest === digest(typedMessage(input.input)), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
+      receipt.inputDigest === digest(store.host.typedMessage(input.input)), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
     requireThat(receipt.captureProvenance !== 'direct-uncredited', 'PROVENANCE',
       'Direct receipt capture is uncredited; use the actual supported user input hook');
   }
@@ -427,7 +426,7 @@ export async function applyDecision(store, input) {
       'PROVENANCE', 'Prepared decision is unavailable');
     const kind = preliminaryKind ?? existing?.kind;
     const effect = preliminaryEffect ?? existing?.effect;
-    validateEffect(kind, effect, { strict: !existing });
+    validateEffect(kind, effect, existing ? {} : { strict: true, host: store.host });
     if (!existing) {
       if (!isDelegated) {
         requireThat(receipt.captureProvenance === 'supported-input-hook', 'PROVENANCE',

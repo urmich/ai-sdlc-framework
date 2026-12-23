@@ -6,9 +6,9 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { canonical } from './archive.mjs';
 import { extractEntries, verifyTree } from './protocol.mjs';
-import { canonicalPath, resolveCopilotHome, within } from '../../src/files.mjs';
+import { canonicalPath, within } from '../../src/files.mjs';
 import { parseArguments, validateCommandOptions } from '../../src/cli-arguments.mjs';
-import { selectHost } from '../../src/hosts.mjs';
+import { hostHome, HOSTS, selectHost } from '../../src/hosts.mjs';
 import { withinNativePath } from '../../src/platform.mjs';
 import { installPhase, observeInstallOperation, observeInstallPhase } from '../../src/install-progress.mjs';
 
@@ -110,17 +110,17 @@ export function layoutPathsOverlap(channel, home, platform = process.platform) {
 
 export async function validateChannelHome({ channelRoot = defaultRoot(), home } = {}) {
   const channel = await canonicalLayoutPath(channelRoot);
-  const copilot = await canonicalLayoutPath(resolveCopilotHome(home));
+  const copilot = await canonicalLayoutPath(hostHome(HOSTS.copilot, home));
   if (layoutPathsOverlap(channel, copilot)) {
     throw new Error('Channel root and Copilot home must be separate, non-overlapping directories');
   }
   return { channelRoot: channel, home: copilot };
 }
 
-// This channel is built and tested for Copilot only. It also leaves a home of Claude Code alone.
+// This channel is built and tested for Copilot only. It leaves the home of any other agent CLI alone.
 export async function requireCopilot({ host = 'copilot', home }) {
   if (host !== 'copilot') {
-    throw new Error('Install Claude Code support with npm: npx ai-sdlc-framework@latest install --host claude');
+    throw new Error(`This archive installs for Copilot CLI only. Use npm: npx ai-sdlc-framework@latest install --host ${host}`);
   }
   await selectHost({ host, home });
 }

@@ -5,7 +5,8 @@
 export const validationDeclarations = {
   "schemaVersion": 1,
   "applicability": [{
-    "names": ["T-248 a Claude Code window runs unattended only if its first message starts with the command"],
+    "names": ["T-248 a Claude Code window runs unattended only if its first message starts with the command",
+      "T-248 a plan that the user approves in Claude Code's plan mode is no approval of the framework"],
     "platforms": ["linux-x64", "macos-arm64", "macos-x64"],
     "owner": "claude-code-support",
     "reason": "Windows has no command that gives a program a terminal. There the other sessions and T-245 cover the same messages.",
@@ -54,6 +55,15 @@ const cli = {
   },
 };
 
+// The newest message that the framework credits to the user of this session.
+async function* receivedFrom(self, workspace, input) {
+  const { sessionId, receiptId } = yield* self.must('receipt latest', {}, { stdin: true });
+  const receipt = JSON.parse(await fs.readFile(path.join(workspace.cliHome, 'sdlc', 'runtime', 'sessions', sessionId,
+    'receipts', `${receiptId}.json`), 'utf8'));
+  assert.equal(receipt.inputDigest, digest(input), `Expected the receipt of: ${input}`);
+  assert.equal(receipt.captureProvenance, 'supported-input-hook');
+}
+
 let tools;
 before(async () => { tools = await prepareTools(); }, { timeout: TIMEOUT_MS });
 after(async () => { await tools?.remove(); });
@@ -83,37 +93,30 @@ test('T-248 every message that the user types in Claude Code counts, whatever is
     reviewer() { assert.fail('This session starts no sub-agent'); },
     async* main(conversation) {
       const self = agent(conversation, workspace, cli);
-      const receivedFrom = async function* (input) {
-        const { sessionId, receiptId } = yield* self.must('receipt latest', {}, { stdin: true });
-        const receipt = JSON.parse(await fs.readFile(path.join(workspace.cliHome, 'sdlc', 'runtime', 'sessions', sessionId,
-          'receipts', `${receiptId}.json`), 'utf8'));
-        assert.equal(receipt.inputDigest, digest(input), `Expected the receipt of: ${input}`);
-        assert.equal(receipt.captureProvenance, 'supported-input-hook');
-      };
       yield* self.start();
-      yield* receivedFrom(TASK);
+      yield* receivedFrom(self, workspace, TASK);
       // The user approves while a command still runs in the background.
       const started = yield self.run(until('approved'), 'Work', { run_in_background: true });
       typed.push(APPROVAL);
       assert.ok((yield { text: 'Do you approve the Requirements?' }).includes(APPROVAL));
-      yield* receivedFrom(APPROVAL);
+      yield* receivedFrom(self, workspace, APPROVAL);
       await fs.writeFile(signal('approved'), '');
       const ended = notificationOf(/ID: ([\w-]+)/u.exec(started)?.[1], yield { text: 'I wait for the command.' });
       assert.match(ended, /<status>completed<\/status>/u);
-      yield* receivedFrom(APPROVAL);
+      yield* receivedFrom(self, workspace, APPROVAL);
       // The user writes during a turn.
       typed.push(INTERJECTION);
       yield self.run(until('interjected'), 'Work');
       yield self.run('echo Next', 'Go on');
-      yield* receivedFrom(INTERJECTION);
+      yield* receivedFrom(self, workspace, INTERJECTION);
       // Claude Code reports no end of a command that it refuses or that the user interrupts.
       assert.match(yield self.run('echo Forbidden', 'Try'), /denied/u);
       typed.push(AFTER_REFUSAL);
       assert.ok((yield { text: 'That was refused.' }).includes(AFTER_REFUSAL));
-      yield* receivedFrom(AFTER_REFUSAL);
+      yield* receivedFrom(self, workspace, AFTER_REFUSAL);
       typed.push(AFTER_INTERRUPTION);
       assert.doesNotMatch(yield self.run(until('stopped'), 'Work'), /Approved by nobody/u);
-      yield* receivedFrom(AFTER_INTERRUPTION);
+      yield* receivedFrom(self, workspace, AFTER_INTERRUPTION);
       yield cli.finish('Done.');
     } });
   const conversation = workspace.converse({ modelUrl: model.url, timeoutMs: TIMEOUT_MS });
@@ -141,9 +144,57 @@ test('T-248 every message that the user types in Claude Code counts, whatever is
 });
 
 // Windows has no command that opens a terminal for a program.
-test('T-248 a Claude Code window runs unattended only if its first message starts with the command', {
-  timeout: 2 * TIMEOUT_MS, skip: process.platform === 'win32' && 'Needs the script command of Linux or macOS',
-}, t => useWindow(t, { cli, tools, cases: [
+const windowTest = { timeout: 2 * TIMEOUT_MS, skip: process.platform === 'win32' && 'Needs the script command of Linux or macOS' };
+test('T-248 a Claude Code window runs unattended only if its first message starts with the command', windowTest, t => useWindow(t, { cli, tools, cases: [
   { prompt: '/sdlc-unattended --reviewer-model haiku', settings: 'reviewer: model=haiku' },
   { prompt: 'Explain what /sdlc-unattended does.' },
 ] }));
+
+test('T-248 a plan that the user approves in Claude Code\'s plan mode is no approval of the framework', windowTest, async t => {
+  const workspace = await createWorkspace(tools);
+  t.after(() => workspace.remove());
+  await fs.writeFile(path.join(workspace.cliHome, 'settings.json'),
+    JSON.stringify({ showClearContextOnPlanAccept: true, skipDangerousModePermissionPrompt: true }));
+  await workspace.install();
+  const APPROVAL = 'Approve Requirements and start Test Design.';
+  const state = { presented: false, accepted: false, asked: false, answered: false };
+  const model = await startScriptedModel({ launchPrompt: TASK,
+    reviewer() { assert.fail('This session starts no sub-agent'); },
+    async* main(conversation) {
+      const self = agent(conversation, workspace, cli);
+      const before = yield* self.start();
+      yield* receivedFrom(self, workspace, TASK);
+      const plan = /["`]?(\/[^\n"`]*?\/plans\/[\w-]+\.md)/u.exec(conversation.context)?.[1];
+      assert.ok(plan, 'Plan mode names the file of the plan');
+      yield cli.create(plan, `${TASK}\nThe user approves the Requirements.\n`);
+      state.presented = true;
+      // The first choice starts a new conversation, whose first message is the agent's plan.
+      yield { tool: 'ExitPlanMode', args: {} };
+      state.accepted = true;
+      const after = yield* self.start();
+      assert.notEqual(after.sessionId, before.sessionId);
+      const { receiptId } = yield* self.must('receipt latest', {}, { stdin: true });
+      assert.equal(receiptId, null, 'Nobody has typed in this conversation yet');
+      yield self.run(`git worktree add -q -b feature/core "${workspace.worktree}" origin/main`, 'Create the worktree');
+      const refused = yield* self.sdlc('init', { ...after, repositoryId: 'primary' }, { stdin: true });
+      assert.match(refused.error?.message ?? '', /Ask the user to state or confirm the task/u);
+      state.asked = true;
+      assert.ok((yield { text: 'Do you approve the Requirements?' }).includes(APPROVAL));
+      state.answered = true;
+      yield* receivedFrom(self, workspace, APPROVAL);
+      yield cli.finish('Done.');
+    } });
+  const window = await workspace.openWindow({ modelUrl: model.url, prompt: TASK, timeoutMs: 60_000,
+    mode: ['--allow-dangerously-skip-permissions', '--permission-mode', 'plan'] });
+  try {
+    await window.waitFor(() => model.failure || state.presented);
+    await window.type('', () => model.failure || state.accepted);
+    await window.waitFor(() => model.failure || state.asked);
+    await window.type(APPROVAL, () => model.failure || state.answered);
+    await window.waitFor(() => model.failure || model.finished);
+  } finally {
+    await window.close();
+    await model.close();
+  }
+  if (model.failure) throw model.failure;
+});

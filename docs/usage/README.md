@@ -1,17 +1,15 @@
 # Usage
 
-Describe the change you want in Copilot. The framework leads the work through
-Requirements, Test Plan, Technical Design, Coding, local tests and review. It is the same
-in [Claude Code](../installation/claude-code.md#work-with-it), except that the review
-there is `/code-review`.
+Describe the change you want to the agent. The framework leads the work through
+Requirements, Test Plan, Technical Design, Coding, local tests and review.
 
 ## Choose how much you approve
 
 | | Attended (default) | [Unattended](unattended.md) |
 | --- | --- | --- |
-| How it starts | You describe the task in a Copilot session | The first message of the session starts with `/sdlc-unattended` |
+| How it starts | You describe the task in a session | The first message of the session starts with `/sdlc-unattended` |
 | Who approves each phase | You | An independent review of each document |
-| Who reviews the code | Copilot `/review`, and you confirm the result | An independent reviewer |
+| Who reviews the code | The built-in review of your agent CLI, and you confirm the result | An independent reviewer |
 | Who tests the running code | The agent, when you permit it | The agent: locally, or in DEV if you allowed it |
 | Where it stops | Where you decide | At a draft PR, if you allowed one |
 | Who merges and deploys beyond DEV | You | You |
@@ -27,16 +25,20 @@ the task is small, clear and can wait for your review.
 3. **Technical Design.** It says what will change and why. You approve.
 4. **Coding.** The agent writes code and tests, and runs the planned local tests, unit
    tests first.
-5. **Review.** You start `/review`. Findings are fixed, tested and reviewed again.
+5. **Review.** You start the built-in review. Findings are fixed, tested and reviewed again.
 6. **Delivery.** You permit the push, the pull request or a deployment, one by one or
    together.
 
-The three documents are saved in your repository. To see where a task stands, ask
-Copilot, or run:
+<!-- for copilot -->
+In GitHub Copilot CLI the built-in review is `/review`.
+<!-- end -->
 
-```sh
-npx ai-sdlc-framework@latest status --work-item "<id>" --human
-```
+<!-- for claude -->
+In Claude Code the built-in review is `/code-review`.
+<!-- end -->
+
+The three documents are saved in your repository. To see where a task stands, ask the
+agent.
 
 ### Say what you want to change
 
@@ -62,7 +64,7 @@ Every change to the code, the tests or the plan needs the tests and the review a
 ## Pull requests and deployments
 
 A draft PR and a PR that is ready to merge are different things. A draft may say that a
-test failed or could not run. Before you merge, you can ask Copilot for a sign-off: it
+test failed or could not run. Before you merge, you can ask the agent for a sign-off: it
 checks the review, the tests, open cleanup and your provider's checks. A sign-off needs
 a [provider adapter](../integrations/README.md).
 
@@ -75,12 +77,12 @@ somebody confirms the removal.
 
 ## Continue later
 
-Start Copilot in the same worktree and say "Resume the CSV export". The agent reads the
+Start your agent CLI in the same worktree and say "Resume the CSV export". The agent reads the
 records, checks what changed since and continues at the next open step. Before it
 repeats a remote action, it looks up whether the first one took effect.
 
 If the agent cannot find the work, check that you are on the same branch and use the
-same Copilot home folder.
+same home folder.
 
 ## More
 

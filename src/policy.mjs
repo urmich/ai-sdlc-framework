@@ -1,4 +1,4 @@
-import { HOSTS } from './hosts.mjs';
+import { DEFAULT_HOST } from './hosts.mjs';
 import { PHASES, digest, object, choice, requireThat, strings, text } from './core.mjs';
 import { activeEvents, applicableOverride, assurancePending, currentCycle, hasEnvironmentGrant, hasStagingCompletion, hasStageCompletion, matchesScope, permissionMatches, phaseAuthority, reviewPassed, stagePassed } from './authority.mjs';
 import { evaluateReadiness, publicationAuthority } from './pr.mjs';
@@ -216,7 +216,7 @@ export function evaluatePolicy(state, action, {
   environmentResolution,
   delegatedProvenance,
   automaticInputsCurrent = false,
-  reviewCommand = HOSTS.copilot.reviewCommand,
+  reviewCommand = DEFAULT_HOST.reviewCommand,
 } = {}) {
   validateAction(action);
   const resolution = environmentResolution ??
