@@ -72,7 +72,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-      statuses: read
+      checks: read
       pull-requests: read
     steps:
       - name: Reject invalid release entry before checking out or executing selected source

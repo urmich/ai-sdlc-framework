@@ -15,9 +15,8 @@ evidence files of a release.
 change
   -> local gate: 27 checks, no tools except Node and Git
   -> pull request: all tests on 4 systems, with one package built once
-       -> required check "Native producer completeness"
-       -> optional observer on the default branch -> framework/* statuses
-  -> merge (maintainer)
+       -> required checks "All tests passed" and "Requirements coverage"
+  -> approval of the owner -> merge
   -> release (started by hand)
        -> build once -> test on 4 systems -> seal -> GitHub draft -> npm -> public
        -> test the public files -> completion evidence
@@ -26,10 +25,10 @@ change
 | Part | Code |
 | --- | --- |
 | Test inventory, profiles and runner | `scripts/validation-inventory.mjs`, `test-profiles.mjs`, `test-runner.mjs`, `test-worker.mjs`, `test-scheduling.mjs`, `test-budget.mjs` |
-| Tests on the four systems | `scripts/native-validation.mjs`, `native-components.mjs`, `native-toolchain.mjs`, `.github/workflows/ci.yml` |
+| Tests on the four systems | `scripts/ci.mjs`, `native-validation.mjs`, `native-toolchain.mjs`, `.github/workflows/ci.yml`, `native-tests.yml`, `copilot-cli.yml` |
 | Evidence and readiness, also for other projects | `src/evidence.mjs`, `validation-readiness.mjs`, `validation-report.mjs`, `validation-evidence.mjs`, `validation-catalog.mjs` |
-| Requirements coverage in the pull request | `src/coverage.mjs`, `coverage-cli.mjs` |
-| Trusted observer | `scripts/pr-observer.mjs`, `pr-readiness.mjs`, `github-readiness-host.mjs`, `.github/workflows/pr-readiness.yml`, `coverage-metadata.yml`, `pr-policy-refresh.yml` |
+| Requirements coverage in the pull request | `src/coverage.mjs`, `coverage-cli.mjs`, `.github/workflows/coverage.yml` |
+| Merge rules | `.github/rulesets/`, `.github/CODEOWNERS`, `scripts/workflow-policy.mjs` |
 | Packages | `scripts/package.mjs`, `package-platforms.mjs`, `packaging/` |
 | Release | `.github/workflows/release.yml`, `npm-publish.yml`, `release-acceptance.yml`, `scripts/release-*.mjs`, `npm-handoff.mjs`, `publish-release.mjs`, `accept-release.mjs` |
 
@@ -118,60 +117,91 @@ results are split into pages with digests. Nothing is cut off silently.
 
 ## 4. Pull requests
 
-### 4.1 Producer jobs
+Two rules decide how this repository uses CI:
 
-`ci.yml` runs when a pull request is opened, reopened, marked as ready or gets a new commit, also from
-forks. It has read-only permission and no secrets.
+1. **No duplicate flows.** Every question, such as "did the tests pass?", is answered in one place.
+2. **GitHub first.** Where GitHub offers a supported function, it is used instead of code of our own.
+   Our own code does only what GitHub cannot know: which tests must exist, and whether the reports
+   really show that each of them ran.
 
-An edit of the title or description does not start it, and neither does a change of the target branch.
-GitHub looks for a required check only in the newest run of a workflow. A run without tests would
-therefore either hide the last result or replace it.
+| Question | Answered by |
+| --- | --- |
+| Did everything pass? | GitHub's required check `All tests passed` |
+| Did every planned test really run? | The last step of the same check, `scripts/ci.mjs verify` |
+| Does the description match the documents? | GitHub's required check `Requirements coverage` |
+| Did the owner approve this version? | GitHub's approval rule with `CODEOWNERS` |
+| Are all conversations resolved? | GitHub's rule for conversations |
+| Is the result still current? | GitHub binds a check to its commit, and requires a branch that is up to date with `main` |
+| Which run counts after a new push? | GitHub's `concurrency` cancels the older run |
 
-1. **Classify.** The first job records the event, the commits and whether the tests must run. The observer
-   (4.2) uses this record.
-2. **Freeze.** One job checks the source and builds the package.
-3. **Test.** Jobs on Linux, Windows, Apple silicon and Intel Mac download this package by its digest.
-   The unit tests of a system run before its other tests. Each system has several jobs. The
-   assignment is calculated from the inventory, so that every test runs in exactly one of them.
+### 4.1 Tests
+
+`ci.yml` runs when a pull request is opened, reopened or gets a new commit, also from forks. It has
+read-only permission and no secrets.
+
+```text
+minimum-node, copilot-cli --------------------------------------+
+source -> units on each system -> other tests on that system ---+-> All tests passed
+```
+
+1. **Freeze.** `source` checks the source, builds the package once and divides the tests into parts.
+2. **Units.** Linux, Windows, Apple silicon and Intel Mac download this package by its ID and digest,
+   and run their unit tests.
+3. **Other tests.** When the units of a system passed, three jobs share its other tests. The slowest
+   tests are spread first. Tests that depend on each other stay together. Every test belongs to
+   exactly one part.
 4. **Homebrew.** Each Mac runs a real installation, upgrade and removal with a Homebrew of its own,
    in a short path that the job creates and removes. A real system installation is never used.
 5. **Minimum Node.** One job runs the local gate on the oldest supported version.
-6. **Complete.** `Native producer completeness` passes only if every job ran and passed.
+6. **Copilot CLI.** The installed framework runs in the real Copilot CLI on all four systems, with a
+   script in place of the model.
+7. **All tests passed.** This job always runs, because GitHub counts a skipped required check as
+   passed. It first requires that every other job succeeded. Then it reads the reports of all parts
+   and fails if a planned test is missing, was skipped without a declared reason, ran twice, or
+   belongs to another commit, package or run.
 
-Mac runners are few. The `… admission` jobs start the Mac jobs in an order that keeps them busy. They
-decide only when a job starts, never whether it passed.
+A job installs only the tools that its tests need, with pinned versions and digests, for example Go
+only where a Go test runs. A tool that cannot be installed fails the job.
 
-Bootstrap installs the tools that a job needs, with pinned versions and digests. It depends on the
-tests assigned to the job, for example Go only where a Go test runs. A tool that cannot be installed
-fails the job.
+If a job fails for a reason outside the change, **Re-run failed jobs** is enough. The results of the
+other jobs of this run stay valid.
 
-The `Copilot CLI` workflow is separate. It runs the installed framework in the real Copilot CLI on all
-four systems, with a script in place of the model.
+An edit of the title or description does not start `ci.yml`, and neither does a change of the target
+branch. GitHub looks for a required check only in the newest run of a workflow. A run without tests
+would therefore either hide the last result or replace it.
 
-### 4.2 Trusted observer
+### 4.2 Untrusted changes
 
-A pull request can change its own workflow. The observer therefore judges it from outside: it runs
-from the default branch, downloads the reports as data, and never runs code of the pull request.
+The tests run code of the pull request, so they get nothing worth stealing: no secret, no write
+permission, no deployment. No workflow runs with privileges on a pull request. `workflow-policy.mjs`
+checks this, and that every action is pinned to a commit.
 
-| Status | Meaning |
-| --- | --- |
-| `framework/validation` | All required results belong to the current commit and passed |
-| `framework/approval` | A pull request from someone else has a current approval of the maintainer |
-| `framework/coverage` | The coverage section of the description matches the documents |
+A pull request can change its own workflow and tests, and could make a check pass that way. No check
+inside the pull request can prevent this. These rules do:
 
-- It asks GitHub for the run, attempt, job, commit and digest instead of believing the report.
-- A change of the test machinery itself counts only after the maintainer approved this commit.
-- It checks the commit again before and after it writes a status. Only one writer runs at a time.
-- Missing data, a refused request or an exceeded limit is `NotRun`, not a pass.
-
-The observer has a delay and is not a lock. It cannot protect against someone who may change the
-protected workflows. The three statuses are not required checks at the moment.
+- Nothing is merged without the approval of the owner, who sees every changed file, including those
+  under `.github/`. A new commit removes the approval.
+- GitHub asks the owner before it runs the workflows of an outside contributor.
+- A release tests the merged source again, from `main`, before anything is published.
 
 ### 4.3 Branch rules
 
-GitHub enforces the rules, not the framework: changes to `main` only through a pull request, the
-required check `Native producer completeness`, resolved conversations, no force push, no deletion.
-The settings are changed by the owner. No code in this repository changes them.
+GitHub enforces the rules, not the framework. The wanted settings are in `.github/rulesets/`, in the
+format that GitHub imports and exports:
+
+| File | Rules for `main` | Who may bypass |
+| --- | --- | --- |
+| `main.json` | Only through a pull request that is up to date. The checks `All tests passed` and `Requirements coverage` passed. Conversations are resolved. No force push, no deletion. | Nobody |
+| `owner-approval.json` | The owner approved the last version (`CODEOWNERS`) | The owner, only when merging a pull request |
+
+GitHub does not let anyone approve their own pull request. The exception in the second file therefore
+lets the owner merge their own work. The tests still have to pass, because the first file has no
+exception.
+
+The owner imports the files under **Settings → Rules → Rulesets**. Under **Settings → Actions →
+General**, the workflows of all outside contributors need approval, and GitHub Actions may not approve
+pull requests. No code in this repository changes the settings. After a change of a ruleset in GitHub,
+export it and update the file.
 
 ### 4.4 Requirements coverage
 
@@ -182,6 +212,10 @@ the repository.
 - It lists which test covers which condition, and which conditions have none.
 - It contains the digests of the documents, so that an old section can be recognized.
 - It does not say that a test passed or is good.
+
+The check `Requirements coverage` (`coverage.yml`) compares the section with the documents of the
+commit. It runs again when the description is edited, because that can remove the section without a
+new commit. It also fails if the pull request drops a condition that `main` still requires.
 
 Other projects may use the section without any check. Only this repository has a check for it.
 
@@ -251,7 +285,7 @@ owner registers the new paths with `sdlc artifact register`; see
 | FR-202 Parallel execution | 2.3 |
 | FR-203 Complete pull request validation | 2.1, 4.1 |
 | FR-204 Untrusted pull requests | 4.1, 4.2 |
-| FR-205 Merge guardrails | 4.2, 4.3 |
+| FR-205 Merge guardrails | 4.3 |
 | FR-206 One release flow | 6 |
 | FR-207 Retries and outcomes | 6, 6.2 |
 | FR-208 Published installation | 6.1 |
@@ -269,7 +303,8 @@ owner registers the new paths with `sdlc artifact register`; see
 | --- | --- |
 | Run fewer tests for small changes | A wrong guess about the impact would hide a failure |
 | One macOS job for both processors | An emulated run does not show how the other processor behaves |
-| Trust the result file of a pull request | The pull request can write what it wants |
+| Our own program that judges pull requests from `main` and writes statuses | It repeated what GitHub's required checks and approvals do, needed write access, and had to be operated |
+| Our own order for the Mac jobs | GitHub's queue and fewer jobs do the same without extra runs |
 | A coverage file in the repository | It becomes outdated, and every project would get another file to maintain |
 | An npm token as a fallback | A stolen token could publish. Trusted publishing has none. |
 | A model in CI that judges tests | Not repeatable, and it costs money |

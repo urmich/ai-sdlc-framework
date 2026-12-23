@@ -52,6 +52,14 @@ These apply in interactive mode too. Check them before you upgrade:
   records (`docs/sdlc`). An update removes them from the Copilot home. They remain in
   the repository.
 
+For contributors:
+
+- A pull request to this repository now needs two GitHub checks, `All tests passed` and
+  `Requirements coverage`, and the approval of the owner. They replace the check
+  `Native producer completeness` and our own status program. The same tests run on the
+  same four systems. See
+  [Complete hosted PR gate](docs/contributing/README.md#complete-hosted-pr-gate).
+
 ### Fixed
 
 - On a slow or busy disk, a session could start without recording the user's

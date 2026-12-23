@@ -1,20 +1,11 @@
 export const validationDeclarations = {
   "schemaVersion": 1,
   "surfaces": [
-    {"coverage": "process", "paths": ["scripts/validation-tools.mjs", "scripts/check.mjs", "scripts/validate-native-source.mjs", "scripts/validate-winget-schema.py", "scripts/read-validation-artifact.py", "cmd/sdlc-launcher/main_test.go", "cmd/sdlc-launcher/integrity_test.go"]},
-    {"coverage": "direct", "paths": ["scripts/pr-readiness.mjs", "scripts/github-readiness-host.mjs", "scripts/pr-observer.mjs", "scripts/workflow-policy.mjs", "scripts/native-toolchain.mjs", "scripts/native-homebrew-prefix.mjs", "scripts/native-validation.mjs"]}
+    {"coverage": "process", "paths": ["scripts/validation-tools.mjs", "scripts/check.mjs", "scripts/validate-native-source.mjs", "scripts/validate-winget-schema.py", "cmd/sdlc-launcher/main_test.go", "cmd/sdlc-launcher/integrity_test.go"]},
+    {"coverage": "direct", "paths": ["scripts/ci.mjs", "scripts/workflow-policy.mjs", "scripts/native-toolchain.mjs", "scripts/native-homebrew-prefix.mjs", "scripts/native-validation.mjs"]}
   ],
   "groups": [
-    {"root": "T-PRD018 tool processes retain failures, sanitized partial output and cancellation without surviving children", "dependsOn": [], "minimumSlots": 4, "exclusiveResources": []},
-    {"root": "T-PRD020 actual CI schedules twenty-five producer parts behind both Intel unit jobs and distinguishes edited base retargets", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD032 complete native release inventories fit each declared aggregate host allocation", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD022 actual workflow graph applies semantic YAML, effective permissions and immutable action policy", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD020 required source safety scans complete committed definitions before native bootstrap", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD085 idle observer reconciliation completes without granting validation credit", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD085 status publication readback recovers visibility without replaying writes", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD085 status publication readback rejects ambiguous effects and preserves source invalidation", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD085 status publication readback respects denial rate timing deadlines cancellation and privacy", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD085 status history acquisition carries cancellation across every SDK page", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+    {"root": "T-PRD018 tool processes retain failures, sanitized partial output and cancellation without surviving children", "dependsOn": [], "minimumSlots": 4, "exclusiveResources": []}
   ],
   "applicability": [{
     "names": ["T-PRD018 tool processes retain failures, sanitized partial output and cancellation without surviving children"],
@@ -28,23 +19,6 @@ export const validationDeclarations = {
     "owner": "release-workflow",
     "reason": "PR-only source/planner regression derives the complete R-PRE execution groups and proves every root fits each release host's common aggregate allocation, with the same configuration identity at independent bundle verification and reusable public acceptance; no critical promotion, package-manager execution or provider effects.",
     "prerequisites": ["Node and Git; owned source/planner fixtures; no network, credentials, package-manager execution or shared resources"]
-  }, {
-    "names": ["T-PRD085 idle observer reconciliation completes without granting validation credit"],
-    "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
-    "owner": "pr-status-coordinator",
-    "reason": "PR-only complete-empty membership regression distinguishes successful idle operation from validation evidence; incomplete acquisition, errors and blocked current PRs remain non-passing.",
-    "prerequisites": ["Node; in-process owned status fixtures without credentials, network or shared resources"]
-  }, {
-    "names": [
-      "T-PRD085 status publication readback recovers visibility without replaying writes",
-      "T-PRD085 status publication readback rejects ambiguous effects and preserves source invalidation",
-      "T-PRD085 status publication readback respects denial rate timing deadlines cancellation and privacy",
-      "T-PRD085 status history acquisition carries cancellation across every SDK page"
-    ],
-    "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
-    "owner": "pr-status-coordinator",
-    "reason": "PR-only deterministic semantic readback, single-dispatch, source/current-row safety, privacy and actual SDK pagination cancellation; independent in-process fixtures, no shared timer patches or critical promotion.",
-    "prerequisites": ["Node; owned in-memory provider fixtures and injected clock/wait; no network, credentials, native tools or shared resources"]
   }]
 };
 import test from 'node:test';
@@ -54,7 +28,7 @@ import fsPromises from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
@@ -66,28 +40,18 @@ import { generateManifests } from '../packaging/winget/generate.mjs';
 import { writePayloadFixture, fixtureCanonical, fixtureSHA, fixtureWindowsLauncher } from './winget-payload-fixture.mjs';
 import { repositoryRoot } from '../scripts/test-runner.mjs';
 import { previousReleasePins } from '../scripts/release-bundle.mjs';
-import { nativePrParts, nativeLegacyPrParts, nativePartJobKey, nativeFrameworkShardPlan,
-  nativeResourceFacts, nativeConfigurationDigest, nativePrPartsForProtocol, nativeFrameworkShardProtocols, nativeFrameworkShardProtocol,
-  nativeStableCostFrameworkShardProtocol, nativeResourceAffinityFrameworkShardProtocol,
-  nativeCatalogIsolationFrameworkShardProtocol, nativePhasedIsolationFrameworkShardProtocol,
-  nativeComponentRebalanceFrameworkShardProtocol, nativeParallelReadyPoolFrameworkShardProtocol,
-  nativeServiceBalanceFrameworkShardProtocol, nativeCatalogReservationFrameworkShardProtocol, nativeCatalogServiceFrameworkShardProtocol,
-  nativeFrameworkUnitShardNames, nativeStageSelections } from '../scripts/native-validation.mjs';
+import { nativePrParts, nativeResourceFacts, nativeConfigurationDigest, nativeStageSelections,
+  nativeDefinitionInputs, parseNativeOptions, nativeArtifacts, aggregateNativeReadiness } from '../scripts/native-validation.mjs';
+import { planParts, selectEvidence, unimplementedPlannedTests, checkCoverage } from '../scripts/ci.mjs';
 import { compileValidationInventory } from '../scripts/validation-inventory.mjs';
-import { runValidationReadyPool, validationExecutionGroups } from '../scripts/test-scheduling.mjs';
-import { expectedBodySdkRequirements } from './native-sdk-expectations.mjs';
-import { digest, SdlcError } from '../src/core.mjs';
-import { evaluateApproval, evaluateConversations, sharedStatusKeys, planStatusUpdate, reconcileStatusKey,
-  reconcilePrReadiness, statusContexts, normalStatusLimit, disposableStatusLimits,
-  runDisposablePolicyProbe } from '../scripts/pr-readiness.mjs';
-import { createReadinessGitHubClient } from '../scripts/github-readiness-host.mjs';
-import { createPrReadinessHost, inspectWorkflowTrust, readTrustedJobContext,
-  readTrustedValidationIntent, renderObserverSummary, observerExitCode, statusConcurrencyGroup } from '../scripts/pr-observer.mjs';
+import { validationExecutionGroups } from '../scripts/test-scheduling.mjs';
+import { nativePullRequestFixture } from './native-evidence-fixture.mjs';
+import { digest } from '../src/core.mjs';
 import { prepareCoverage, renderCoverageSection } from '../src/coverage.mjs';
 import { inspectWorkflowPolicy, readWorkflowPolicySources } from '../scripts/workflow-policy.mjs';
 import { nativeBootstrapEnvironment, portableRubyBootstrapEnvironment,
   schemaPipInstallArguments, nativeBootstrapExports, homebrewToolchain,
-  requireHomebrewBottlePlan, requireHomebrewBottleReceipts } from '../scripts/native-toolchain.mjs';
+  requireHomebrewBottlePlan, requireHomebrewBottleReceipts, parseNativeToolchainOptions } from '../scripts/native-toolchain.mjs';
 import { nativeBootstrapProtocol } from '../scripts/toolchain-baseline.mjs';
 import { homebrewPrefixBinding, requireShortHomebrewPrefix, allocateOwnedDirectory,
   cleanupOwnedDirectory, recordOwnedDirectoryNotRequired, allocateHomebrewPrefix,
@@ -95,51 +59,6 @@ import { homebrewPrefixBinding, requireShortHomebrewPrefix, allocateOwnedDirecto
   verifyHomebrewSourceCheckout } from '../scripts/native-homebrew-prefix.mjs';
 
 const sourceA = 'a'.repeat(40);
-const now = Date.parse('2026-10-18T10:00:00.000Z');
-function approvalPr(authorId = 11) {
-  return {
-    headSha: sourceA, authorId,
-    threads: { complete: true, observedAt: new Date(now).toISOString(), headSha: sourceA, unresolved: 0 },
-    reviews: { complete: true, observedAt: new Date(now).toISOString(), headSha: sourceA, items: [
-      { id: 1, actorId: 11, state: 'APPROVED', commitSha: sourceA },
-    ] },
-  };
-}
-function statusFixture(context = 'framework/coverage', count = 0) {
-  const verdict = () => ({ status: 'Passed', inputDigest: digest('current source/spec/body/review/producer'),
-    blockers: [] });
-  const snapshot = { repositoryId: 17, complete: true, prs: [1, 2].map(number => ({
-    number, headSha: sourceA, baseSha: 'b'.repeat(40), mergeSha: String(number).repeat(40),
-    verdicts: Object.fromEntries(statusContexts.map(context => [context, verdict()])),
-  })) };
-  let nextId = count;
-  const items = Array.from({ length: count }, (_, index) => ({
-    id: index + 1, context, state: 'success', description: 'old green result', creatorId: 42,
-  }));
-  const writes = [];
-  let elapsed = 0;
-  const waits = [];
-  const policy = { repositoryId: 17, writerId: 42,
-    detailsUrl: 'https://github.com/fixture/repo/actions/runs/1/attempts/1',
-    readback: { timeoutMs: 1000, now: () => elapsed, wallNow: () => now + elapsed,
-      wait: async (ms, { signal }) => { signal.throwIfAborted(); waits.push(ms); elapsed += ms; } } };
-  const key = { repositoryId: 17, sha: sourceA, context };
-  const host = {
-    snapshot: async () => structuredClone(snapshot),
-    statuses: async target => ({ complete: true,
-      items: structuredClone(items.filter(item => item.sha === undefined || item.sha === target.sha)) }),
-    verifyWriterControl: async () => true,
-    publish: async (target, value) => {
-      assert.equal(target.repositoryId, 17);
-      const record = { id: ++nextId, context: target.context, sha: target.sha, creatorId: 42, ...value };
-      writes.push({ key: structuredClone(target), value: record });
-      items.push(record);
-      return structuredClone(record);
-    },
-  };
-  return { host, policy, key, snapshot, items, writes, waits,
-    advance: ms => { elapsed += ms; } };
-}
 
 async function fixture(t) {
   const root = path.join(repositoryRoot, '.test-data', `native-tools-${randomUUID()}`);
@@ -1167,842 +1086,330 @@ test('T-PRD018 command checkpoints recover Windows sharing conflicts without hid
   }
 });
 
-test('T-PRD024 owner and external review policy keep identical CI and conversation requirements without self-approval', () => {
-  const policy = { ownerId: 11, now, maxAgeMs: 60000 };
-  const owner = approvalPr();
-  owner.reviews.items = [];
-  assert.equal(evaluateApproval(owner, policy).status, 'Passed');
-  assert.equal(evaluateApproval(owner, policy).enforcement, 'provider-enforcement-unverified');
-  const external = approvalPr(22);
-  assert.equal(evaluateApproval(external, policy).status, 'Passed');
-  for (const change of [
-    value => { value.reviews.items = []; },
-    value => { value.reviews.items[0].commitSha = 'c'.repeat(40); },
-    value => { value.reviews.items[0].state = 'DISMISSED'; },
-    value => { value.reviews.items.push({ id: 2, actorId: 11, state: 'CHANGES_REQUESTED', commitSha: sourceA }); },
-    value => { value.reviews.complete = false; },
-    value => { value.reviews.observedAt = new Date(now - 60001).toISOString(); },
-  ]) {
-    const changed = structuredClone(external);
-    change(changed);
-    assert.equal(evaluateApproval(changed, policy).status, 'NotRun');
-  }
-});
-
-test('T-PRD080 unresolved, reopened, missing and stale conversations block both author classes independently of approval', () => {
-  const policy = { ownerId: 11, now, maxAgeMs: 60000 };
-  for (const authorId of [11, 22]) {
-    const pr = approvalPr(authorId);
-    pr.protection = { observed: true, conversations: true, capability: 'Available' };
-    pr.threads.unresolved = 1;
-    assert.equal(evaluateConversations(pr, policy).status, 'NotRun');
-    assert.equal(evaluateApproval(pr, policy).status, 'Passed');
-    pr.threads.unresolved = 0;
-    assert.equal(evaluateConversations(pr, policy).status, 'Passed');
-    pr.threads.unresolved = 2;
-    assert.equal(evaluateConversations(pr, policy).status, 'NotRun');
-    pr.threads.unresolved = 0;
-    pr.threads.complete = false;
-    assert.equal(evaluateConversations(pr, policy).status, 'NotRun');
-    pr.threads.complete = true;
-    pr.threads.headSha = 'c'.repeat(40);
-    assert.equal(evaluateConversations(pr, policy).status, 'NotRun');
-    pr.threads.headSha = sourceA;
-    pr.threads.observedAt = new Date(now - 60001).toISOString();
-    assert.equal(evaluateConversations(pr, policy).status, 'NotRun');
-  }
-});
-
-test('T-PRD085 all shared status contexts reserve non-passing capacity and reconcile lost replies without blind retries', async () => {
-  for (const context of statusContexts) {
-    for (const count of [997, 998, 999, 1000]) {
-      const f = statusFixture(context, count);
-      const result = await reconcileStatusKey(f.host, f.key, f.policy);
-      assert.equal(result.status, 'NotRun');
-      assert.ok(!f.writes.some(write => write.value.state === 'success'));
-      if (count === 1000) {
-        assert.equal(f.writes.length, 0);
-        assert.match(result.reason, /enforcement is unavailable/u);
-      } else {
-        assert.equal(f.items.at(-1).state, 'error');
-        assert.ok(f.items.length <= 1000);
-        const before = f.writes.length;
-        f.snapshot.prs[0].verdicts[context].inputDigest = digest('edited metadata after cutoff');
-        assert.equal((await reconcileStatusKey(f.host, f.key, f.policy)).status, 'NotRun');
-        assert.equal(f.writes.length, before, 'A confirmed capacity error freezes its exact key');
-      }
-    }
-    const lost = statusFixture(context);
-    const publish = lost.host.publish;
-    let lostOnce = false;
-    lost.host.publish = async (...args) => {
-      const result = await publish(...args);
-      if (!lostOnce) { lostOnce = true; throw Object.assign(new Error('lost POST reply'), { code: 'TIMEOUT' }); }
-      return result;
-    };
-    assert.equal((await reconcileStatusKey(lost.host, lost.key, lost.policy)).status, 'Passed');
-    assert.deepEqual(lost.writes.map(write => write.value.state), ['pending', 'success']);
-    for (const code of ['TIMEOUT', 'RATE_LIMIT']) {
-      const absent = statusFixture(context);
-      let attempts = 0;
-      absent.host.publish = async () => { attempts++; throw Object.assign(new Error('uncertain POST'), { code }); };
-      const result = await reconcileStatusKey(absent.host, absent.key, absent.policy);
-      assert.equal(result.status, 'NotRun');
-      assert.equal(attempts, 1);
-      assert.match(result.reason, /not a blind retry/u);
-    }
-  }
-});
-
-test('T-PRD085 status publication readback recovers visibility without replaying writes', async () => {
-  for (const context of statusContexts) for (const lostReply of [false, true]) {
-    const f = statusFixture(context);
-    const statuses = f.host.statuses;
-    const publish = f.host.publish;
-    const hidden = new Set();
-    const acquisitions = [];
-    f.host.publish = async (...args) => {
-      const posted = await publish(...args);
-      if (lostReply && posted.state === 'pending') {
-        throw new SdlcError('TIMEOUT', 'controlled lost response');
-      }
-      return posted;
-    };
-    f.host.statuses = async (key, options) => {
-      const observed = await statuses(key);
-      if (options) acquisitions.push(options);
-      const latest = observed.items.at(-1);
-      if (f.writes.length && latest && !hidden.has(latest.id)) {
-        hidden.add(latest.id);
-        observed.items.pop();
-      }
-      return observed;
-    };
-    const result = await reconcileStatusKey(f.host, f.key, f.policy);
-    assert.equal(result.status, 'Passed');
-    assert.equal(result.readback.predicate, 'observed');
-    assert.equal(result.readback.expectedId, 2);
-    assert.equal(result.readback.readCount, 2);
-    assert.deepEqual(f.writes.map(write => write.value.state), ['pending', 'success']);
-    assert.deepEqual(f.waits, [250, 250]);
-    assert.equal(acquisitions.length, 4);
-    assert.ok(acquisitions.every(item => item.signal instanceof AbortSignal &&
-      item.timeoutMs > 0 && item.timeoutMs <= 1000));
-  }
-});
-
-test('T-PRD085 status publication readback rejects ambiguous effects and preserves source invalidation', async () => {
-  for (const [variant, predicate] of [
-    ['absent', 'deadline'], ['duplicate', 'ambiguous'], ['wrong-id', 'post-id-mismatch'],
-    ['invalid-id', 'invalid-post-id'], ['foreign', 'foreign-latest'], ['target', 'target-mismatch'],
-    ['incomplete', 'incomplete'],
-  ]) {
-    const f = statusFixture();
-    const publish = f.host.publish;
-    const statuses = f.host.statuses;
-    f.host.publish = async (...args) => {
-      const posted = await publish(...args);
-      if (variant === 'duplicate' || variant === 'foreign') {
-        f.items.push({ ...posted, id: posted.id + 1,
-          creatorId: variant === 'foreign' ? 99 : posted.creatorId });
-      }
-      if (variant === 'target') {
-        posted.target_url = 'https://fixture.invalid/other-target';
-        f.items.at(-1).target_url = posted.target_url;
-      }
-      return { ...posted, id: variant === 'wrong-id' ? posted.id + 99 :
-        variant === 'invalid-id' ? 0 : posted.id };
-    };
-    f.host.statuses = async (key, options) => {
-      const result = await statuses(key);
-      if (options && variant === 'absent') result.items = [];
-      if (options && variant === 'incomplete') result.complete = false;
-      return result;
-    };
-    const result = await reconcileStatusKey(f.host, f.key, f.policy);
-    assert.equal(result.status, 'NotRun', variant);
-    assert.equal(result.readback.predicate, predicate, variant);
-    assert.equal(f.writes.length, 1, variant);
-    assert.doesNotMatch(JSON.stringify(result), /fixture\.invalid/u);
-    if (variant === 'duplicate') {
-      assert.equal(result.readback.matchingCount, 2);
-      assert.deepEqual(result.readback.matchingIds, [1, 2]);
-      assert.equal(result.readback.expectedId, 1);
-    }
-    if (variant === 'wrong-id') assert.equal(result.readback.expectedId, 100);
-    if (variant === 'foreign') assert.equal(result.readback.latestCreatorId, 99);
-  }
-  const changed = statusFixture();
-  const statuses = changed.host.statuses;
-  let hidden = false;
-  changed.host.statuses = async (key, options) => {
-    const result = await statuses(key);
-    if (options && changed.writes.at(-1)?.value.state === 'success' && !hidden) {
-      hidden = true;
-      result.items.pop();
-    }
-    return result;
-  };
-  const wait = changed.policy.readback.wait;
-  changed.policy.readback.wait = async (...args) => {
-    await wait(...args);
-    changed.snapshot.prs[0].verdicts[changed.key.context] = {
-      status: 'NotRun', inputDigest: digest('metadata changed during readback'), blockers: ['Stale metadata'],
-    };
-  };
-  assert.equal((await reconcileStatusKey(changed.host, changed.key, changed.policy)).status, 'NotRun');
-  assert.deepEqual(changed.writes.map(write => write.value.state), ['pending', 'success', 'failure']);
-});
-
-test('T-PRD085 status publication readback respects denial rate timing deadlines cancellation and privacy', async () => {
-  for (const headers of [
-    { 'retry-after': '1' },
-    { 'retry-after': new Date(now + 1000).toUTCString() },
-    { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(now / 1000 + 1) },
-  ]) {
-    const f = statusFixture();
-    f.policy.readback.timeoutMs = 4000;
-    const statuses = f.host.statuses;
-    let limited = false;
-    f.host.statuses = async (key, options) => {
-      if (options && !limited) {
-        limited = true;
-        throw new SdlcError('RATE_LIMIT', 'private-sentinel', { headers });
-      }
-      return statuses(key);
-    };
-    assert.equal((await reconcileStatusKey(f.host, f.key, f.policy)).status, 'Passed');
-    assert.deepEqual(f.waits, [1000]);
-    assert.deepEqual(f.writes.map(write => write.value.state), ['pending', 'success']);
-  }
-  for (const [variant, predicate] of [
-    ['PERMISSION', 'acquisition-error'], ['AUTH', 'acquisition-error'],
-    ['RATE_LIMIT', 'rate-limit-deadline'], ['cancel', 'cancelled'],
-    ['late', 'deadline'], ['private', 'acquisition-error'], ['wait', 'wait-error'],
-  ]) {
-    const f = statusFixture();
-    const controller = new AbortController();
-    f.policy.readback.signal = controller.signal;
-    const statuses = f.host.statuses;
-    let getters = 0;
-    f.host.statuses = async (key, options) => {
-      if (!options) return statuses(key);
-      if (variant === 'cancel') {
-        controller.abort();
-        throw new SdlcError('CANCELLED', 'private-sentinel');
-      }
-      if (variant === 'late') { f.advance(1000); return statuses(key); }
-      if (variant === 'wait') return { complete: true, items: [] };
-      if (variant === 'private') throw Object.defineProperty({}, 'code', {
-        get() { getters++; throw Error('private-sentinel'); },
-      });
-      throw new SdlcError(variant, 'private-sentinel', {
-        headers: { 'retry-after': '60', authorization: 'private-sentinel' },
-      });
-    };
-    if (variant === 'wait') f.policy.readback.wait = async () => { throw Error('private-sentinel'); };
-    const result = await reconcileStatusKey(f.host, f.key, f.policy);
-    assert.equal(result.status, 'NotRun', variant);
-    assert.equal(result.readback.predicate, predicate, variant);
-    assert.equal(f.writes.length, 1);
-    assert.equal(getters, 0);
-    assert.doesNotMatch(JSON.stringify(result), /private-sentinel|authorization|headers/u);
-    if (variant === 'RATE_LIMIT') assert.equal(result.readback.retryAfterMs, 60000);
-  }
-  const cancelled = statusFixture();
-  const controller = new AbortController();
-  controller.abort();
-  cancelled.policy.readback.signal = controller.signal;
-  const result = await reconcileStatusKey(cancelled.host, cancelled.key, cancelled.policy);
-  assert.equal(result.status, 'NotRun');
-  assert.equal(result.readback.predicate, 'cancelled');
-  assert.equal(cancelled.writes.length, 0);
-  const expired = statusFixture();
-  expired.policy.readback.deadlineMs = 0;
-  assert.equal((await reconcileStatusKey(expired.host, expired.key, expired.policy)).readback.predicate, 'deadline');
-  assert.equal(expired.writes.length, 0);
-});
-
-test('T-PRD085 status history acquisition carries cancellation across every SDK page', async () => {
-  const controller = new AbortController();
-  const calls = [];
-  const client = createReadinessGitHubClient({
-    repository: 'urmich/ai-sdlc-framework', repositoryId: 17, writerId: 42,
-    token: 'fixture-ephemeral-token', generation: 'readback-pages',
-    fetch: async (url, options) => {
-      calls.push({ url, method: options.method });
-      assert.equal(options.signal.aborted, false);
-      if (calls.length === 1) return new Response('[]', { headers: {
-        'content-type': 'application/json',
-        link: `<https://api.github.com/repos/urmich/ai-sdlc-framework/commits/${sourceA}/statuses?per_page=100&page=2>; rel="next"`,
-      } });
-      controller.abort();
-      throw Error('controlled cancelled page');
-    },
-  });
-  await assert.rejects(client.list(`/commits/${sourceA}/statuses?per_page=100`, undefined,
-    { signal: controller.signal, timeoutMs: 1000 }), { code: 'CANCELLED' });
-  assert.equal(calls.length, 2);
-  assert.ok(calls.every(call => call.method === 'GET'));
-});
-
-test('T-PRD021 GitHub-issued job logs and artifacts bind download trust to the selected API source', async () => {
-  const api = 'https://api.github.com/repos/urmich/ai-sdlc-framework';
-  const log = 'https://productionresultssa9.blob.core.windows.net/logs/job.txt?sig=fixture-value';
-  const zip = 'https://productionresultssa17.blob.core.windows.net/artifacts/results.zip?sig=fixture-value';
-  const archive = Buffer.from('controlled-immutable-artifact');
-  const metadata = { id: 19, expired: false, digest: `sha256:${digest(archive)}`,
-    size_in_bytes: archive.length };
-  const calls = [];
-  let readerCalls = 0;
-  const client = createReadinessGitHubClient({
-    repository: 'urmich/ai-sdlc-framework', repositoryId: 17, writerId: 42,
-    token: 'fixture-ephemeral-token', generation: 'issued-download',
-    runArtifactReader: async () => { readerCalls++; throw Error('Digest rejection must precede ZIP reading'); },
-    fetch: async (url, options) => {
-      calls.push(url);
-      assert.equal(options.redirect, 'manual');
-      assert.equal(options.signal.aborted, false);
-      if (new URL(url).origin === 'https://api.github.com') {
-        assert.equal(new Headers(options.headers).get('authorization'), 'Bearer fixture-ephemeral-token');
-        if (url === `${api}/actions/runs/101/artifacts?per_page=100`) {
-          return new Response(JSON.stringify({ artifacts: [metadata] }),
-            { headers: { 'content-type': 'application/json' } });
-        }
-        assert.ok([`${api}/actions/jobs/101/logs`, `${api}/actions/artifacts/19/zip`].includes(url));
-        return new Response(null, { status: 302, headers: {
-          location: url.endsWith('/logs') ? log : zip,
-        } });
-      }
-      assert.deepEqual([...new Headers(options.headers)], [['accept', 'application/octet-stream']]);
-      if (url === log) return new Response('exact selected job logs');
-      assert.equal(url, zip);
-      return new Response(Buffer.from('tampered-artifact'));
-    },
-  });
-  assert.equal((await client.bytes('/actions/jobs/101/logs')).toString(), 'exact selected job logs');
-  const [acquired] = await client.list('/actions/runs/101/artifacts?per_page=100', 'artifacts');
-  await assert.rejects(client.artifact(acquired), { code: 'DIGEST' });
-  assert.equal(readerCalls, 0);
-  assert.ok(calls.includes(log) && calls.includes(zip), 'Different issued storage accounts need no configuration');
-
-  for (const relative of [
-    '/actions/jobs/../101/logs', '/actions/jobs/101/logs?url=https://evil.example',
-    '/actions/jobs/101/logs/extra', '/actions/jobs/0/logs', '/actions/artifacts/19',
-    '//api.github.com/repos/foreign/repository/actions/jobs/101/logs',
-    '/../../foreign/repository/actions/jobs/101/logs',
-  ]) {
-    const before = calls.length;
-    await assert.rejects(client.bytes(relative), { code: 'SCOPE' });
-    assert.equal(calls.length, before, 'Unselected source dispatches nothing');
-  }
-  for (const target of [
-    'https://evil.example/download', 'https://productionresultssa9.blob.core.windows.net.evil.example/a',
-    'http://productionresultssa9.blob.core.windows.net/a',
-    'https://user:password@productionresultssa9.blob.core.windows.net/a',
-    'https://productionresultssa9.blob.core.windows.net:444/a',
-    'https://productionresultssa9.blob.core.windows.net/a#fragment',
-    'https://productionresultssa9.blob.core.windows.net/%2e%2e/a',
-    'https://productionresultssa9.blob.core.windows.net/' + '%' + 'zz',
-    'https://productionresultssa9.blob.core.windows.net/a?sig=fixture-value',
-    `${api}/actions/jobs/102/logs`, 'https://api.github.com/repos/foreign/repository/actions/jobs/101/logs',
-  ]) {
-    let fetched = 0;
-    const hostile = createReadinessGitHubClient({
-      repository: 'urmich/ai-sdlc-framework', repositoryId: 17, writerId: 42,
-      token: 'fixture-value', generation: 'hostile-download',
-      archiveOrigins: ['https://evil.example'],
-      fetch: async () => { fetched++; return new Response(null, { status: 302, headers: { location: target } }); },
-    });
-    await assert.rejects(hostile.bytes('/actions/jobs/101/logs'), { code: 'REDIRECT' }, target);
-    assert.equal(fetched, 1, 'Hostile target must never be fetched');
-  }
-  for (const [variant, code, expectedCalls] of [
-    ['foreign-source', 'REDIRECT', 1], ['automatic-redirect', 'REDIRECT', 1],
-    ['storage-origin-change', 'REDIRECT', 2], ['redirect-limit', 'REDIRECT', 6],
-    ['byte-limit', 'RESPONSE_LIMIT', 2],
-  ]) {
-    let fetched = 0;
-    const bounded = createReadinessGitHubClient({
-      repository: 'urmich/ai-sdlc-framework', repositoryId: 17, writerId: 42,
-      token: 'fixture-ephemeral-token', generation: `bounded-${variant}`,
-      fetch: async (url, options) => {
-        fetched++;
-        if (fetched === 1) {
-          const response = new Response(null, { status: 302, headers: { location: log } });
-          if (variant === 'foreign-source') Object.defineProperty(response, 'url', {
-            value: 'https://api.github.com/repos/foreign/repository/actions/jobs/101/logs',
-          });
-          if (variant === 'automatic-redirect') Object.defineProperty(response, 'redirected', { value: true });
-          return response;
-        }
-        assert.deepEqual([...new Headers(options.headers)], [['accept', 'application/octet-stream']]);
-        if (variant === 'byte-limit') return new Response('oversized', {
-          headers: { 'content-length': String(128 * 1024 * 1024 + 1) },
-        });
-        return new Response(null, { status: 302, headers: {
-          location: variant === 'storage-origin-change' ? zip : new URL(`/hop/${fetched}`, log).href,
-        } });
-      },
-    });
-    await assert.rejects(bounded.bytes('/actions/jobs/101/logs'), { code }, variant);
-    assert.equal(fetched, expectedCalls, variant);
-  }
-  let retries = 0;
-  const recovered = createReadinessGitHubClient({
-    repository: 'urmich/ai-sdlc-framework', repositoryId: 17, writerId: 42,
-    token: 'fixture-ephemeral-token', generation: 'source-retry',
-    fetch: async () => {
-      if (++retries < 3) throw Object.assign(Error('controlled source connection reset'), { code: 'ECONNRESET' });
-      return new Response('recovered exact source');
-    },
-  });
-  assert.equal((await recovered.bytes('/actions/jobs/101/logs')).toString(), 'recovered exact source');
-  assert.equal(retries, 3, 'Retain bounded transient API read recovery');
-  for (const [failure, expectedCalls] of [['exhausted', 3], ['unknown', 1], ['private', 1]]) {
-    let fetched = 0;
-    let getters = 0;
-    const unavailable = createReadinessGitHubClient({
-      repository: 'urmich/ai-sdlc-framework', repositoryId: 17, writerId: 42,
-      token: 'fixture-ephemeral-token', generation: failure,
-      fetch: async () => {
-        fetched++;
-        if (failure === 'private') throw Object.defineProperty({}, 'code', {
-          get() { getters++; throw Error('private-sentinel'); },
-        });
-        throw Object.assign(Error('private-sentinel'), {
-          code: failure === 'exhausted' ? 'ECONNRESET' : 'UNKNOWN',
-        });
-      },
-    });
-    await assert.rejects(unavailable.bytes('/actions/jobs/101/logs'), error => {
-      assert.equal(error.code, 'TRANSPORT');
-      assert.doesNotMatch(JSON.stringify(error), /private-sentinel|fixture-ephemeral-token/u);
-      if (failure === 'exhausted') assert.deepEqual(error.details.nativeFailure, {
-        code: 'ECONNRESET', origin: 'https://api.github.com', originKind: 'api',
-        protocol: 'rest', method: 'GET', retries: 2,
-      });
-      return true;
-    });
-    assert.equal(fetched, expectedCalls);
-    assert.equal(getters, 0);
-  }
-});
-
-test('T-PRD085 shared membership, metadata changes, pagination and stale events cannot overwrite another PR verdict', async () => {
-  const f = statusFixture();
-  f.snapshot.prs[1].verdicts['framework/coverage'] = {
-    status: 'NotRun', inputDigest: digest('missing description section'), blockers: ['Missing coverage section'],
-  };
-  const groups = sharedStatusKeys(f.snapshot).filter(group => group.context === 'framework/coverage');
-  assert.equal(groups.find(group => group.sha === sourceA).status, 'NotRun');
-  assert.equal(groups.find(group => group.sha === '1'.repeat(40)).status, 'Passed');
-  assert.equal(groups.find(group => group.sha === '2'.repeat(40)).status, 'NotRun');
-  assert.equal((await reconcileStatusKey(f.host, f.key, f.policy)).status, 'NotRun');
-  assert.ok(f.writes.every(write => write.value.state !== 'success'));
-  f.snapshot.prs.pop();
-  assert.equal((await reconcileStatusKey(f.host, f.key, f.policy)).status, 'Passed');
-  const written = f.writes.length;
-  assert.equal((await reconcileStatusKey(f.host, f.key, f.policy)).status, 'Passed');
-  assert.equal(f.writes.length, written, 'Fresh unchanged evaluation does not spend another status slot');
-  f.snapshot.prs[0].verdicts['framework/coverage'] = {
-    status: 'NotRun', inputDigest: digest('description deleted at unchanged SHA'), blockers: ['Missing coverage section'],
-  };
-  assert.equal((await reconcileStatusKey(f.host, f.key, f.policy)).status, 'NotRun');
-  assert.equal(f.items.at(-1).state, 'failure');
-  f.snapshot.complete = false;
-  assert.equal(sharedStatusKeys(f.snapshot).every(group => group.status !== 'Passed'), true);
-  f.host.statuses = async () => ({ complete: false, items: [] });
-  const before = f.writes.length;
-  assert.equal((await reconcileStatusKey(f.host, f.key, f.policy)).status, 'NotRun');
-  assert.equal(f.writes.length, before);
-});
-
-test('T-PRD085 idle observer reconciliation completes without granting validation credit', async () => {
-  const empty = statusFixture();
-  empty.snapshot.prs = [];
-  const idle = await reconcilePrReadiness(empty.host, empty.policy);
-  assert.equal(observerExitCode(idle), 0);
-  assert.equal(idle.status, 'NotRun');
-  assert.equal(idle.noWork, true);
-  assert.deepEqual(idle.results, []);
-  assert.equal(empty.writes.length, 0);
-  const summary = renderObserverSummary(idle, {
-    completeReportRef: 'https://github.com/urmich/ai-sdlc-framework/actions/runs/1/attempts/1',
-  });
-  assert.match(summary, /No current in-scope PRs/u);
-  assert.match(summary, /\*\*NotRun\*\*/u);
-
-  empty.snapshot.complete = false;
-  const incomplete = await reconcilePrReadiness(empty.host, empty.policy);
-  assert.equal(incomplete.status, 'NotRun');
-  assert.equal(incomplete.noWork, undefined);
-  assert.equal(observerExitCode(incomplete), 2);
-  assert.equal(empty.writes.length, 0);
-  assert.equal(observerExitCode({ ...idle, diagnostic: { code: 'HOST' } }), 2);
-  assert.equal(observerExitCode({ ...idle, status: 'Failed' }), 2);
-  assert.equal(observerExitCode({ ...idle, results: [{ status: 'NotRun' }] }), 2);
-  assert.equal(observerExitCode({ ...idle, conversations: [{ status: 'NotRun' }] }), 2);
-  assert.equal(observerExitCode({ status: 'Passed', results: [], diagnostic: { code: 'HOST' } }), 2);
-
-  const required = statusFixture();
-  required.snapshot.prs[0].verdicts['framework/validation'].status = 'NotRun';
-  const blocked = await reconcilePrReadiness(required.host, required.policy);
-  assert.equal(blocked.status, 'NotRun');
-  assert.equal(blocked.noWork, undefined);
-  assert.equal(observerExitCode(blocked), 2);
-  const complete = await reconcilePrReadiness(statusFixture().host, required.policy);
-  assert.equal(complete.status, 'Passed');
-  assert.equal(complete.noWork, undefined);
-  assert.equal(observerExitCode(complete), 0);
-});
-
-test('T-PRD027 unavailable writer controls or foreign repository scope dispatch no status mutation or enforcement claim', async () => {
-  const denied = statusFixture();
-  denied.host.verifyWriterControl = async () => false;
-  const result = await reconcileStatusKey(denied.host, denied.key, denied.policy);
-  assert.equal(result.status, 'NotRun');
-  assert.match(result.reason, /verified writer control/u);
-  assert.equal(denied.writes.length, 0);
-  await assert.rejects(reconcileStatusKey(denied.host, { ...denied.key, repositoryId: 18 }, denied.policy),
-    { code: 'SCOPE' });
-  assert.equal(evaluateApproval(approvalPr(), { ownerId: 11, now, maxAgeMs: 60000 }).enforcement,
-    'provider-enforcement-unverified');
-});
-
-test('T-PRD085 a source or description race after success immediately restores a non-passing provider status', async () => {
-  const f = statusFixture();
-  const publish = f.host.publish;
-  f.host.publish = async (key, value) => {
-    const record = await publish(key, value);
-    if (value.state === 'success') f.snapshot.prs[0].verdicts[key.context] = {
-      status: 'NotRun', inputDigest: digest('body changed during publication'), blockers: ['Stale metadata'],
-    };
-    return record;
-  };
-  assert.equal((await reconcileStatusKey(f.host, f.key, f.policy)).status, 'NotRun');
-  assert.deepEqual(f.writes.map(write => write.value.state), ['pending', 'success', 'failure']);
-  assert.equal(f.items.at(-1).state, 'failure');
-  const all = statusFixture();
-  const result = await reconcilePrReadiness(all.host, all.policy);
-  assert.equal(result.status, 'Passed');
-  assert.deepEqual(new Set(all.writes.map(write => write.key.context)), new Set(statusContexts));
-  const coverage = sharedStatusKeys(all.snapshot).find(group => group.context === all.key.context);
-  assert.equal(planStatusUpdate(coverage, { complete: false, items: all.items }, {
-    writerId: 42, writerControl: true,
-  }).action, 'blocked');
-});
-
+const readRuleset = async name =>
+  JSON.parse(await fs.readFile(path.join(repositoryRoot, '.github', 'rulesets', `${name}.json`), 'utf8'));
+const ruleParameters = (ruleset, type) => ruleset.rules.find(rule => rule.type === type)?.parameters;
 const checkoutPin = 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262';
-const ciDefinition = `name: CI
-on: pull_request
-permissions:
-  contents: read
-jobs:
-  native:
-    strategy:
-      matrix:
-        include: ${JSON.stringify(nativeLegacyPrParts.map(part => ({ ...part,
-    os: { 'linux-x64': 'ubuntu-24.04', 'windows-x64': 'windows-2022',
-      'macos-arm64': 'macos-15', 'macos-x64': 'macos-15-intel' }[part.target],
-    architecture: part.target.split('-')[1] })))}
-    steps:
-      - uses: ${checkoutPin}
-        with:
-          persist-credentials: false
-`;
-function writerDefinition() {
-  return `on: workflow_dispatch
-permissions:
-  contents: read
-  actions: read
-  pull-requests: read
-  statuses: write
-concurrency:
-  group: ${statusConcurrencyGroup}
-  cancel-in-progress: false
-jobs:
-  observe:
-    steps:
-      - uses: ${checkoutPin}
-        with:
-          ref: \${{ github.event.repository.default_branch }}
-          persist-credentials: false
-`;
+
+function editedWorkflows(workflows, file, edit) {
+  const changed = structuredClone(workflows);
+  const selected = changed.find(item => item.file === `.github/workflows/${file}`);
+  const contents = edit(selected.contents.replace(/\r\n/gu, '\n'));
+  assert.notEqual(contents, selected.contents, `${file}: the edit must change the workflow`);
+  selected.contents = contents;
+  return changed;
 }
 
-function mutateWorkflowSource(source, edit, label) {
-  const original = source.contents.replace(/\r\n/gu, '\n');
-  const changed = edit(original);
-  assert.ok(changed !== original, `${source.file}: ${label} must change the actual semantic source`);
-  source.contents = changed;
+async function ciDocuments() {
+  const { blockers, workflows } = inspectWorkflowPolicy(await readWorkflowPolicySources(repositoryRoot));
+  assert.deepEqual(blockers, []);
+  const documents = Object.fromEntries(workflows.map(item => [path.posix.basename(item.file), item.document]));
+  return { ci: documents['ci.yml'], native: documents['native-tests.yml'], coverage: documents['coverage.yml'], documents };
 }
 
-test('T-PRD022 actual workflow graph applies semantic YAML, effective permissions and immutable action policy', async () => {
-  const workflows = await readWorkflowPolicySources(repositoryRoot);
-  const positive = inspectWorkflowTrust(workflows);
-  assert.equal(positive.complete, true, JSON.stringify(positive.blockers));
-  assert.equal(positive.nativeResourcePolicy, 'arm-regression-allocation-v11-ready-arm-frontier');
-  const producer = positive.workflows.find(item => item.file === '.github/workflows/ci.yml');
-  assert.deepEqual(producer.document.permissions, { contents: 'read' });
-  assert.deepEqual(producer.jobs.find(job => job.id === 'mac-admission').effectivePermissions,
-    { actions: 'read', contents: 'read' });
-  assert.deepEqual(producer.jobs.find(job => job.id === 'intel-admission').effectivePermissions,
-    { actions: 'read', contents: 'read' });
-  assert.deepEqual(producer.jobs.find(job => job.id === 'intel-homebrew-admission').effectivePermissions,
-    { actions: 'read', contents: 'read' });
-  const windows = producer.document.jobs['native-wx'];
-  assert.equal(windows.env.SDLC_TEST_WORKERS, "${{ matrix.shard == 'body-3' && '7' || '15' }}");
-  for (const key of ['intel-retained-admission', 'arm-refresh-admission']) {
-    assert.deepEqual(producer.jobs.find(job => job.id === key).effectivePermissions,
-      { actions: 'read', contents: 'read' });
+test('T-PRD024 every change to main needs the approval of the owner', async () => {
+  const owners = (await fs.readFile(path.join(repositoryRoot, '.github', 'CODEOWNERS'), 'utf8')).split('\n')
+    .filter(line => line.trim() && !line.startsWith('#'));
+  assert.deepEqual(owners, ['* @urmich'], 'Every file has the owner as its only code owner');
+  const approval = await readRuleset('owner-approval');
+  assert.equal(approval.enforcement, 'active');
+  assert.deepEqual(approval.conditions.ref_name, { exclude: [], include: ['~DEFAULT_BRANCH'] });
+  const rule = ruleParameters(approval, 'pull_request');
+  assert.equal(rule.required_approving_review_count, 1);
+  assert.equal(rule.require_code_owner_review, true);
+  assert.equal(rule.dismiss_stale_reviews_on_push, true, 'An approval counts only for the commits that were reviewed');
+  // GitHub does not let authors approve their own pull request. Role 5 is the repository
+  // administrator, which in a personal repository is only the owner.
+  assert.deepEqual(approval.bypass_actors, [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'pull_request' }]);
+});
+
+test('T-PRD027 nobody, including the owner, can merge without passing checks', async () => {
+  const main = await readRuleset('main');
+  assert.equal(main.enforcement, 'active');
+  assert.deepEqual(main.bypass_actors, [], 'The owner exception covers the second approval, never the tests');
+  assert.deepEqual(main.conditions.ref_name, { exclude: [], include: ['~DEFAULT_BRANCH'] });
+  for (const type of ['deletion', 'non_fast_forward', 'pull_request']) assert.ok(main.rules.some(rule => rule.type === type), type);
+  const checks = ruleParameters(main, 'required_status_checks');
+  assert.equal(checks.strict_required_status_checks_policy, true, 'The tests must have run on the current main');
+  const { ci, coverage } = await ciDocuments();
+  assert.deepEqual(checks.required_status_checks, [ci.jobs['all-tests-passed'].name, coverage.jobs.coverage.name]
+    .map(context => ({ context, integration_id: 15368 })), 'The rules name the checks that GitHub Actions reports');
+});
+
+test('T-PRD080 an unresolved conversation blocks every merge', async () => {
+  for (const name of ['main', 'owner-approval']) {
+    assert.equal(ruleParameters(await readRuleset(name), 'pull_request').required_review_thread_resolution, true, name);
   }
+});
+
+test('T-PRD022 workflow policy accepts only pinned actions and minimal permissions', async () => {
+  const workflows = await readWorkflowPolicySources(repositoryRoot);
+  assert.equal(inspectWorkflowPolicy(workflows).complete, true);
   for (const [file, edit, code] of [
-    ['ci.yml', text => text.replace(checkoutPin, `"actions/checkout@v4"`), 'UNPINNED_ACTION'],
+    ['ci.yml', text => text.replace(checkoutPin, '"actions/checkout@v4"'), 'UNPINNED_ACTION'],
     ['ci.yml', text => text.replace(checkoutPin, `"unknown/action@${'f'.repeat(40)}"`), 'UNAPPROVED_ACTION'],
     ['ci.yml', text => text.replace('permissions:\n  contents: read', 'permissions: {"contents": "read", "id-token": "write"} # real grant'), 'EXCESS_WORKFLOW_PERMISSION'],
     ['ci.yml', text => text.replace('permissions:\n  contents: read', 'permissions: "write-all"'), 'UNSUPPORTED_PERMISSIONS'],
-    ['pr-readiness.yml', text => text.replace('cancel-in-progress: false', 'cancel-in-progress: true'), 'STATUS_WRITER_NOT_SERIALIZED'],
-    ['pr-readiness.yml', text => text.replace(statusConcurrencyGroup, `${statusConcurrencyGroup}-\${{ github.event.number }}`), 'STATUS_WRITER_NOT_SERIALIZED'],
-    ['pr-readiness.yml', text => text.replace('github.event.repository.default_branch', 'github.event.pull_request.head.sha'), 'CANDIDATE_EXECUTION_IN_PRIVILEGED_WORKFLOW'],
+    ['ci.yml', text => text.replace('permissions:\n  contents: read', 'permissions: &grants {contents: read}'), 'UNSUPPORTED_WORKFLOW_YAML'],
     ['ci.yml', text => text.replace(checkoutPin, "'./.github/actions/../../untrusted'"), 'UNSAFE_LOCAL_ACTION'],
     ['ci.yml', text => text.replace(checkoutPin, "'./.github/actions/missing'"), 'MISSING_LOCAL_DEPENDENCY'],
-    ['ci.yml', text => text.replace('permissions:\n  contents: read', 'permissions: &grants {contents: read}'), 'UNSUPPORTED_WORKFLOW_YAML'],
+    ['ci.yml', text => text.replace('  all-tests-passed:\n', '  unadopted-job:\n'), 'UNADOPTED_JOB_ROLE'],
+    ['native-tests.yml', text => text.replace(checkoutPin, '"actions/checkout@v4"'), 'UNPINNED_ACTION'],
+    ['native-tests.yml', text => text.replace('permissions:\n  contents: read', 'permissions:\n  contents: write'), 'EXCESS_WORKFLOW_PERMISSION'],
+    ['release.yml', text => text.replace('persist-credentials: false', 'persist-credentials: true'), 'PERSISTED_CHECKOUT_CREDENTIALS'],
+    ['release.yml', text => text.replace(checkoutPin, `actions/cache@${'a'.repeat(40)}`), 'PRIVILEGED_CACHE_RESTORE'],
   ]) {
-    const changed = structuredClone(workflows);
-    const selected = changed.find(item => item.file === `.github/workflows/${file}`);
-    selected.contents = selected.contents.replace(/\r?\n/gu, '\r\n');
-    mutateWorkflowSource(selected, edit, code);
-    const result = inspectWorkflowTrust(changed);
-    assert.equal(result.complete, false);
-    assert.ok(result.blockers.some(item => item.file === selected.file && item.code === code),
-      JSON.stringify(result.blockers));
+    const { complete, blockers } = inspectWorkflowPolicy(editedWorkflows(workflows, file, edit));
+    assert.equal(complete, false);
+    assert.ok(blockers.some(item => item.file === `.github/workflows/${file}` && item.code === code),
+      `${code}: ${JSON.stringify(blockers)}`);
   }
   const commented = structuredClone(workflows);
   commented[0].contents += '\n# permissions: write-all\n# uses: actions/checkout@v4\n';
-  assert.equal(inspectWorkflowTrust(commented).complete, true);
-  const semantic = [{ file: '.github/workflows/pr-readiness.yml',
-    contents: writerDefinition().replace('permissions:\n  contents: read\n  actions: read\n  pull-requests: read\n  statuses: write',
-      "permissions: {'contents': 'read', actions: read, 'pull-requests': read, statuses: write}") }];
-  assert.equal(inspectWorkflowPolicy(semantic).complete, true);
-  assert.deepEqual(inspectWorkflowPolicy(semantic).workflows[0].jobs[0].effectivePermissions,
-    { contents: 'read', actions: 'read', 'pull-requests': 'read', statuses: 'write' });
-  const lowered = structuredClone(workflows);
-  mutateWorkflowSource(lowered.find(item => item.file === '.github/workflows/ci.yml'),
-    text => text.replace('  native:\n', '  native:\n    permissions: {}\n'), 'lowered native grant');
-  const effective = inspectWorkflowTrust(lowered);
-  assert.equal(effective.complete, true, JSON.stringify(effective.blockers));
-  assert.deepEqual(effective.workflows.find(item => item.file === '.github/workflows/ci.yml')
-    .jobs.find(job => job.id === 'native').effectivePermissions, {});
-  const called = structuredClone(workflows);
-  const caller = called.find(item => item.file === '.github/workflows/ci.yml');
-  mutateWorkflowSource(caller, text => text.replace(/  source:\n[\s\S]*?\n  native:\n/u,
-    '  source:\n    uses: ./.github/workflows/npm-publish.yml\n    permissions: {contents: read}\n\n  native:\n'),
-  'privileged reusable callee');
-  const callee = inspectWorkflowTrust(called);
-  assert.ok(callee.blockers.some(item => item.file === '.github/workflows/npm-publish.yml' &&
-    item.code === 'PRODUCER_PRIVILEGED_CALLEE'), JSON.stringify(callee.blockers));
-  assert.ok(callee.blockers.some(item => item.file === '.github/workflows/npm-publish.yml' &&
-    item.code === 'CALLEE_PERMISSION_ESCALATION'));
-  const nested = structuredClone(workflows);
-  mutateWorkflowSource(nested.find(item => item.file === '.github/workflows/ci.yml'),
-    text => text.replace(checkoutPin, "'./.github/actions/controlled-policy-fixture'"), 'nested mutable action');
+  assert.equal(inspectWorkflowPolicy(commented).complete, true, 'Comments grant nothing');
+  const called = inspectWorkflowPolicy(editedWorkflows(workflows, 'ci.yml', text =>
+    text.replace('uses: ./.github/workflows/copilot-cli.yml', 'uses: ./.github/workflows/npm-publish.yml')));
+  for (const code of ['PRODUCER_PRIVILEGED_CALLEE', 'CALLEE_PERMISSION_ESCALATION']) {
+    assert.ok(called.blockers.some(item => item.file === '.github/workflows/npm-publish.yml' && item.code === code), code);
+  }
+  const nested = editedWorkflows(workflows, 'ci.yml', text =>
+    text.replace(checkoutPin, "'./.github/actions/controlled-policy-fixture'"));
   const action = { file: '.github/actions/controlled-policy-fixture/action.yml',
-    contents: "name: Controlled policy fixture\nruns:\n  using: composite\n  steps:\n" +
+    contents: 'name: Controlled policy fixture\nruns:\n  using: composite\n  steps:\n' +
       "    - uses: 'actions/checkout@v4'\n      with: {persist-credentials: false}\n" };
   nested.push(action);
-  assert.ok(inspectWorkflowTrust(nested).blockers.some(item => item.file === action.file &&
-    item.code === 'UNPINNED_ACTION'));
+  assert.ok(inspectWorkflowPolicy(nested).blockers.some(item => item.file === action.file && item.code === 'UNPINNED_ACTION'));
   action.contents = action.contents.replace('actions/checkout@v4', './.github/actions/controlled-policy-fixture');
-  assert.ok(inspectWorkflowTrust(nested).blockers.some(item => item.file === action.file &&
-    item.code === 'WORKFLOW_REFERENCE_CYCLE'));
+  assert.ok(inspectWorkflowPolicy(nested).blockers.some(item => item.file === action.file && item.code === 'WORKFLOW_REFERENCE_CYCLE'));
 });
 
-test('T-PRD020 actual fork producer graph rejects secrets, OIDC, real homes and privileged cache reuse', async () => {
+test('T-PRD020 pull requests, also from forks, run without secrets, write access or a real home directory', async () => {
   const workflows = await readWorkflowPolicySources(repositoryRoot);
-  assert.equal(inspectWorkflowTrust(workflows).complete, true);
   for (const [file, edit, code] of [
-    ['ci.yml', text => text.replace('  native:\n', '  native:\n    permissions: {"contents": "write", "id-token": "write"}\n'), 'EXCESS_JOB_PERMISSION'],
-    ['ci.yml', text => text.replace('env:\n', 'env:\n  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}\n'), 'UNAPPROVED_SECRET'],
-    ['ci.yml', text => text.replace('env:\n', 'env:\n  COPILOT_HOME: ~/.copilot\n'), 'UNOWNED_INSTALLATION_TARGET'],
-    ['ci.yml', text => text.replace('--candidate-dir .test-data/frozen-candidate', '--candidate-dir ~/.copilot'), 'UNOWNED_INSTALLATION_TARGET'],
-    ['pr-readiness.yml', text => text.replace(checkoutPin, `actions/cache@${'a'.repeat(40)}`), 'PRIVILEGED_CACHE_RESTORE'],
-    ['pr-readiness.yml', text => text.replace('persist-credentials: false', 'persist-credentials: true'), 'PERSISTED_CHECKOUT_CREDENTIALS'],
-    ['ci.yml', text => text.replace('      actions: read\n      contents: read\n',
-      '      actions: write\n      contents: read\n'), 'EXCESS_JOB_PERMISSION'],
-    ['ci.yml', text => text.replace('      actions: read\n      contents: read\n',
-      '      actions: read\n      contents: read\n      id-token: write\n'), 'EXCESS_JOB_PERMISSION'],
-    ['ci.yml', text => text.replace('GITHUB_TOKEN: ${{ github.token }}',
-      'GITHUB_TOKEN: ${{ secrets.PUBLICATION_TOKEN }}'), 'UNAPPROVED_SECRET'],
+    ['ci.yml', text => text.replace('  source:\n', '  source:\n    permissions: {"contents": "write", "id-token": "write"}\n'), 'EXCESS_JOB_PERMISSION'],
+    ['ci.yml', text => text.replace('    env:\n', '    env:\n      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}\n'), 'UNAPPROVED_SECRET'],
+    ['ci.yml', text => text.replace('    env:\n', '    env:\n      COPILOT_HOME: ~/.copilot\n'), 'UNOWNED_INSTALLATION_TARGET'],
+    ['ci.yml', text => text.replace('    uses: ./.github/workflows/copilot-cli.yml\n',
+      '    uses: ./.github/workflows/copilot-cli.yml\n    secrets: inherit\n'), 'INHERITED_SECRETS'],
+    ['native-tests.yml', text => text.replace('--candidate-dir .test-data/frozen-candidate', '--candidate-dir ~/.copilot'), 'UNOWNED_INSTALLATION_TARGET'],
+    ['coverage.yml', text => text.replace('permissions:\n  contents: read', 'permissions:\n  contents: read\n  pull-requests: write'), 'EXCESS_WORKFLOW_PERMISSION'],
   ]) {
-    const changed = structuredClone(workflows);
-    const selected = changed.find(item => item.file === `.github/workflows/${file}`);
-    mutateWorkflowSource(selected, edit, code);
-    assert.ok(inspectWorkflowTrust(changed).blockers.some(item =>
-      item.file === selected.file && item.code === code), code);
+    assert.ok(inspectWorkflowPolicy(editedWorkflows(workflows, file, edit)).blockers.some(item =>
+      item.file === `.github/workflows/${file}` && item.code === code), code);
   }
 });
 
-function disposableProviderFixture() {
-  const id = 'owned-probe';
-  const contexts = ['coverage', 'validation'].map(name => `framework/disposable/${id}/${name}`);
-  const protection = { required_status_checks: { strict: true,
-    checks: contexts.map(context => ({ context, app_id: 15368 })) } };
-  const request = { schemaVersion: 1, kind: 'disposable-readiness-probe', id,
-    repository: 'urmich/ai-sdlc-framework', repositoryId: 17, prNumber: 41,
-    headRef: `readiness-probe/${id}/head`, baseRef: `readiness-probe/${id}/base`,
-    headSha: sourceA, baseSha: 'b'.repeat(40), mergeSha: 'c'.repeat(40), sourceCommit: 'd'.repeat(40),
-    statusWriterId: 42, statusAppId: 15368, protectionDigest: digest(protection) };
-  const records = [];
-  const calls = [];
-  const state = { protectionStatus: 200, headSha: request.headSha };
-  const json = (body, status = 200) => new Response(JSON.stringify(body), {
-    status, headers: { 'content-type': 'application/json' },
-  });
-  let nextId = 0;
-  const client = createReadinessGitHubClient({ repository: request.repository, repositoryId: 17, writerId: 42,
-    token: 'controlled-disposable-fixture-token', generation: 'disposable-policy-fixture',
-    fetch: async (url, input) => {
-      const parsed = new URL(url);
-      assert.equal(parsed.origin, 'https://api.github.com');
-      const route = decodeURIComponent(parsed.pathname.slice(`/repos/${request.repository}`.length));
-      calls.push({ method: input.method, route });
-      if (route === '') return json({ id: 17, full_name: request.repository, default_branch: 'main',
-        owner: { id: 11, type: 'User' } });
-      if (route === '/branches/main') return json({ commit: { sha: request.sourceCommit } });
-      if (route === '/pulls/41') return json({ number: 41, state: 'open', user: { id: 11 }, mergeable: true,
-        head: { sha: state.headSha, ref: request.headRef, repo: { id: 17 } },
-        base: { sha: request.baseSha, ref: request.baseRef, repo: { id: 17 } },
-        merge_commit_sha: request.mergeSha,
-        mergeable_state: contexts.every(context => records.filter(row => row.context === context).at(-1)?.state === 'success') ?
-          'clean' : 'blocked' });
-      if (route === `/branches/${request.baseRef}/protection`) return state.protectionStatus === 200 ?
-        json(protection) : json({ message: 'Controlled denied or unavailable branch feature' }, state.protectionStatus);
-      if (route === `/commits/${request.headSha}/statuses`) return json(records);
-      if (route === `/statuses/${request.headSha}` && input.method === 'POST') {
-        const value = JSON.parse(input.body);
-        assert.ok(contexts.includes(value.context), 'No production or foreign-context write is permitted in this fake backend');
-        const record = { id: ++nextId, ...value, creator: { id: 42 } };
-        records.push(record);
-        return json(record, 201);
-      }
-      throw new Error(`Unexpected disposable fixture operation ${input.method} ${route}`);
-    } });
-  return { client, request, records, calls, contexts, state };
-}
-
-test('T-PRD027 disposable API denies missing authority and unavailable actual controls before any status or setting dispatch', async () => {
-  const f = disposableProviderFixture();
-  const absent = await f.client.authorizeDisposableProbe(f.request);
-  assert.equal(absent.activity, 'blocked');
-  assert.equal(absent.blocker.code, 'MISSING_SCOPED_AUTHORITY');
-  assert.equal(f.calls.length, 0);
-  await assert.rejects(f.client.authorizeDisposableProbe({ ...f.request, authorized: true }, () => true),
-    { code: 'SCOPE' });
-  for (const protectionStatus of [403, 404]) {
-    f.state.protectionStatus = protectionStatus;
-    const denied = await f.client.authorizeDisposableProbe(f.request, () => true);
-    assert.equal(denied.activity, 'blocked');
-    assert.equal(denied.blocker.capability, protectionStatus === 403 ? 'Denied' : 'Unavailable');
+test('T-PRD021 no workflow runs pull request code with privileges', async () => {
+  const { documents } = await ciDocuments();
+  for (const [file, { permissions, jobs }] of Object.entries(documents)) {
+    for (const granted of [permissions, ...Object.values(jobs).map(job => job.permissions)]) {
+      assert.ok(!['statuses', 'checks'].some(name => granted?.[name] === 'write'), `${file}: GitHub alone reports the results of checks`);
+    }
   }
-  f.state.protectionStatus = 200;
-  const rejected = await f.client.authorizeDisposableProbe(f.request, () => false);
-  assert.equal(rejected.blocker.code, 'MISSING_SCOPED_AUTHORITY');
-  assert.equal(f.records.length, 0);
-  assert.ok(f.calls.every(call => call.method === 'GET'));
-});
-
-test('T-PRD085 disposable opaque authority has a fixed reduced budget without weakening production 998 or crossing refs', async () => {
-  const f = disposableProviderFixture();
-  const admission = await f.client.authorizeDisposableProbe(f.request, input =>
-    input.facts.repository.ownerId === 11 && input.requestDigest === digest(f.request));
-  assert.equal(admission.activity, 'authorized');
-  await assert.rejects(f.client.publishDisposable({ verified: true, ...admission.capability },
-    { context: f.contexts[0], state: 'success', description: 'forged capability' }), { code: 'AUTHORITY' });
-  await assert.rejects(f.client.publishDisposable(admission.capability,
-    { context: statusContexts[0], state: 'success', description: 'production is forbidden' }), { code: 'SCOPE' });
-  for (let index = 0; index < disposableStatusLimits.normal; index++) {
-    const update = await f.client.publishDisposable(admission.capability,
-      { context: f.contexts[0], state: 'success', description: `Owned reduced-budget slot ${index + 1}` });
-    assert.equal(update.state, 'success');
+  for (const [file, { on }] of Object.entries(documents)) for (const event of Object.keys(on)) {
+    assert.ok(['pull_request', 'push', 'workflow_dispatch', 'workflow_call'].includes(event),
+      `${file}: ${event} would run with the privileges of main after a pull request event`);
   }
-  const terminal = await f.client.publishDisposable(admission.capability,
-    { context: f.contexts[0], state: 'success', description: 'must freeze before hard limit' });
-  assert.equal(terminal.state, 'error');
-  assert.equal(terminal.capacity, true);
-  const count = f.records.length;
-  const repeated = await f.client.publishDisposable(admission.capability,
-    { context: f.contexts[0], state: 'success', description: 'cannot renew success' });
-  assert.equal(repeated.action, 'reuse');
-  assert.equal(repeated.state, 'error');
-  assert.equal(f.records.length, count);
-  assert.ok(count < disposableStatusLimits.hard);
-  assert.equal(normalStatusLimit, 998);
-  f.state.headSha = 'e'.repeat(40);
-  await assert.rejects(f.client.publishDisposable(admission.capability,
-    { context: f.contexts[1], state: 'success', description: 'stale scope' }), { code: 'SCOPE' });
-  assert.equal(f.records.length, count);
-  for (const field of ['baseRef', 'headRef']) {
-    await assert.rejects(f.client.authorizeDisposableProbe({ ...f.request, [field]: 'main' }, () => true),
-      { code: 'SCOPE' });
+  assert.deepEqual(Object.entries(documents).filter(([, { on }]) => Object.hasOwn(on, 'pull_request')).map(([file]) => file).sort(),
+    ['ci.yml', 'coverage.yml']);
+  const workflows = await readWorkflowPolicySources(repositoryRoot);
+  for (const event of ['pull_request_target', 'workflow_run']) {
+    assert.ok(inspectWorkflowPolicy(editedWorkflows(workflows, 'coverage.yml', text => text.replace('  pull_request:\n', `  ${event}:\n`)))
+      .blockers.some(item => item.code === 'UNSAFE_WORKFLOW_EVENT'), event);
   }
 });
 
-test('T-PRD026 disposable policy driver retains a real failing child and passing sibling plus API merge-eligibility and capacity observations', async t => {
-  const owned = await fixture(t);
-  const f = disposableProviderFixture();
-  const directory = owned.reportDir;
-  const result = await runDisposablePolicyProbe({ client: f.client, request: f.request,
-    authorize: () => true, evidenceDir: directory,
-    execution: { runId: 202, attempt: 1, workflowRef: 'urmich/ai-sdlc-framework/.github/workflows/pr-policy-refresh.yml@refs/heads/main' },
-    poll: operation => operation() });
-  assert.equal(result.status, 'Passed', JSON.stringify(result.blocker));
-  assert.equal(result.nativeAcceptance, 'NotRun', 'Controlled fake-provider fixtures do not establish actual GitHub enforcement');
-  assert.equal(result.fixtureCredit, 'NotRun');
-  const positive = JSON.parse(await fs.readFile(path.join(directory, 'fixture-positive.json'), 'utf8'));
-  assert.equal(positive.complete, true);
-  assert.equal(positive.exitCode, 0);
-  assert.match(positive.stdout, /^ok \d+ - controlled required failure$/mu);
-  assert.match(positive.stdout, /^ok \d+ - controlled required sibling$/mu);
-  assert.doesNotMatch(positive.stderr, /called recursively|skipping running files/u);
-  const failed = JSON.parse(await fs.readFile(path.join(directory, 'fixture-failure.json'), 'utf8'));
-  assert.equal(failed.complete, true);
-  assert.notEqual(failed.exitCode, 0);
-  assert.match(failed.stdout, /not ok \d+ - controlled required failure/u);
-  assert.match(failed.stdout, /ok \d+ - controlled required sibling/u);
-  const journal = (await fs.readFile(path.join(directory, 'probe-events.ndjson'), 'utf8'))
-    .trim().split('\n').map(JSON.parse);
-  for (const label of ['failure', 'missing-job', 'skipped', 'missing-prerequisite', 'missing coverage']) {
-    assert.ok(journal.some(row => row.kind === 'provider-observation' && row.label === label &&
-      row.expected === 'blocked' && row.facts.pr.mergeState === 'blocked'), label);
+test('T-PRD020 one required check waits for every job and starts the units of a system before its other tests', async () => {
+  const { ci, native } = await ciDocuments();
+  const { version } = JSON.parse(await fs.readFile(path.join(repositoryRoot, 'package.json'), 'utf8'));
+  assert.notEqual(previousReleasePins(ci.jobs.source.env, 'fixture/repo', { required: true }).version, version,
+    'The upgrade tests need an earlier release than the candidate');
+  assert.equal(ci.on.pull_request, null, 'GitHub starts a run for new commits, not for an edited description');
+  const gate = ci.jobs['all-tests-passed'];
+  assert.equal(gate.if, '${{ always() }}', 'GitHub counts a skipped required check as passed');
+  assert.deepEqual([...gate.needs].sort(), Object.keys(ci.jobs).filter(id => id !== 'all-tests-passed').sort());
+  assert.match(gate.steps[0].run, /all\(\.\[\]; \.result == "success"\)/u);
+  assert.equal(gate.steps[0].env.RESULTS, '${{ toJSON(needs) }}');
+  assert.match(gate.steps.at(-1).run, /^node scripts\/ci\.mjs verify /u);
+  assert.ok(gate.steps.every(step => step.if === undefined && step['continue-on-error'] === undefined));
+
+  const parts = planParts(await nativeDefinitionInputs('linux-x64', 'pr'));
+  const hosts = {
+    'linux-x64': { runner: 'ubuntu-24.04', availableParallelism: 4, totalMemoryBytes: 16760344576 },
+    'windows-x64': { runner: 'windows-2022', availableParallelism: 4, totalMemoryBytes: 17174360064 },
+    'macos-arm64': { runner: 'macos-15', availableParallelism: 3, totalMemoryBytes: 7516192768 },
+    'macos-x64': { runner: 'macos-15-intel', availableParallelism: 4, totalMemoryBytes: 15032385536 },
+  };
+  for (const [target, { runner, ...host }] of Object.entries(hosts)) {
+    for (const [kind, needs] of [['units', 'source'], ['tests', ['source', `${target}-units`]]]) {
+      const job = ci.jobs[`${target}-${kind}`];
+      assert.equal(job.uses, './.github/workflows/native-tests.yml');
+      assert.deepEqual(job.needs, needs);
+      assert.equal(job.if, undefined);
+      assert.equal(job.with.target, target);
+      assert.equal(job.with.runner, runner);
+      assert.equal(job.with.architecture, target.split('-')[1]);
+      assert.equal(job.with.parts, `\${{ toJSON(fromJSON(needs.source.outputs.parts)['${target}'].${kind}) }}`);
+      assert.equal(nativeResourceFacts({ ...host, configuredWorkers: job.with.workers }).workerCapacity, Number(job.with.workers));
+    }
+    assert.deepEqual(parts[target].units.map(part => part.role), [`${target}-framework-units`]);
+    assert.deepEqual(parts[target].tests.map(part => part.role), ['body-0', 'body-1', 'body-2']
+      .map(shard => `${target}-framework-${shard}`).concat(target.startsWith('macos-') ? [`${target}-homebrew`] : []));
   }
-  assert.ok(f.records.every(row => f.contexts.includes(row.context)));
-  assert.ok(f.contexts.every(context => f.records.filter(row => row.context === context).at(-1).state === 'error'));
-  assert.ok(f.calls.every(call => call.method === 'GET' ||
-    call.method === 'POST' && call.route === `/statuses/${f.request.headSha}`));
+  assert.deepEqual(Object.values(parts).flatMap(({ units, tests }) => [...units, ...tests]).map(part => part.role).sort(),
+    nativePrParts.map(part => part.role).sort());
+
+  const { steps, strategy, env } = native.jobs.native;
+  assert.equal(strategy['fail-fast'], false, 'One failing part must not hide the results of the others');
+  assert.equal(strategy.matrix.include, '${{ fromJSON(inputs.parts) }}');
+  assert.equal(env.SDLC_TEST_WORKERS, '${{ inputs.workers }}');
+  const index = name => steps.findIndex(step => step.name === name);
+  assert.ok(index('Provision isolated native toolchain') < index('Retain native bootstrap diagnostics') &&
+    index('Retain native bootstrap diagnostics') < index('Execute native validation') &&
+    index('Execute native validation') < index('Retain native validation evidence'));
+  for (const name of ['Retain native bootstrap diagnostics', 'Retain native validation evidence', 'Retain native cleanup diagnostics']) {
+    const step = steps[index(name)];
+    assert.match(step.if, /always\(\)/u);
+    assert.match(step.with.name, /\$\{\{ matrix\.role \}\}-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/u);
+  }
+  const cleanup = steps[index('Remove owned short Homebrew prefix')];
+  assert.match(cleanup.if, /always\(\)/u);
+  assert.equal(cleanup['continue-on-error'], undefined, 'A Homebrew folder that stays behind fails its job');
+
+  // The programs must understand the exact command lines of the workflows, for every part.
+  const command = (step, script, variables) => {
+    const [line, found] = [step.run.trim(), step.run.trim().match(new RegExp(`node scripts/${script} (.*)$`, 'su'))];
+    assert.ok(found, line);
+    return Object.entries(variables).reduce((text, [name, value]) => text.replaceAll(name, value), found[1])
+      .replaceAll('"', '').trim().split(/\s+/u);
+  };
+  for (const [target, { units, tests }] of Object.entries(parts)) for (const { role, options } of [...units, ...tests]) {
+    const { component, shard } = nativePrParts.find(part => part.role === role);
+    const variables = { $NATIVE_TARGET: target, $SDLC_NATIVE_ROLE: role, '${{ matrix.options }}': options };
+    const selected = { target, profile: 'pr', component, ...(shard === undefined ? {} : { shard }) };
+    const directory = `.test-data/bootstrap-${role}`;
+    assert.deepEqual(parseNativeToolchainOptions(command(steps[index('Provision isolated native toolchain')], 'native-toolchain.mjs', variables)),
+      { cleanup: false, request: { ...selected, outputDir: directory, role } });
+    assert.deepEqual(parseNativeToolchainOptions(command(cleanup, 'native-toolchain.mjs', variables)),
+      { cleanup: true, request: { target, outputDir: directory } });
+    const execution = parseNativeOptions(command(steps[index('Execute native validation')], 'native-validation.mjs', variables));
+    assert.deepEqual(execution, { ...selected, candidateDir: '.test-data/frozen-candidate', buildCandidate: false,
+      evidenceDir: `.test-data/native-${role}` });
+  }
 });
 
-function contextProof() {
-  const at = number => `2026-10-18T10:00:${String(number).padStart(2, '0')}.000Z`;
-  const names = ['Record trusted execution context', 'Check out exact candidate',
-    'Materialize committed source bytes', 'Provision isolated native toolchain',
-    'Execute native validation', 'Retain native validation evidence'];
-  const job = { id: 9, run_id: 101, head_sha: sourceA, conclusion: 'success',
-    steps: names.map((name, index) => ({ name, number: index + 1, conclusion: 'success',
-      started_at: at(index * 2), completed_at: at(index * 2 + 1) })) };
-  const body = { repositoryId: '17', prNumber: '1', headRepositoryId: '29', headSha: sourceA,
-    baseSha: 'b'.repeat(40), mergeSha: 'c'.repeat(40), event: 'pull_request', runId: '101', attempt: '1',
-    ImageOS: 'ubuntu24', ImageVersion: 'fixture-image', platform: 'linux', architecture: 'x64' };
-  body.resources = { availableParallelism: 4, totalMemoryBytes: 8 * 1024 ** 3, configuredWorkers: null };
-  const logs = `${at(0)} sdlc-run-context:${JSON.stringify(body)}\n` +
-    `${at(2)} [command]/usr/bin/git log -1 --format=%H\n${at(2)} ${body.mergeSha}\n`;
-  return { job, body, logs, expected: { repositoryId: 17, runId: 101, attempt: 1,
-    expectedMerge: body.mergeSha, prNumber: 1 } };
-}
+test('T-PRD014 the tool setup accepts its options in any order and refuses an incomplete request', () => {
+  const part = ['--profile', 'pr', '--component', 'framework', '--framework-shard', 'units', '--role', 'linux-x64-framework-units'];
+  const base = ['--target', 'linux-x64', '--output-dir', 'tools'];
+  const request = { target: 'linux-x64', outputDir: 'tools' };
+  assert.deepEqual(parseNativeToolchainOptions(base), { cleanup: false, request });
+  assert.deepEqual(parseNativeToolchainOptions([...base, '--cleanup']), { cleanup: true, request });
+  assert.deepEqual(parseNativeToolchainOptions([...part, ...base]), parseNativeToolchainOptions([...base, ...part]));
+  for (const args of [[], base.slice(2), [...base, '--target', 'macos-x64'], [...base, '--unknown', 'x'], [...base, 'extra'],
+    [...base, '--role', 'linux-x64-framework-units'], [...base, ...part.slice(2)], ['--cleanup', ...base, ...part],
+    [...base, ...part.filter(value => !['--framework-shard', 'units'].includes(value))],
+    [...base, '--profile', 'pr', '--component', 'homebrew', '--framework-shard', 'units', '--role', 'macos-x64-homebrew']]) {
+    assert.throws(() => parseNativeToolchainOptions(args), { code: 'INPUT' }, args.join(' '));
+  }
+});
+
+test('T-PRD016 the evidence of a run has exactly one newest result for every part', () => {
+  const names = nativePrParts.map(part => `native-evidence-${part.role}-101-1`);
+  const selected = selectEvidence([...names, 'native-evidence-linux-x64-framework-body-1-101-3',
+    'native-evidence-linux-x64-framework-body-1-101-2'], { runId: '101' });
+  assert.equal(selected.size, 18);
+  assert.deepEqual(selected.get('linux-x64-framework-body-1'),
+    { name: 'native-evidence-linux-x64-framework-body-1-101-3', attempt: 3 });
+  assert.equal(selected.get('macos-x64-homebrew').attempt, 1, 'A part that passed before keeps its result');
+  assert.throws(() => selectEvidence(names.slice(1), { runId: '101' }), /Missing test evidence: linux-x64-framework-units/u);
+  for (const name of ['native-evidence-linux-x64-framework-units-102-1', 'native-evidence-linux-x64-framework-body-9-101-1',
+    'native-evidence-linux-x64-framework-units-101-0', 'unrelated']) {
+    assert.throws(() => selectEvidence([...names, name], { runId: '101' }), { code: 'EVIDENCE' }, name);
+  }
+});
+
+test('T-PRD016 all parts of one run pass together, and a missing, failed, swapped or foreign part does not', () => {
+  const fixture = nativePullRequestFixture({ attempts: { 'macos-x64-framework-body-0': 2 },
+    configuredWorkers: part => part.shard === 'units' ? '4' : '14' });
+  const { source, candidate, revisions, parts: evaluations } = fixture;
+  const options = { sourceRevision: revisions.merge, artifacts: nativeArtifacts(candidate),
+    executions: evaluations, inventory: source.inventory, plan: source.plan, goSources: source.goSources,
+    bootstrapProtocol: nativeBootstrapProtocol };
+  const passed = aggregateNativeReadiness(evaluations, options);
+  assert.equal(passed.status, 'Passed', passed.blockers.join('; '));
+  assert.equal(passed.requiredParts.length, 18);
+  for (const [changed, reason] of [
+    [evaluations.slice(1), /Missing required native linux-x64-framework-units/u],
+    [[...evaluations, evaluations[0]], /Duplicate/u],
+    [evaluations.map((part, index) => index === 1 ? { ...part, evaluation: evaluations[2].evaluation } : part), /linux-x64-framework-body-0/u],
+    [evaluations.map((part, index) => index === 3 ? { ...part, target: 'windows-x64' } : part), /./u],
+  ]) {
+    const result = aggregateNativeReadiness(changed, options);
+    assert.equal(result.status, 'NotRun');
+    assert.match(result.blockers.join('; '), reason);
+  }
+  const foreign = nativePullRequestFixture();
+  const other = foreign.parts[0];
+  other.context = { ...other.context, producer: { ...other.context.producer, executionRef: '102' } };
+  assert.throws(() => aggregateNativeReadiness(evaluations, { ...options,
+    executions: evaluations.map((part, index) => index === 0 ? { ...part, context: other.context } : part) }),
+  { code: 'EVIDENCE' }, 'Parts of two runs cannot complete one another');
+});
+
+test('T-PRD001 a planned CI test without an implementation is reported', () => {
+  const plan = tests => JSON.stringify({ tests: tests.map(test => ({ location: 'github-pr-matrix', implementation: 'test/a.test.mjs', ...test })) });
+  const inventory = { cases: [{ name: 'T-1 direct', parents: [] }, { name: 'nested', parents: ['T-2 parent'] },
+    { name: 'declared', parents: [], plannedCases: ['T-3'] }] };
+  assert.deepEqual(unimplementedPlannedTests({ inventory, plan: plan([{ id: 'T-1' }, { id: 'T-2' }, { id: 'T-3' },
+    { id: 'T-4', implementation: 'procedure: section-6-benchmark' }, { id: 'T-5', location: 'provider-policy' },
+    { id: 'T-6', outOfScope: true }]) }), []);
+  assert.deepEqual(unimplementedPlannedTests({ inventory, plan: plan([{ id: 'T-1' }, { id: 'T-7' }]) }), ['T-7']);
+});
+
+test('T-PRD085 the coverage check reads the description itself and accepts no dropped criterion', async t => {
+  const requirements = criteria => '# Requirements\n\n### FR-200: Preserve records\n\n**Definition of Done**\n\n' +
+    criteria.map(id => `- ${id}: Preserve original state.\n`).join('');
+  const testPlan = conditions => JSON.stringify({ tests: [{ id: 'T-1', requirements: ['FR-200'], conditions,
+    environment: 'local', level: 'integration', checkpoint: 'pre-review', mode: 'automated', owner: 'agent',
+    location: 'development-machine', expected: 'The original record stays', status: 'NotRun',
+    implementation: 'test/orders.test.mjs#orders preserve state' }] });
+  const source = (revision, criteria, planned = criteria) => ({ repositoryId: 'primary', sourceRevision: revision.repeat(40),
+    requirements: [{ artifactId: 'public-readiness', path: 'docs/requirements.md', contents: requirements(criteria) }],
+    testPlans: [{ artifactId: 'public-readiness', path: 'docs/test-plan.md', contents: testPlan(planned) }] });
+  const describe = input => `Human text\n\n${renderCoverageSection(prepareCoverage(input))}\n`;
+  const base = source('b', ['AC-200.1']);
+  const head = source('a', ['AC-200.1', 'AC-200.2']);
+  assert.deepEqual(checkCoverage({ body: describe(head), head, base }), { complete: true, diagnostics: [] });
+  const codes = options => {
+    const { complete, diagnostics } = checkCoverage({ head, base, ...options });
+    assert.equal(complete, false);
+    return diagnostics.map(item => item.code);
+  };
+  assert.deepEqual(codes({ body: null }), ['COVERAGE'], 'A deleted description');
+  assert.deepEqual(codes({ body: 'Human text only' }), ['COVERAGE']);
+  assert.deepEqual(codes({ body: describe(head).repeat(2) }), ['COVERAGE'], 'Two coverage tables');
+  assert.deepEqual(codes({ body: describe(source('c', ['AC-200.1', 'AC-200.2'])) }), ['STALE_SOURCE'], 'A table of another commit');
+  assert.ok(codes({ body: describe(source('a', ['AC-200.1'])) }).includes('COVERAGE_MISMATCH'));
+  const uncovered = source('a', ['AC-200.1', 'AC-200.2'], ['AC-200.1']);
+  assert.ok(codes({ head: uncovered, body: describe(uncovered) }).includes('UNCOVERED_CRITERIA'));
+  const narrowed = source('a', ['AC-200.2']);
+  assert.deepEqual(codes({ head: narrowed, body: describe(narrowed) }), ['DROPPED_CRITERIA']);
+
+  const directory = path.join(repositoryRoot, '.test-data', `coverage-event-${randomUUID()}`);
+  await fs.mkdir(directory, { recursive: true });
+  t.after(() => fs.rm(directory, { recursive: true }));
+  const event = path.join(directory, 'event.json');
+  const revision = childProcess.execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).trim();
+  await fs.writeFile(event, JSON.stringify({ pull_request: { body: null, head: { sha: revision }, base: { sha: revision } } }));
+  const result = childProcess.spawnSync(process.execPath, [path.join(repositoryRoot, 'scripts', 'ci.mjs'), 'coverage'],
+    { encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: path.join(directory, 'summary.md') } });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(await fs.readFile(path.join(directory, 'summary.md'), 'utf8'), /Requirements coverage: Failed[\s\S]*no coverage section/u);
+});
 
 test('T-PRD020 required source safety scans complete committed definitions before native bootstrap', async t => {
   const workflows = await readWorkflowPolicySources(repositoryRoot);
-  const inspected = inspectWorkflowTrust(workflows);
+  const inspected = inspectWorkflowPolicy(workflows);
   assert.equal(inspected.complete, true, JSON.stringify(inspected.blockers));
   const ci = inspected.workflows.find(item => item.file === '.github/workflows/ci.yml').document;
   const steps = ci.jobs.source.steps;
@@ -2016,13 +1423,12 @@ test('T-PRD020 required source safety scans complete committed definitions befor
   for (const name of ['Check out exact candidate', 'Materialize committed source bytes', 'Select pinned native Node']) {
     assert.ok(steps.findIndex(step => step.name === name) < index);
   }
-  for (const name of ['Read source-declared bootstrap protocol', 'Select pinned native Go',
+  for (const name of ['Split the tests into parts', 'Select pinned native Go',
     'Select pinned native CPython', 'Provision isolated native toolchain', 'Freeze exact source candidate']) {
     assert.ok(index < steps.findIndex(step => step.name === name));
   }
-  assert.equal(Object.values(ci.jobs).flatMap(job => job.steps ?? [])
-    .filter(step => step.run === check.run).length, 1, 'Do not repeat the scan in native parts');
-  assert.ok(ci.jobs['producer-summary'].needs.includes('source'));
+  assert.equal(inspected.workflows.flatMap(({ document }) => Object.values(document.jobs ?? {}))
+    .flatMap(job => job.steps ?? []).filter(step => step.run === check.run).length, 1, 'Do not repeat the scan in native parts');
   const checkout = steps.find(step => step.name === 'Check out exact candidate');
   assert.equal(checkout.with.ref, '${{ github.sha }}');
   assert.equal(checkout.with['persist-credentials'], false);
@@ -2186,1182 +1592,4 @@ test('T-PRD032 complete native release inventories fit each declared aggregate h
   assert.equal(consumer.env.SDLC_TEST_WORKERS, '${{ inputs.test_workers }}');
   assert.ok(consumer.steps.every(step => step.env?.SDLC_TEST_WORKERS === undefined),
     'Reusable acceptance bootstrap and bundle verification must inherit the caller selection');
-});
-
-// PR-only: native-validation maintainer; owned Node/source fixtures, no new capability or critical membership.
-test('T-PRD020 actual CI schedules twenty-five producer parts behind both Intel unit jobs and distinguishes edited base retargets', async t => {
-  const workflows = await readWorkflowPolicySources(repositoryRoot);
-  const result = inspectWorkflowTrust(workflows);
-  assert.equal(result.complete, true, JSON.stringify(result.blockers));
-  const ci = result.workflows.find(item => item.file === '.github/workflows/ci.yml').document;
-  const previous = previousReleasePins(ci.env, 'fixture/repo', { required: true });
-  const pkg = JSON.parse(await fs.readFile(path.join(repositoryRoot, 'package.json'), 'utf8'));
-  assert.notEqual(previous.version, pkg.version,
-    'Ordinary PR validation must freeze a complete prior-version baseline without repository settings');
-  assert.ok(!ci.on.pull_request.types.includes('edited'), 'An edited description must not start a run, because it would hide the required check');
-  assert.equal(ci.jobs.source.name, 'Freeze source candidate');
-  assert.equal(ci.jobs.source.needs, 'intent');
-  assert.deepEqual(ci.jobs.native.needs, ['intent', 'source', 'native-units']);
-  assert.deepEqual(ci.jobs['native-units'].needs, ['intent', 'source']);
-  assert.deepEqual(ci.jobs['native-homebrew'].needs, ['intent', 'source']);
-  assert.equal(ci.env.SDLC_MAC_ADMISSION_POLICY, 'arm-regression-allocation-v11-ready-arm-frontier');
-  const historicalV10 = structuredClone(ci);
-  historicalV10.jobs['native-wx'].env.SDLC_TEST_WORKERS = '15';
-  historicalV10.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v10-intel-primary-first';
-  const primaryStep = historicalV10.jobs['intel-retained-admission'].steps[4];
-  primaryStep.name = 'Wait for actual Intel primary body worker allocation';
-  primaryStep.run = primaryStep.run.replace('--group intel-secondaries-ready-arm-frontier', '--group intel-primary-body');
-  for (const key of ['intel-admission', 'intel-homebrew-admission']) {
-    const step = historicalV10.jobs[key].steps[4];
-    step.name = 'Admit Intel auxiliaries after ready critical bodies';
-    step.run = step.run.replace('--group intel-auxiliaries-ready-arm-frontier', '--group intel-auxiliaries-ready');
-  }
-  const historicalV9 = structuredClone(historicalV10);
-  historicalV9.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v9-ready-critical-fairness';
-  historicalV9.env.SDLC_NATIVE_FRAMEWORK_SHARD_PROTOCOL = 'native-framework-shards-v6-stable-cost-components';
-  historicalV9.jobs['native-mi'].needs = ['intent', 'source', 'native-units-mi'];
-  const historicalV8 = structuredClone(historicalV9);
-  historicalV8.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v8-own-platform-critical';
-  historicalV8.env.SDLC_NATIVE_FRAMEWORK_SHARD_PROTOCOL = 'native-framework-shards-v5-root-components';
-  for (const key of ['native-ma-refresh', 'arm-refresh-admission']) {
-    historicalV8.jobs[key].needs = ['intent', 'source', 'native-units-ma', 'intel-retained-admission', 'mac-admission'];
-  }
-  historicalV8.jobs['mac-admission'].steps[4].name = 'Wait for actual ARM body worker allocation';
-  historicalV8.jobs['mac-admission'].steps[4].run =
-    historicalV8.jobs['mac-admission'].steps[4].run.replace('--group arm-refresh-ready', '--group arm-bodies');
-  for (const key of ['intel-admission', 'intel-homebrew-admission']) {
-    historicalV8.jobs[key].steps[4].name =
-      `Wait for actual Intel ${key === 'intel-admission' ? '' : 'critical '}body worker allocation`;
-    historicalV8.jobs[key].steps[4].run =
-      historicalV8.jobs[key].steps[4].run.replace('--group intel-auxiliaries-ready', '--group intel-bodies');
-  }
-  const historicalV7 = structuredClone(historicalV8);
-  historicalV7.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v7-bounded-queue-wait';
-  for (const key of ['native-mi-retained', 'intel-retained-admission']) {
-    historicalV7.jobs[key].needs.push('mac-admission');
-  }
-  for (const key of ['native-mi', 'intel-admission', 'intel-homebrew-admission']) {
-    historicalV7.jobs[key].needs.push('arm-refresh-admission');
-  }
-  for (const key of ['native-ma-refresh', 'arm-refresh-admission']) {
-    historicalV7.jobs[key].needs = historicalV7.jobs[key].needs.filter(dep => dep !== 'mac-admission');
-  }
-  const historicalV6 = structuredClone(historicalV7);
-  historicalV6.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v6-all-critical-bodies-first';
-  const admissionKeys = ['mac-admission', 'intel-admission', 'intel-homebrew-admission',
-    'intel-retained-admission', 'arm-refresh-admission'];
-  for (const key of admissionKeys) historicalV6.jobs[key]['timeout-minutes'] = 10;
-  const historicalV5 = structuredClone(historicalV6);
-  historicalV5.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v5-critical-body-first';
-  historicalV5.jobs['native-mi'].needs = ['intent', 'source', 'native-units-mi', 'intel-homebrew-admission'];
-  historicalV5.jobs['intel-admission'].needs = ['intent', 'source', 'native-units-mi', 'intel-homebrew-admission'];
-  historicalV5.jobs['native-homebrew-mi'].needs = ['intent', 'source', 'arm-refresh-admission'];
-  historicalV5.jobs['intel-homebrew-admission'].steps[4].name = 'Wait for actual Intel Homebrew worker allocation';
-  historicalV5.jobs['intel-homebrew-admission'].steps[4].run =
-    historicalV5.jobs['intel-homebrew-admission'].steps[4].run.replace('--group intel-bodies', '--group intel-homebrew');
-  const legacy = structuredClone(historicalV5);
-  const primaryPart = legacy.jobs['native-mi-retained'].strategy.matrix.include[0];
-  const remainingParts = legacy.jobs['native-mi'].strategy.matrix.include;
-  legacy.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v4-retained-first';
-  legacy.jobs['native-mi-retained'].strategy.matrix.include = remainingParts.filter(part => part.shard === 'body-1');
-  legacy.jobs['native-mi'].strategy.matrix.include = [primaryPart, ...remainingParts.filter(part => part.shard === 'body-2')];
-  const legacyStep = legacy.jobs['intel-retained-admission'].steps[4];
-  legacyStep.name = 'Wait for actual Intel retained body worker allocation';
-  legacyStep.run = legacyStep.run.replace('--group intel-primary-body', '--group intel-retained-body');
-  const inspectDocument = document => inspectWorkflowTrust(workflows.map(workflow =>
-    workflow.file === '.github/workflows/ci.yml' ? { ...workflow, contents: Object.entries(document)
-      .map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join('\n') + '\n' } : workflow));
-  assert.equal(inspectDocument(historicalV10).complete, true,
-    'Historical v10 retains primary-only secondary admission and ready-body-only auxiliary admission');
-  for (const [graph, policy] of [[historicalV10, ci.env.SDLC_MAC_ADMISSION_POLICY],
-    [ci, historicalV10.env.SDLC_MAC_ADMISSION_POLICY]]) {
-    const changed = structuredClone(graph);
-    changed.env.SDLC_MAC_ADMISSION_POLICY = policy;
-    assert.ok(inspectDocument(changed).blockers.some(blocker => blocker.code === 'MAC_ADMISSION_POLICY_DIFFERS'),
-      'V10 and v11 cannot substitute labels while keeping different allocation groups');
-  }
-  assert.equal(inspectDocument(historicalV9).complete, true,
-    'Published v9 retains simultaneous own-unit-ready Intel critical requests');
-  for (const [graph, policy] of [[historicalV9, historicalV10.env.SDLC_MAC_ADMISSION_POLICY],
-    [historicalV10, historicalV9.env.SDLC_MAC_ADMISSION_POLICY]]) {
-    const changed = structuredClone(graph);
-    changed.env.SDLC_MAC_ADMISSION_POLICY = policy;
-    assert.ok(inspectDocument(changed).blockers.some(blocker => blocker.code === 'NATIVE_COMPONENT_MATRIX_DIFFERS'),
-      'A label cannot substitute primary-first v10 for the published v9 request graph');
-  }
-  assert.equal(inspectDocument(historicalV8).complete, true, 'Historical v8 retains its Intel-only allocation graph');
-  const relabeledV8 = structuredClone(historicalV8);
-  relabeledV8.env.SDLC_MAC_ADMISSION_POLICY = ci.env.SDLC_MAC_ADMISSION_POLICY;
-  assert.equal(inspectDocument(relabeledV8).complete, false, 'Intel-only v8 receipts cannot borrow current admission identity');
-  const mislabeledCurrent = structuredClone(ci);
-  mislabeledCurrent.env.SDLC_MAC_ADMISSION_POLICY = historicalV8.env.SDLC_MAC_ADMISSION_POLICY;
-  assert.equal(inspectDocument(mislabeledCurrent).complete, false, 'The current graph cannot borrow historical v8 identity');
-  assert.equal(inspectDocument(historicalV7).complete, true, 'Historical v7 keeps its actual cross-platform graph');
-  const relabeledV7 = structuredClone(historicalV7);
-  relabeledV7.env.SDLC_MAC_ADMISSION_POLICY = ci.env.SDLC_MAC_ADMISSION_POLICY;
-  assert.equal(inspectDocument(relabeledV7).complete, false, 'Old v7 dependencies are not current admission semantics');
-  const mislabeledV8 = structuredClone(historicalV8);
-  mislabeledV8.env.SDLC_MAC_ADMISSION_POLICY = historicalV7.env.SDLC_MAC_ADMISSION_POLICY;
-  assert.equal(inspectDocument(mislabeledV8).complete, false, 'New v8 graph cannot borrow an old v7 identity');
-  assert.equal(result.nativeProtocol, nativeFrameworkShardProtocol);
-  for (const marker of ['native-framework-shards-v6', 'native-framework-shards-v4-split-intel-units', false]) {
-    const changed = structuredClone(ci);
-    changed.env.SDLC_NATIVE_FRAMEWORK_SHARD_PROTOCOL = marker;
-    assert.ok(inspectDocument(changed).blockers.some(blocker => blocker.code === 'NATIVE_SHARD_PROTOCOL_DIFFERS'));
-  }
-  assert.equal(inspectDocument(historicalV6).complete, true,
-    'Historical v6 retains its original ten-minute coordinator watchdogs and unchanged dependency graph');
-  const relabeledV6 = structuredClone(historicalV6);
-  relabeledV6.env.SDLC_MAC_ADMISSION_POLICY = ci.env.SDLC_MAC_ADMISSION_POLICY;
-  assert.equal(inspectDocument(relabeledV6).complete, false,
-    'Current policy cannot silently reuse the historical shorter observation watchdog');
-  assert.equal(inspectDocument(historicalV5).complete, true,
-    'Historical v5 topology and closed receipt groups remain authentic without being relabeled');
-  const relabeledV5 = structuredClone(historicalV5);
-  relabeledV5.env.SDLC_MAC_ADMISSION_POLICY = ci.env.SDLC_MAC_ADMISSION_POLICY;
-  assert.equal(inspectDocument(relabeledV5).complete, false,
-    'A current policy label cannot admit the old Homebrew-before-bodies graph');
-  const hybrid = structuredClone(ci);
-  hybrid.jobs['intel-homebrew-admission'].steps[4].run =
-    historicalV5.jobs['intel-homebrew-admission'].steps[4].run;
-  assert.equal(inspectDocument(hybrid).complete, false,
-    'Current dependencies cannot be combined with a historical Homebrew allocation receipt');
-  assert.equal(inspectDocument(legacy).complete, true,
-    'Historical v4 retained-first allocation and its original closed receipt group must remain authentic');
-  const relabeled = structuredClone(legacy);
-  relabeled.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v5-critical-body-first';
-  assert.equal(inspectDocument(relabeled).complete, false,
-    'An old retained-body allocation cannot be relabeled as a current primary-body allocation');
-  assert.deepEqual(ci.jobs['mac-admission'].needs, ['intent', 'source', 'native-units-ma']);
-  assert.deepEqual(ci.jobs['native-ma'].needs, ['intent', 'source', 'native-units-ma']);
-  assert.deepEqual(ci.jobs['native-mi'].needs,
-    ['intent', 'source', 'native-units-mi', 'intel-retained-admission']);
-  assert.deepEqual(ci.jobs['native-units-ma'].needs, ['intent', 'source']);
-  assert.deepEqual(ci.jobs['native-units-mi'].needs, ['intent', 'source']);
-  assert.deepEqual(ci.jobs['intel-admission'].needs, ['intent', 'source', 'native-units-mi']);
-  assert.deepEqual(ci.jobs['native-mi-refresh'].needs,
-    ['intent', 'source', 'native-units-mi', 'intel-admission']);
-  assert.deepEqual(ci.jobs['intel-homebrew-admission'].needs,
-    ['intent', 'source', 'native-units-mi']);
-  assert.deepEqual(ci.jobs['native-homebrew-mi'].needs, ['intent', 'source', 'intel-homebrew-admission']);
-  assert.deepEqual(ci.jobs['native-mi-retained'].needs, ['intent', 'source', 'native-units-mi']);
-  assert.deepEqual(ci.jobs['native-ma-refresh'].needs, ['intent', 'source', 'native-units-ma', 'mac-admission']);
-  assert.deepEqual(ci.jobs['intel-retained-admission'].needs, ['intent', 'source', 'native-units-mi']);
-  assert.deepEqual(ci.jobs['arm-refresh-admission'].needs, ['intent', 'source', 'native-units-ma', 'mac-admission']);
-  assert.deepEqual(ci.jobs['native-mi'].strategy.matrix.include.map(row => row.shard),
-    ['body-1', 'body-2']);
-  assert.deepEqual(ci.jobs['native-ma'].strategy.matrix.include.map(row => row.shard),
-    ['body-0', 'body-1', 'body-2']);
-  assert.equal(ci.jobs['native-homebrew'].strategy.matrix.include.length, 1);
-  assert.equal(ci.jobs['native-homebrew'].strategy.matrix.include[0].target, 'macos-arm64');
-  const jobKeyForPart = part => part.target === 'macos-arm64' && part.shard === 'refresh' ?
-    'native-ma-refresh' : part.target === 'macos-x64' && part.shard === 'body-0' ?
-      'native-mi-retained' : part.target === 'macos-x64' && part.component === 'homebrew' ?
-    'native-homebrew-mi' : part.target === 'macos-x64' && part.shard === 'refresh' ?
-      'native-mi-refresh' : nativePartJobKey(part);
-  const keys = ['native-units', 'native', 'native-units-wx', 'native-wx',
-    'native-units-ma', 'native-ma', 'native-units-mi', 'native-mi', 'native-homebrew',
-    'native-mi-refresh', 'native-homebrew-mi', 'native-ma-refresh', 'native-mi-retained'];
-  const parts = keys.flatMap(key => ci.jobs[key].strategy.matrix.include);
-  assert.deepEqual(parts.map(({ target, component, role, shard }) => ({
-    target, component, role, ...(shard === undefined ? {} : { shard }),
-  }))
-    .sort((a, b) => a.role.localeCompare(b.role)),
-  [...nativePrParts].sort((a, b) => a.role.localeCompare(b.role)));
-  assert.equal(ci.jobs.native.strategy['fail-fast'], false);
-  assert.equal(ci.jobs.native['timeout-minutes'], 360);
-  assert.equal(ci.jobs.native.name, 'native-${{ matrix.role }}');
-  assert.equal(parts.length, 25);
-  for (const target of ['linux-x64', 'windows-x64']) {
-    assert.equal(parts.filter(part => part.target === target).length, 6);
-    assert.equal(parts.filter(part => part.target === target && part.shard.startsWith('body-')).length, 4);
-  }
-  assert.equal(parts.filter(part => part.target.startsWith('macos-')).length, 13);
-  assert.equal(parts.filter(part => part.target === 'macos-arm64').length, 6);
-  assert.equal(parts.filter(part => part.target === 'macos-x64').length, 7);
-  const f = await fixture(t);
-  const output = path.join(f.root, 'source-bootstrap-tools.txt');
-  const selection = ci.jobs.source.steps.find(step => step.id === 'bootstrap-protocol');
-  const script = /^node --input-type=module -e '([\s\S]+)'$/u.exec(selection.run.trim());
-  assert.ok(script, 'Workflow SDK dispatch must execute the source-owned requirement recipe');
-  const selected = await f.run('source-bootstrap-tools', process.execPath,
-    ['--input-type=module', '--eval', script[1]],
-    { environment: { ...f.environment, GITHUB_OUTPUT: output } });
-  assert.equal(selected.exitCode, 0, selected.stderr);
-  const outputs = Object.fromEntries((await fs.readFile(output, 'utf8')).trim().split('\n')
-    .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
-  assert.equal(outputs.protocol, nativeBootstrapProtocol);
-  const tools = JSON.parse(outputs.tools);
-  assert.deepEqual(Object.keys(tools).sort(), parts.map(part => part.role).sort());
-  const inventory = await compileValidationInventory(repositoryRoot);
-  const plan = await fs.readFile(path.join(repositoryRoot, 'docs', 'sdlc', 'public-readiness', 'test-plan.md'), 'utf8');
-  const assignments = new Map([...new Set(parts.map(part => part.target))].map(target =>
-    [target, nativeFrameworkShardPlan({ inventory, plan, target })]));
-  const windowsAssignment = assignments.get('windows-x64');
-  const limitedBody = windowsAssignment.parts.find(part => part.shard === 'body-3');
-  assert.equal(ci.jobs['native-wx'].env.SDLC_TEST_WORKERS,
-    "${{ matrix.shard == 'body-3' && '7' || '15' }}");
-  const limitedCapacity = nativeResourceFacts({ availableParallelism: 4, totalMemoryBytes: 17174360064,
-    configuredWorkers: '7' }).workerCapacity;
-  assert.ok(limitedBody.stages.flatMap(stage => stage.groups).every(group =>
-    group.minimumSlots <= limitedCapacity), 'Every body-3 root must fit its contention-limited allocation');
-  const cancellationRoot = inventory.cases.find(test => test.file === 'test/public-readiness-inventory.test.mjs' &&
-    test.name === 'T-PRD018 command capture durably retains dispatched identity and sanitized progress before cancellation or abrupt termination');
-  assert.ok(cancellationRoot);
-  const windowsBody = windowsAssignment.parts.find(part => part.assertionIds.includes(cancellationRoot.id));
-  assert.ok(windowsBody, 'The cancellation closure must retain a complete source-derived owner');
-  const groups = windowsBody.stages.flatMap(stage => stage.groups);
-  assert.equal(groups.filter(group => group.rootId === cancellationRoot.id).length, 1);
-  const workerRequest = windowsBody.shard === 'body-3' ? '7' : '15';
-  const capacity = nativeResourceFacts({ availableParallelism: 4, totalMemoryBytes: 17174360064,
-    configuredWorkers: workerRequest }).workerCapacity;
-  assert.ok(groups.every(group => group.minimumSlots <= capacity),
-    `Windows ${windowsBody.shard} capacity ${capacity} must admit every selected group: ${JSON.stringify(
-      groups.filter(group => group.minimumSlots > capacity).map(group =>
-        ({ root: group.name, minimumSlots: group.minimumSlots })))}`);
-  let dispatched = 0;
-  const undersizedCapacity = Math.max(...groups.map(group => group.minimumSlots)) - 1;
-  await assert.rejects(runValidationReadyPool(groups, {
-    concurrency: undersizedCapacity, capacity: undersizedCapacity,
-    execute: async () => { dispatched++; return 'Passed'; },
-  }), { code: 'BUDGET' });
-  assert.equal(dispatched, 0, 'An undersized whole-shard budget rejects before any group dispatch');
-  const admitted = await runValidationReadyPool(groups, {
-    concurrency: capacity, capacity, execute: async () => { dispatched++; return 'Passed'; },
-  });
-  assert.equal(dispatched, groups.length, 'The configured budget admits the complete source-derived selection');
-  assert.equal(admitted.completed.size, groups.length);
-  assert.deepEqual(admitted.notRun, []);
-  assert.equal(ci.jobs['native-wx'].env.SDLC_TEST_WORKERS,
-    "${{ matrix.shard == 'body-3' && '7' || '15' }}");
-  for (const body of assignments.get('windows-x64').parts.filter(part => part.shard.startsWith('body-'))) {
-    const capacity = nativeResourceFacts({ availableParallelism: 4, totalMemoryBytes: 17174360064,
-      configuredWorkers: body.shard === 'body-3' ? '7' : '15' }).workerCapacity;
-    const groups = body.stages.flatMap(stage => stage.groups);
-    assert.ok(groups.every(group => group.minimumSlots <= capacity),
-      `Windows ${body.shard} capacity ${capacity} must admit every selected group: ${JSON.stringify(
-        groups.filter(group => group.minimumSlots > capacity).map(group =>
-          ({ root: group.name, minimumSlots: group.minimumSlots })))}`);
-  }
-  const expectedRoles = { go: [], python: [], schema: [] };
-  for (const part of parts) {
-    const expected = part.shard?.startsWith('body-') ?
-      expectedBodySdkRequirements(inventory, part.target,
-        assignments.get(part.target).parts.find(selected => selected.shard === part.shard)) :
-      { go: false, python: part.shard?.startsWith('units') ?? false, schema: false };
-    for (const tool of Object.keys(expectedRoles)) if (expected[tool]) expectedRoles[tool].push(part.role);
-  }
-  for (const [tool, roles] of Object.entries(expectedRoles)) {
-    assert.deepEqual(Object.entries(tools).filter(([, value]) => value[tool]).map(([role]) => role).sort(),
-      roles.sort(), `Only source-selected roles may require ${tool}`);
-  }
-  assert.equal(Object.values(tools).filter(value => value.schema).length, 4);
-  assert.equal(Object.values(tools).filter(value => value.ownedPrefix).length, 2);
-  assert.equal(Object.values(tools).filter(value => value.crypto).length, 4);
-  assert.equal(Object.values(tools).filter(value => value.crypto === false).length, 21);
-  assert.ok(Object.values(tools).every(value =>
-    Object.keys(value).sort().join(',') === 'crypto,go,homebrew,ownedPrefix,python,schema'));
-  assert.ok(Object.entries(tools).every(([role, value]) =>
-    value.homebrew === value.ownedPrefix && value.ownedPrefix === role.endsWith('-homebrew')));
-  for (const key of keys) {
-    assert.equal(ci.jobs[key].steps.find(step => step.name === 'Select pinned native Go').if,
-      '${{ fromJSON(needs.source.outputs.bootstrap-tools)[matrix.role].go }}');
-    const pythonStep = ci.jobs[key].steps.find(step => step.name === 'Select pinned native CPython');
-    if (key.includes('units')) assert.ok(ci.jobs[key].strategy.matrix.include.every(part => tools[part.role].python));
-    else assert.equal(pythonStep.if,
-      '${{ fromJSON(needs.source.outputs.bootstrap-tools)[matrix.role].python }}');
-    assert.ok(ci.jobs[key].strategy.matrix.include.every(part => jobKeyForPart(part) === key));
-    assert.equal(ci.jobs[key]['timeout-minutes'], 360);
-    assert.equal(ci.jobs[key].strategy['fail-fast'], false);
-    const part = ci.jobs[key].strategy.matrix.include[0];
-    assert.deepEqual(ci.jobs[key].needs, ['intent', 'source',
-      ...(part.shard && part.shard !== 'units' ? [nativePartJobKey({ ...part, shard: 'units' })] : []),
-      ...(key === 'native-mi-refresh' ? ['intel-admission'] : []),
-      ...(key === 'native-homebrew-mi' ? ['intel-homebrew-admission'] : []),
-      ...(key === 'native-mi' ? ['intel-retained-admission'] : []),
-      ...(key === 'native-ma-refresh' ? ['mac-admission'] : [])]);
-    if (part.shard === 'units') {
-      assert.equal(ci.jobs[key].strategy.matrix.include.length, part.target === 'macos-x64' ? 2 : 1);
-      assert.ok(ci.jobs[key].strategy.matrix.include.every(row =>
-        row.shard === 'units' || row.target === 'macos-x64' && row.shard === 'units-1'));
-    }
-    if (part.component === 'framework') {
-      const hosts = {
-        'linux-x64': { availableParallelism: 4, totalMemoryBytes: 16760344576 },
-        'windows-x64': { availableParallelism: 4, totalMemoryBytes: 17174360064 },
-        'macos-arm64': { availableParallelism: 3, totalMemoryBytes: 7516192768 },
-        'macos-x64': { availableParallelism: 4, totalMemoryBytes: 15032385536 },
-      };
-      const host = hosts[part.target];
-      const configuredWorkers = ci.jobs[key].env.SDLC_TEST_WORKERS ===
-        "${{ matrix.shard == 'body-3' && '7' || '15' }}" ?
-        part.shard === 'body-3' ? '7' : '15' :
-        ci.jobs[key].env.SDLC_TEST_WORKERS;
-      assert.match(configuredWorkers ?? '', /^[1-9]\d*$/u);
-      const resources = nativeResourceFacts({ ...host, configuredWorkers });
-      const cpuMatched = part.target === 'macos-x64' && key === 'native-units-mi';
-      assert.equal(resources.workerCapacity, Number(configuredWorkers),
-      'Every producer inherits its literal source-bound worker request, including fourteen-slot ARM bodies');
-      assert.equal(resources.workerCapacity > host.availableParallelism, !cpuMatched);
-      assert.equal(resources.configuredWorkers, configuredWorkers);
-      assert.ok(ci.jobs[key].steps.every(step => step.env?.SDLC_TEST_WORKERS === undefined),
-        'Bootstrap, trusted context and execution must inherit one matching host allocation');
-    }
-  }
-  assert.equal(ci.jobs['minimum-node'].needs, 'intent');
-  assert.equal(ci.jobs['minimum-node'].if, ci.jobs.native.if);
-  assert.deepEqual(ci.jobs['producer-summary'].needs,
-    ['intent', 'minimum-node', 'source', ...keys, 'mac-admission', 'intel-admission',
-      'intel-homebrew-admission', 'intel-retained-admission', 'arm-refresh-admission']);
-  for (const [key, template] of [['native-mi-refresh', 'native-mi'], ['native-homebrew-mi', 'native-homebrew'],
-    ['native-mi-retained', 'native-mi'], ['native-ma-refresh', 'native-ma']]) {
-    const recipe = structuredClone(ci.jobs[key]);
-    recipe.needs = ci.jobs[template].needs;
-    recipe.strategy = ci.jobs[template].strategy;
-    assert.deepEqual(recipe, ci.jobs[template], 'Split roles must retain the complete original execution recipe');
-  }
-  const nativeSteps = ci.jobs.native.steps;
-  const bootstrapIndex = nativeSteps.findIndex(step => step.name === 'Provision isolated native toolchain');
-  const retainedIndex = nativeSteps.findIndex(step => step.name === 'Retain native bootstrap diagnostics');
-  const executionIndex = nativeSteps.findIndex(step => step.name === 'Execute native validation');
-  assert.ok(bootstrapIndex >= 0 && bootstrapIndex < retainedIndex && retainedIndex < executionIndex,
-    'Original provisioning evidence must be observable before the full native suite');
-  const cleanup = nativeSteps.find(step => step.name === 'Retain native cleanup diagnostics');
-  assert.notEqual(cleanup.with.name, nativeSteps[retainedIndex].with.name,
-    'Later cleanup cannot overwrite immutable provisioning evidence');
-  for (const name of ['Retain native bootstrap diagnostics', 'Retain native validation evidence',
-    'Retain native cleanup diagnostics']) {
-    assert.match(nativeSteps.find(step => step.name === name).with.name, /\$\{\{ matrix\.role \}\}/u,
-      'Each independently hosted role retains a separate immutable artifact');
-  }
-  assert.match(nativeSteps[executionIndex].run, /--component "\$NATIVE_COMPONENT"/u);
-  assert.match(nativeSteps[executionIndex].run, /--framework-shard "\$SDLC_FRAMEWORK_SHARD"/u);
-  assert.match(nativeSteps[bootstrapIndex].run, /bootstrap-\$NATIVE_ROLE/u);
-  assert.match(nativeSteps.find(step => step.name === 'Remove owned short Homebrew prefix').run,
-    /bootstrap-\$NATIVE_ROLE/u);
-  for (const change of [
-    text => text.replace('role: macos-arm64-homebrew', 'role: macos-arm64-framework'),
-    text => text.replace('component: homebrew', 'component: full'),
-    text => text.replace('os: macos-15-intel', 'os: macos-15'),
-  ]) {
-    const altered = structuredClone(workflows);
-    mutateWorkflowSource(altered.find(item => item.file === '.github/workflows/ci.yml'), change,
-      'Reject mismatched Mac component/runner roles');
-    assert.ok(inspectWorkflowTrust(altered).blockers.some(blocker => blocker.code === 'NATIVE_COMPONENT_MATRIX_DIFFERS'));
-  }
-  for (const needs of [
-    '[intent, source]', '[intent, source, native-units]', '[intent, source, native-units-mi]',
-  ]) {
-    const altered = structuredClone(workflows);
-    mutateWorkflowSource(altered.find(item => item.file === '.github/workflows/ci.yml'),
-      text => text.replace('needs: [intent, source, native-units-wx]', `needs: ${needs}`),
-      'Windows regression must depend on its own complete units job');
-    assert.ok(inspectWorkflowTrust(altered).blockers.some(blocker => blocker.code === 'NATIVE_COMPONENT_MATRIX_DIFFERS'));
-  }
-  const documentSource = document => ({
-    file: '.github/workflows/ci.yml',
-    contents: Object.entries(document).map(([key, value]) =>
-      `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join('\n') + '\n',
-  });
-  const admissionStep = document => document.jobs['mac-admission'].steps
-    .find(step => step.name === 'Admit ARM refresh after ready critical turns');
-  for (const [label, mutate, code] of [
-    ...admissionKeys.flatMap(key => [10, 23].map(minutes => [
-      `${key} changes the source-bound observation watchdog to ${minutes} minutes`,
-      doc => { doc.jobs[key]['timeout-minutes'] = minutes; },
-      'MAC_ADMISSION_POLICY_DIFFERS',
-    ])),
-    ['missing Intel own units edge', doc => { doc.jobs['native-mi'].needs.pop(); }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Intel critical bodies regain an ARM allocation wait', doc => {
-      doc.jobs['native-mi'].needs.push('arm-refresh-admission');
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Intel primary body regains an ARM allocation wait', doc => {
-      doc.jobs['native-mi-retained'].needs.push('mac-admission');
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['ARM refresh loses its own critical-body priority', doc => {
-      doc.jobs['native-ma-refresh'].needs.pop();
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['missing Intel own unit barrier', doc => {
-      doc.jobs['native-mi'].needs = ['intent', 'source', 'mac-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['missing one Intel unit producer', doc => {
-      doc.jobs['native-units-mi'].strategy.matrix.include.pop();
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['missing primary Intel unit producer', doc => {
-      doc.jobs['native-units-mi'].strategy.matrix.include.shift();
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['refresh loses its explicit Intel unit barrier', doc => {
-      doc.jobs['native-mi-refresh'].needs = ['intent', 'source', 'intel-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['missing coordinator with its resource marker retained', doc => {
-      delete doc.jobs['mac-admission'];
-      doc.jobs['native-mi'].needs.pop();
-      doc.jobs['producer-summary'].needs.pop();
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['missing resource marker', doc => { delete doc.env.SDLC_MAC_ADMISSION_POLICY; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['unknown resource variant', doc => { doc.env.SDLC_MAC_ADMISSION_POLICY = 'unreviewed-v2'; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['extra Mac VM', doc => { doc.jobs['mac-admission']['runs-on'] = 'macos-15'; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['extra native part name', doc => { doc.jobs['mac-admission'].name = 'native-macos-arm64-admission'; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['global unit barrier', doc => {
-      doc.jobs['mac-admission'].needs.push('native-units', 'native-units-mi');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['ARM completion barrier', doc => {
-      doc.jobs['mac-admission'].needs = ['intent', 'source', 'native-ma'];
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['ARM unit barrier removed', doc => {
-      doc.jobs['native-ma'].needs = ['intent', 'source'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['unfrozen checkout', doc => {
-      doc.jobs['mac-admission'].steps.find(step => step.name === 'Check out exact candidate').with.ref = '${{ github.head_ref }}';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['persisted checkout credential', doc => {
-      doc.jobs['mac-admission'].steps.find(step => step.name === 'Check out exact candidate').with['persist-credentials'] = true;
-    }, 'PERSISTED_CHECKOUT_CREDENTIALS'],
-    ['missing caller context', doc => { doc.jobs['mac-admission'].steps.shift(); }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['forged caller context', doc => {
-      doc.jobs['mac-admission'].env.SDLC_HEAD_SHA = '${{ github.sha }}';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['untrusted repository argument', doc => {
-      admissionStep(doc).run = admissionStep(doc).run.replace('"$GITHUB_REPOSITORY"', '"other/repository"');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['unscoped attempt argument', doc => {
-      admissionStep(doc).run = admissionStep(doc).run.replace(' --attempt "$GITHUB_RUN_ATTEMPT"', '');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['wrong source argument', doc => {
-      admissionStep(doc).env.ADMISSION_HEAD_SHA = '${{ github.sha }}';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['unsafe API context', doc => { doc.env.GITHUB_API_URL = 'https://untrusted.invalid'; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['runtime injection', doc => { doc.env.NODE_OPTIONS = '--import ./untrusted.mjs'; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['queued timestamp fallback', doc => {
-      admissionStep(doc).run = 'node -e "console.log(jobs.every(job => job.started_at))"';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['success-shaped fallback', doc => { admissionStep(doc).run += ' || true\n'; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['writable Actions grant', doc => { doc.jobs['mac-admission'].permissions.actions = 'write'; }, 'EXCESS_JOB_PERMISSION'],
-    ['publication grant', doc => { doc.jobs['mac-admission'].permissions.contents = 'write'; }, 'EXCESS_JOB_PERMISSION'],
-    ['unreviewed step', doc => {
-      doc.jobs['mac-admission'].steps.push({ run: 'node unreviewed.mjs' });
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['wrong execution directory', doc => { doc.defaults.run['working-directory'] = '.'; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['coordinator omitted from completeness', doc => {
-      doc.jobs['producer-summary'].needs.pop();
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['coordinator result forged', doc => {
-      doc.jobs['producer-summary'].steps[0].env.MAC_ADMISSION_RESULT = 'success';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['coordinator result ignored', doc => {
-      const step = doc.jobs['producer-summary'].steps[0];
-      step.run = step.run.replace(' "$MAC_ADMISSION_RESULT"', '');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['completeness assertion bypassed', doc => {
-      const step = doc.jobs['producer-summary'].steps[0];
-      step.run = step.run.replace('for result in "${results[@]}"; do test "$result" = success; done', 'true');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['completeness unexpectedly skipped', doc => {
-      doc.jobs['producer-summary'].if = '${{ false }}';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['missing Intel Homebrew admission edge on refresh', doc => {
-      doc.jobs['native-mi-refresh'].needs.pop();
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['early Intel Homebrew steals initial capacity', doc => {
-      doc.jobs['native-homebrew-mi'].needs = ['intent', 'source'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['deferred ARM Homebrew changes initial schedule', doc => {
-      doc.jobs['native-homebrew'].needs.push('intel-admission');
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['refresh steals first body allocation', doc => {
-      doc.jobs['native-mi-refresh'].needs = ['intent', 'source', 'native-units-mi', 'mac-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Intel admission waits for body completion', doc => {
-      doc.jobs['intel-admission'].needs.push('native-mi');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission loses own unit barrier', doc => {
-      doc.jobs['intel-admission'].needs = ['intent', 'source', 'mac-admission'];
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission loses its complete own unit barrier', doc => {
-      doc.jobs['intel-admission'].needs.pop();
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission waits on Mac runner', doc => {
-      doc.jobs['intel-admission']['runs-on'] = 'macos-15-intel';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission broad token', doc => {
-      doc.jobs['intel-admission'].permissions.actions = 'write';
-    }, 'EXCESS_JOB_PERMISSION'],
-    ['Intel admission publication token', doc => {
-      doc.jobs['intel-admission'].steps[4].env.GITHUB_TOKEN = '${{ secrets.PUBLICATION_TOKEN }}';
-    }, 'UNAPPROVED_SECRET'],
-    ['Intel admission unfrozen checkout', doc => {
-      doc.jobs['intel-admission'].steps[1].with.ref = '${{ github.head_ref }}';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission wrong caller head', doc => {
-      doc.jobs['intel-admission'].env.SDLC_HEAD_SHA = '${{ github.sha }}';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission enables OIDC', doc => {
-      doc.jobs['intel-admission'].permissions['id-token'] = 'write';
-    }, 'EXCESS_JOB_PERMISSION'],
-    ['Intel body group serialized by extra max-parallel', doc => {
-      doc.jobs['native-mi'].strategy['max-parallel'] = 1;
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['new workflow-wide native serialization', doc => {
-      doc.concurrency = { group: 'unreviewed-native-pool' };
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission polls ARM instead of bodies', doc => {
-      doc.jobs['intel-admission'].steps[4].run =
-        doc.jobs['intel-admission'].steps[4].run.replace('--group intel-auxiliaries-ready-arm-frontier ', '');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission treats queued timestamp as allocation', doc => {
-      doc.jobs['intel-admission'].steps[4].run = 'node -e "console.log(jobs.every(job => job.started_at))"';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel admission omitted from completeness', doc => {
-      doc.jobs['producer-summary'].needs.pop();
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Intel admission completeness result ignored', doc => {
-      doc.jobs['producer-summary'].steps[0].run =
-        doc.jobs['producer-summary'].steps[0].run.replace(' "$INTEL_ADMISSION_RESULT"', '');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Intel refresh added as extra native part', doc => {
-      doc.jobs['native-mi'].strategy.matrix.include.push(
-        structuredClone(doc.jobs['native-mi-refresh'].strategy.matrix.include[0]));
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Intel Homebrew duplicates native part', doc => {
-      doc.jobs['native-homebrew'].strategy.matrix.include.push(
-        structuredClone(doc.jobs['native-homebrew-mi'].strategy.matrix.include[0]));
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Intel refresh drops execution retention', doc => {
-      doc.jobs['native-mi-refresh'].steps.pop();
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['refresh bypasses remaining Intel body allocation', doc => {
-      doc.jobs['native-mi-refresh'].needs = ['intent', 'source', 'native-units-mi', 'intel-homebrew-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Homebrew bypasses critical body allocation gate', doc => {
-      doc.jobs['native-homebrew-mi'].needs = ['intent', 'source', 'arm-refresh-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Homebrew admission waits for Homebrew completion', doc => {
-      doc.jobs['intel-homebrew-admission'].needs.push('native-homebrew-mi');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission creates refresh cycle', doc => {
-      doc.jobs['intel-homebrew-admission'].needs.push('native-mi-refresh');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission bypasses Intel bodies', doc => {
-      doc.jobs['intel-homebrew-admission'].needs = ['intent', 'source', 'native-units-mi', 'mac-admission'];
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission loses Intel unit barrier', doc => {
-      doc.jobs['intel-homebrew-admission'].needs = ['intent', 'source', 'intel-admission'];
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission missing', doc => {
-      delete doc.jobs['intel-homebrew-admission'];
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission holds a Mac worker', doc => {
-      doc.jobs['intel-homebrew-admission']['runs-on'] = 'macos-15-intel';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission adds a native part', doc => {
-      doc.jobs['intel-homebrew-admission'].name = 'native-macos-x64-homebrew-admission';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission writable actions', doc => {
-      doc.jobs['intel-homebrew-admission'].permissions.actions = 'write';
-    }, 'EXCESS_JOB_PERMISSION'],
-    ['Homebrew admission writable contents', doc => {
-      doc.jobs['intel-homebrew-admission'].permissions.contents = 'write';
-    }, 'EXCESS_JOB_PERMISSION'],
-    ['Homebrew admission enables OIDC', doc => {
-      doc.jobs['intel-homebrew-admission'].permissions['id-token'] = 'write';
-    }, 'EXCESS_JOB_PERMISSION'],
-    ['Homebrew admission publication token', doc => {
-      doc.jobs['intel-homebrew-admission'].steps[4].env.GITHUB_TOKEN = '${{ secrets.PUBLICATION_TOKEN }}';
-    }, 'UNAPPROVED_SECRET'],
-    ['Homebrew admission unfrozen checkout', doc => {
-      doc.jobs['intel-homebrew-admission'].steps[1].with.ref = '${{ github.head_ref }}';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission forged caller head', doc => {
-      doc.jobs['intel-homebrew-admission'].env.SDLC_HEAD_SHA = '${{ github.sha }}';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission missing attempt binding', doc => {
-      const step = doc.jobs['intel-homebrew-admission'].steps[4];
-      step.run = step.run.replace(' --attempt "$GITHUB_RUN_ATTEMPT"', '');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission polls its own worker instead of the body group', doc => {
-      const step = doc.jobs['intel-homebrew-admission'].steps[4];
-      step.run = step.run.replace('--group intel-auxiliaries-ready-arm-frontier', '--group intel-homebrew');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission accepts queued timestamps', doc => {
-      doc.jobs['intel-homebrew-admission'].steps[4].run = 'node -e "console.log(jobs.every(job => job.started_at))"';
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['Homebrew admission ignored by completeness', doc => {
-      doc.jobs['producer-summary'].needs.pop();
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Homebrew admission result omitted', doc => {
-      const step = doc.jobs['producer-summary'].steps[0];
-      step.run = step.run.replace(' "$INTEL_HOMEBREW_ADMISSION_RESULT"', '');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ['ARM refresh bypasses readiness-aware critical turns', doc => {
-      doc.jobs['native-ma-refresh'].needs = ['intent', 'source', 'native-units-ma'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['ARM refresh loses its own unit barrier', doc => {
-      doc.jobs['native-ma-refresh'].needs = ['intent', 'source', 'intel-retained-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Intel retained producer loses its own unit barrier', doc => {
-      doc.jobs['native-mi-retained'].needs = ['intent', 'source', 'mac-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['retained body waits for remaining bodies', doc => {
-      doc.jobs['native-mi-retained'].needs = ['intent', 'source', 'native-units-mi', 'intel-homebrew-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['remaining Intel bodies steal retained or Homebrew allocation', doc => {
-      doc.jobs['native-mi'].needs = ['intent', 'source', 'native-units-mi', 'mac-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['Homebrew bypasses ARM refresh allocation', doc => {
-      doc.jobs['native-homebrew-mi'].needs = ['intent', 'source', 'intel-retained-admission'];
-    }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-    ['ARM body gate still waits on short refresh', doc => {
-      const step = doc.jobs['mac-admission'].steps[4];
-      step.run = step.run.replace('--group arm-refresh-ready ', '');
-    }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ...[
-      ['intel-retained-admission', 'native-mi-retained', 'intel-secondaries-ready-arm-frontier', 'INTEL_RETAINED_ADMISSION_RESULT'],
-      ['arm-refresh-admission', 'native-ma-refresh', 'arm-refresh', 'ARM_REFRESH_ADMISSION_RESULT'],
-    ].flatMap(([key, nativeJob, group, result]) => [
-      [`${key} waits for producer completion`, doc => {
-        doc.jobs[key].needs.push(nativeJob);
-      }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-      [`${key} loses predecessor gate`, doc => { doc.jobs[key].needs.pop(); }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-      [`${key} loses own unit barrier`, doc => {
-        doc.jobs[key].needs = doc.jobs[key].needs.filter(id => !id.startsWith('native-units'));
-      }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-      [`${key} holds a Mac VM`, doc => { doc.jobs[key]['runs-on'] = 'macos-15'; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-      [`${key} is counted as native`, doc => { doc.jobs[key].name = `native-${key}`; }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-      [`${key} writable actions`, doc => { doc.jobs[key].permissions.actions = 'write'; }, 'EXCESS_JOB_PERMISSION'],
-      [`${key} enables OIDC`, doc => { doc.jobs[key].permissions['id-token'] = 'write'; }, 'EXCESS_JOB_PERMISSION'],
-      [`${key} publication credential`, doc => {
-        doc.jobs[key].steps[4].env.GITHUB_TOKEN = '${{ secrets.PUBLICATION_TOKEN }}';
-      }, 'UNAPPROVED_SECRET'],
-      [`${key} unfrozen checkout`, doc => {
-        doc.jobs[key].steps[1].with.ref = '${{ github.head_ref }}';
-      }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-      [`${key} wrong closed group`, doc => {
-        const step = doc.jobs[key].steps[4];
-        step.run = step.run.replace(`--group ${group}`, '--group intel-homebrew');
-      }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-      [`${key} queued placeholder fallback`, doc => {
-        doc.jobs[key].steps[4].run = 'node -e "console.log(jobs.every(job => job.started_at))"';
-      }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-      [`${key} omitted from completeness`, doc => {
-        doc.jobs['producer-summary'].needs = doc.jobs['producer-summary'].needs.filter(id => id !== key);
-      }, 'NATIVE_COMPONENT_MATRIX_DIFFERS'],
-      [`${key} result forged`, doc => {
-        doc.jobs['producer-summary'].steps[0].env[result] = 'success';
-      }, 'MAC_ADMISSION_POLICY_DIFFERS'],
-    ]),
-  ]) {
-    const document = structuredClone(ci);
-    mutate(document);
-    const changed = workflows.map(source => source.file === '.github/workflows/ci.yml' ?
-      documentSource(document) : source);
-    const rejected = inspectWorkflowTrust(changed);
-    assert.equal(rejected.complete, false, label);
-    assert.ok(rejected.blockers.some(blocker => blocker.code === code),
-      `${label}: ${JSON.stringify(rejected.blockers)}`);
-  }
-  const removeRetainedPriority = document => {
-    for (const key of admissionKeys) document.jobs[key]['timeout-minutes'] = 10;
-    document.jobs['native-ma'].strategy.matrix.include.unshift(
-      ...document.jobs['native-ma-refresh'].strategy.matrix.include);
-    document.jobs['native-mi'].strategy.matrix.include.push(
-      ...document.jobs['native-mi-retained'].strategy.matrix.include);
-    document.jobs['native-mi'].strategy.matrix.include.sort((a, b) => a.shard.localeCompare(b.shard));
-    for (const key of ['native-ma-refresh', 'native-mi-retained', 'intel-retained-admission', 'arm-refresh-admission']) {
-      delete document.jobs[key];
-    }
-    document.jobs['mac-admission'].steps[4].name = 'Wait for actual ARM worker allocation';
-    document.jobs['mac-admission'].steps[4].run =
-      document.jobs['mac-admission'].steps[4].run.replace(' --group arm-bodies', '');
-    document.jobs['native-mi'].needs = ['intent', 'source', 'native-units-mi', 'mac-admission'];
-    document.jobs['intel-admission'].needs = ['intent', 'source', 'native-units-mi', 'mac-admission'];
-    document.jobs['intel-homebrew-admission'].needs = ['intent', 'source', 'native-units-mi', 'intel-admission'];
-    document.jobs['intel-homebrew-admission'].steps[4].name = 'Wait for actual Intel Homebrew worker allocation';
-    document.jobs['intel-homebrew-admission'].steps[4].run =
-      document.jobs['intel-homebrew-admission'].steps[4].run.replace('--group intel-bodies', '--group intel-homebrew');
-    document.jobs['native-homebrew-mi'].needs = ['intent', 'source', 'intel-admission'];
-    document.jobs['native-mi-refresh'].needs = ['intent', 'source', 'native-units-mi', 'intel-homebrew-admission'];
-    document.jobs['producer-summary'].needs = document.jobs['producer-summary'].needs.filter(key =>
-      !['native-ma-refresh', 'native-mi-retained', 'intel-retained-admission', 'arm-refresh-admission'].includes(key));
-    const step = document.jobs['producer-summary'].steps[0];
-    for (const name of ['ARM_REFRESH_RESULT', 'MI_RETAINED_RESULT',
-      'INTEL_RETAINED_ADMISSION_RESULT', 'ARM_REFRESH_ADMISSION_RESULT']) delete step.env[name];
-    step.run = step.run.replace(' "$ARM_REFRESH_RESULT" "$MI_RETAINED_RESULT" ' +
-      '"$INTEL_RETAINED_ADMISSION_RESULT" "$ARM_REFRESH_ADMISSION_RESULT"', '');
-  };
-  const admittedV3 = structuredClone(historicalV8);
-  removeRetainedPriority(admittedV3);
-  admittedV3.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v3-intel-homebrew-first';
-  const previousV3 = inspectWorkflowTrust([documentSource(admittedV3)]);
-  assert.equal(previousV3.complete, true, JSON.stringify(previousV3.blockers));
-  assert.equal(previousV3.nativeResourcePolicy, 'arm-regression-allocation-v3-intel-homebrew-first');
-  const oldV3Violation = structuredClone(admittedV3);
-  oldV3Violation.jobs['native-mi-refresh'].needs = ['intent', 'source', 'native-units-mi', 'intel-admission'];
-  assert.ok(inspectWorkflowTrust([documentSource(oldV3Violation)]).blockers
-    .some(blocker => blocker.code === 'NATIVE_COMPONENT_MATRIX_DIFFERS'));
-  const removeHomebrewPriority = document => {
-    removeRetainedPriority(document);
-    delete document.jobs['intel-homebrew-admission'];
-    document.jobs['native-mi-refresh'].needs = ['intent', 'source', 'native-units-mi', 'intel-admission'];
-    document.jobs['producer-summary'].needs = document.jobs['producer-summary'].needs.filter(key =>
-      key !== 'intel-homebrew-admission');
-    const step = document.jobs['producer-summary'].steps[0];
-    delete step.env.INTEL_HOMEBREW_ADMISSION_RESULT;
-    step.run = step.run.replace(' "$INTEL_HOMEBREW_ADMISSION_RESULT"', '');
-  };
-  const admittedV2 = structuredClone(historicalV8);
-  removeHomebrewPriority(admittedV2);
-  admittedV2.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v2-priority-intel-bodies';
-  const previousV2 = inspectWorkflowTrust([documentSource(admittedV2)]);
-  assert.equal(previousV2.complete, true, JSON.stringify(previousV2.blockers));
-  assert.equal(previousV2.nativeResourcePolicy, 'arm-regression-allocation-v2-priority-intel-bodies');
-  const orphanedGate = structuredClone(ci);
-  orphanedGate.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v2-priority-intel-bodies';
-  assert.equal(inspectWorkflowTrust([documentSource(orphanedGate)]).complete, false,
-    'Historical v2 cannot ignore an unadopted third gate');
-  const removePriority = document => {
-    removeHomebrewPriority(document);
-    document.jobs['native-mi'].strategy.matrix.include.unshift(
-      ...document.jobs['native-mi-refresh'].strategy.matrix.include);
-    document.jobs['native-homebrew'].strategy.matrix.include.push(
-      ...document.jobs['native-homebrew-mi'].strategy.matrix.include);
-    for (const key of ['native-mi-refresh', 'native-homebrew-mi', 'intel-admission']) delete document.jobs[key];
-    document.jobs['producer-summary'].needs = document.jobs['producer-summary'].needs.filter(key =>
-      !['native-mi-refresh', 'native-homebrew-mi', 'intel-admission'].includes(key));
-    const step = document.jobs['producer-summary'].steps[0];
-    for (const name of ['MI_REFRESH_RESULT', 'MI_HOMEBREW_RESULT', 'INTEL_ADMISSION_RESULT']) delete step.env[name];
-    step.run = step.run.replace(' "$INTEL_ADMISSION_RESULT" "$MI_REFRESH_RESULT" "$MI_HOMEBREW_RESULT"', '');
-  };
-  const admittedV1 = structuredClone(historicalV8);
-  removePriority(admittedV1);
-  admittedV1.env.SDLC_MAC_ADMISSION_POLICY = 'arm-regression-allocation-v1';
-  const previousResource = inspectWorkflowTrust([documentSource(admittedV1)]);
-  assert.equal(previousResource.complete, true, JSON.stringify(previousResource.blockers));
-  assert.equal(previousResource.nativeResourcePolicy, 'arm-regression-allocation-v1');
-  for (const protocol of nativeFrameworkShardProtocols) {
-    const historical = structuredClone(historicalV8);
-    if ([nativeFrameworkShardProtocol, nativeCatalogReservationFrameworkShardProtocol, nativeCatalogServiceFrameworkShardProtocol, nativeServiceBalanceFrameworkShardProtocol,
-      nativeParallelReadyPoolFrameworkShardProtocol, nativeComponentRebalanceFrameworkShardProtocol,
-      nativePhasedIsolationFrameworkShardProtocol, nativeCatalogIsolationFrameworkShardProtocol,
-      nativeResourceAffinityFrameworkShardProtocol, nativeStableCostFrameworkShardProtocol,
-      'native-framework-shards-v5-root-components'].includes(protocol)) {
-      historical.env.SDLC_NATIVE_FRAMEWORK_SHARD_PROTOCOL = protocol;
-    } else delete historical.env.SDLC_NATIVE_FRAMEWORK_SHARD_PROTOCOL;
-    removePriority(historical);
-    delete historical.env.SDLC_MAC_ADMISSION_POLICY;
-    delete historical.jobs['mac-admission'];
-    for (const key of keys) delete historical.jobs[key];
-    const parts = nativePrPartsForProtocol(protocol);
-    const historicalKeys = [...new Set(parts.map(part => nativePartJobKey(part, protocol)))];
-    for (const key of historicalKeys) {
-      const rows = parts.filter(part => nativePartJobKey(part, protocol) === key);
-      const part = rows[0];
-      const unit = nativeFrameworkUnitShardNames(part.target, protocol).includes(part.shard);
-      const job = structuredClone(ci.jobs[part.component === 'homebrew' ? 'native-homebrew' :
-        unit ? 'native-units' : 'native']);
-      job.strategy.matrix.include = rows.map(row => ({ ...row,
-        os: { 'linux-x64': 'ubuntu-24.04', 'windows-x64': 'windows-2022',
-          'macos-arm64': 'macos-15', 'macos-x64': 'macos-15-intel' }[row.target],
-        architecture: row.target.split('-')[1] }));
-      job.needs = ['intent', 'source', ...(part.shard && !unit ?
-        [nativePartJobKey({ ...part, shard: 'units' }, protocol)] : [])];
-      historical.jobs[key] = job;
-    }
-    historical.jobs['producer-summary'].needs = ['intent', 'minimum-node', 'source', ...historicalKeys];
-    const summary = historical.jobs['producer-summary'].steps[0];
-    delete summary.env.MAC_ADMISSION_RESULT;
-    summary.run = summary.run.replace(' "$MAC_ADMISSION_RESULT"', '');
-    const replay = inspectWorkflowTrust([documentSource(historical)]);
-    assert.equal(replay.complete, true, `${protocol}: ${JSON.stringify(replay.blockers)}`);
-    assert.equal(replay.nativeProtocol, protocol);
-    assert.equal(replay.nativeResourcePolicy, null);
-  }
-  const freeze = ci.jobs.source.steps.find(step => step.name === 'Freeze exact source candidate');
-  assert.match(freeze.run, /--phase candidate/u);
-  const pr = { number: 1, head: { sha: sourceA }, base: { sha: 'b'.repeat(40) },
-    merge_commit_sha: 'c'.repeat(40) };
-  const job = { name: 'Classify native validation intent', run_id: 101, conclusion: 'success',
-    steps: [{ name: 'Record validation intent', conclusion: 'success',
-      started_at: '2026-10-18T10:00:00.000Z', completed_at: '2026-10-18T10:00:01.000Z' }] };
-  const proof = { repositoryId: '17', prNumber: '1', runId: '101', attempt: '1', event: 'pull_request',
-    action: 'edited', baseChanged: false, requiresNative: false,
-    headSha: pr.head.sha, baseSha: pr.base.sha, mergeSha: pr.merge_commit_sha };
-  const log = value => `2026-10-18T10:00:00.500Z sdlc-validation-intent:${JSON.stringify(value)}\n`;
-  const expected = { repositoryId: 17, runId: 101, attempt: 1, pr };
-  assert.equal(readTrustedValidationIntent(job, log(proof), expected).requiresNative, false);
-  assert.equal(readTrustedValidationIntent(job, log({ ...proof, baseChanged: true, requiresNative: true }),
-    expected).requiresNative, true);
-  assert.throws(() => readTrustedValidationIntent(job, log({ ...proof, baseChanged: true }), expected),
-    { code: 'EVIDENCE' });
-  assert.throws(() => readTrustedValidationIntent({ ...job, conclusion: 'failure' }, log(proof), expected),
-    { code: 'EVIDENCE' });
-});
-
-test('T-PRD021 actual trusted pre-candidate context and checkout logs bind PR source and native identity, not uploaded flags', () => {
-  const f = contextProof();
-  assert.equal(readTrustedJobContext(f.job, f.logs, f.expected).prNumber, 1);
-  for (const change of [
-    value => { value.job.conclusion = 'failure'; },
-    value => { value.job.steps[3].conclusion = 'skipped'; },
-    value => { value.logs = value.logs.replace(f.body.mergeSha, 'd'.repeat(40)); },
-    value => { value.logs += `2026-10-18T10:00:00.500Z sdlc-run-context:${JSON.stringify(f.body)}\n`; },
-    value => { value.logs = value.logs.replace('"prNumber":"1"', '"prNumber":"2"'); },
-    value => { value.logs = value.logs.replace('"architecture":"x64"', '"architecture":"other"'); },
-    value => { value.job.steps[0].started_at = '2026-10-18T10:00:10.000Z'; },
-  ]) {
-    const changed = structuredClone(f);
-    change(changed);
-    assert.throws(() => readTrustedJobContext(changed.job, changed.logs, changed.expected), { code: 'EVIDENCE' });
-  }
-});
-
-test('T-PRD021 quoted Windows Git checkout requires the exact command and immediately following merge SHA', () => {
-  const f = contextProof();
-  const windows = { ...f.body, platform: 'win32', ImageOS: 'win22' };
-  const git = '"C:\\Program Files\\Git\\bin\\git.exe"';
-  const logs = f.logs.replace(JSON.stringify(f.body), JSON.stringify(windows)).replace('/usr/bin/git', git);
-  assert.equal(readTrustedJobContext(f.job, logs, f.expected).platform, 'win32');
-  for (const changed of [
-    logs.replace(`Z ${f.body.mergeSha}\n`, `Z ${'d'.repeat(40)}\n`),
-    logs.split('\n').filter(line => !line.includes('[command]')).join('\n'),
-    logs.replace('git.exe"', 'notgit.exe"'),
-    logs.replace('log -1 --format=%H', 'log -2 --format=%H'),
-    logs.replace('log -1 --format=%H', 'log -1 --format=%H --all'),
-    logs.replace(`Z ${f.body.mergeSha}\n`,
-      `Z ${'d'.repeat(40)}\n2026-10-18T10:00:02.500Z ${f.body.mergeSha}\n`),
-    logs.replace('2026-10-18T10:00:02.000Z [command]', '2026-10-18T10:00:12.000Z [command]'),
-  ]) assert.throws(() => readTrustedJobContext(f.job, changed, f.expected), { code: 'EVIDENCE' });
-  const failedCheckout = structuredClone(f.job);
-  failedCheckout.steps.find(step => step.name === 'Check out exact candidate').conclusion = 'failure';
-  assert.throws(() => readTrustedJobContext(failedCheckout, logs, f.expected), { code: 'EVIDENCE' });
-});
-
-function artifactApi(archive, python) {
-  const metadata = { id: 19, name: 'native-evidence-fixture', expired: false,
-    digest: `sha256:${digest(archive)}`, size_in_bytes: archive.length };
-  const calls = [];
-  const client = createReadinessGitHubClient({
-    repository: 'urmich/ai-sdlc-framework', repositoryId: 17, writerId: 42,
-    token: 'fixture-ephemeral-token', generation: 'fixture-generation', python,
-    fetch: async (url, options) => {
-      calls.push({ url, method: options.method });
-      assert.equal(new Headers(options.headers).get('authorization'), 'Bearer fixture-ephemeral-token');
-      if (url.endsWith('/actions/runs/101/artifacts?per_page=100')) {
-        return new Response(JSON.stringify({ artifacts: [metadata] }), { headers: { 'content-type': 'application/json' } });
-      }
-      if (url.endsWith('/actions/artifacts/19/zip')) {
-        return new Response(archive, { headers: { 'content-type': 'application/zip' } });
-      }
-      throw new Error('Unexpected fixture API route');
-    },
-  });
-  return { client, metadata, calls };
-}
-
-test('T-PRD021 bounded data-only artifact acquisition preserves originals and refuses code, links and traversal without extraction', async t => {
-  const f = await fixture(t);
-  const python = process.env.SDLC_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-  const builder = path.join(f.root, 'build-artifact.py');
-  await fs.writeFile(builder, `import json,stat,sys,zipfile
-entries=json.load(open(sys.argv[1],encoding="utf-8"))
-with zipfile.ZipFile(sys.argv[2],"w",compression=zipfile.ZIP_DEFLATED) as bundle:
-    for entry in entries:
-        item=zipfile.ZipInfo(entry["name"])
-        item.compress_type=zipfile.ZIP_DEFLATED
-        item.external_attr=entry.get("mode",stat.S_IFREG|0o644)<<16
-        bundle.writestr(item,entry["text"]*entry.get("repeat",1))
-`);
-  const good = [
-    { name: 'execution.json', text: '{"kind":"original-data"}\n' },
-    { name: 'readiness-bundle.json', text: '{"kind":"retained-data"}\n' },
-  ];
-  const nonallocation = [
-    { name: 'toolchain.json', text: '{"kind":"controlled-bootstrap"}\n' },
-    { name: 'native-homebrew-prefix-request.json',
-      text: '{"schemaVersion":1,"kind":"native-homebrew-prefix-not-required"}\n' },
-  ];
-  const cases = [
-    ['valid', good],
-    ['valid-prefix-free-cleanup', nonallocation, { kind: 'cleanup', ownedPrefix: false }],
-    ['prefix-free-default-invalid', nonallocation, { kind: 'cleanup' }],
-    ['prefix-free-allocation-invalid', [...nonallocation,
-      { name: 'native-homebrew-prefix-allocation.json', text: '{}' }], { kind: 'cleanup', ownedPrefix: false }],
-    ['prefix-free-removal-invalid', [...nonallocation,
-      { name: 'native-homebrew-prefix-cleanup.json', text: '{}' }], { kind: 'cleanup', ownedPrefix: false }],
-    ['prefix-free-missing-request', [nonallocation[0]], { kind: 'cleanup', ownedPrefix: false }],
-    ['valid-stage-journal', [...good, { name: 'regression.json.journal.ndjson',
-      text: '{"kind":"diagnostic","text":"' + 'x'.repeat(1000) + '"}\n', repeat: 5000 }]],
-    ['valid-phase-journals', [...good,
-      { name: 'regression-observer.json', text: '{"kind":"synthetic-observer-report","complete":true}\n' },
-      { name: 'regression-observer-command.json', text: '{"kind":"synthetic-observer-command","complete":true}\n' },
-      { name: 'regression-observer-settlement.json', text: '{"kind":"synthetic-observer-settlement","settled":true}\n' },
-      ...['regression-catalog', 'regression-retained', 'regression-observer'].flatMap(stage =>
-      [`${stage}.json.journal.ndjson`, `${stage}-command.journal.ndjson`].map(name =>
-        ({ name, text: '{"kind":"diagnostic","text":"' + 'x'.repeat(1000) + '"}\n', repeat: 5000 })))]],
-    ['oversized-other', [...good, { name: 'other.log', text: 'x', repeat: 4 * 1024 * 1024 + 1 }]],
-    ['unknown-journal', [...good, { name: 'unrecognized.json.journal.ndjson', text: 'x',
-      repeat: 4 * 1024 * 1024 + 1 }]],
-    ['nested-journal', [...good, { name: 'nested/regression.json.journal.ndjson', text: 'x',
-      repeat: 4 * 1024 * 1024 + 1 }]],
-    ['oversized-stage-journal', [...good, { name: 'regression.json.journal.ndjson', text: 'x',
-      repeat: 16 * 1024 * 1024 + 1 }]],
-    ['oversized-phase-journal', [...good, { name: 'regression-retained-command.journal.ndjson', text: 'x',
-      repeat: 16 * 1024 * 1024 + 1 }]],
-    ['oversized-observer-report-journal', [...good, { name: 'regression-observer.json.journal.ndjson', text: 'x',
-      repeat: 16 * 1024 * 1024 + 1 }]],
-    ['oversized-observer-command-journal', [...good, { name: 'regression-observer-command.journal.ndjson', text: 'x',
-      repeat: 16 * 1024 * 1024 + 1 }]],
-    ['unknown-observer-journal', [...good, { name: 'regression-observer-extra.json.journal.ndjson', text: 'x',
-      repeat: 4 * 1024 * 1024 + 1 }]],
-    ['nested-observer-journal', [...good, { name: 'nested/regression-observer.json.journal.ndjson', text: 'x',
-      repeat: 4 * 1024 * 1024 + 1 }]],
-    ['executable-observer-journal', [...good,
-      { name: 'regression-observer-command.journal.ndjson', text: '{}\n', mode: 0o100755 }]],
-    ['aggregate-journals', [good[0], { name: 'readiness-bundle.json', text: ' ', repeat: 16 * 1024 * 1024 },
-      ...['unit', 'required-units', 'regression'].map(stage => ({
-        name: `${stage}.json.journal.ndjson`, text: 'x', repeat: 16 * 1024 * 1024,
-      }))]],
-    ['code', [...good, { name: 'payload.mjs', text: 'throw new Error("must not execute");' }]],
-    ['traversal', [...good, { name: '../escape.json', text: '{}' }]],
-    ['link', [...good, { name: 'linked.json', text: '/outside', mode: 0o120777 }]],
-    ['duplicate', [...good, good[0]]],
-    ['collision', [...good, { name: 'folder.json', text: '{}' },
-      { name: 'folder.json/nested.json', text: '{}' }]],
-  ];
-  for (const [name, entries, options = {}] of cases) {
-    const input = path.join(f.root, `${name}.json`);
-    const output = path.join(f.root, `${name}.zip`);
-    await fs.writeFile(input, JSON.stringify(entries));
-    assert.equal((await f.run(`zip-${name}`, python, ['-I', '-S', '-B', builder, input, output])).exitCode, 0);
-    const api = artifactApi(await fs.readFile(output), python);
-    const [metadata] = await api.client.list('/actions/runs/101/artifacts?per_page=100', 'artifacts');
-    if (name === 'valid-prefix-free-cleanup') {
-      const result = await api.client.artifact(metadata, options);
-      assert.equal(result['native-homebrew-prefix-request.json'].kind, 'native-homebrew-prefix-not-required');
-      assert.equal(Object.hasOwn(result, 'native-homebrew-prefix-allocation.json'), false);
-      assert.equal(Object.hasOwn(result, 'native-homebrew-prefix-cleanup.json'), false);
-    } else if (name === 'valid' || name === 'valid-stage-journal' || name === 'valid-phase-journals') {
-      const result = await api.client.artifact(metadata);
-      assert.deepEqual(result['execution.json'], { kind: 'original-data' });
-      assert.equal(result.texts['execution.json'], good[0].text);
-      assert.equal(result.files.find(file => file.filename === 'execution.json').sha256, digest(good[0].text));
-      for (const entry of entries.filter(entry => entry.name.startsWith('regression-observer') &&
-        entry.name.endsWith('.json'))) {
-        assert.deepEqual(result[entry.name], JSON.parse(entry.text));
-        assert.equal(result.texts[entry.name], entry.text);
-        assert.deepEqual(result.files.find(file => file.filename === entry.name), {
-          filename: entry.name, size: Buffer.byteLength(entry.text), sha256: digest(entry.text),
-        });
-      }
-      for (const entry of entries.filter(entry => entry.name.endsWith('.journal.ndjson'))) {
-        const original = entry.text.repeat(entry.repeat);
-        const journal = entry.name;
-        assert.ok(Buffer.byteLength(original) > 4 * 1024 * 1024);
-        assert.equal(result.texts[journal], original);
-        assert.deepEqual(result.files.find(file => file.filename === journal), {
-          filename: journal, size: Buffer.byteLength(original), sha256: digest(original),
-        });
-      }
-      const before = api.calls.length;
-      await assert.rejects(api.client.artifact({ ...metadata, verified: true }), { code: 'EVIDENCE' });
-      assert.equal(api.calls.length, before, 'Serialized flags cannot become an acquired artifact capability');
-    } else await assert.rejects(api.client.artifact(metadata, options), { code: 'EVIDENCE' });
-    assert.ok(api.calls.every(call => call.method === 'GET'));
-    await assert.rejects(fs.stat(path.join(f.root, 'escape.json')), { code: 'ENOENT' });
-    await assert.rejects(fs.stat(path.join(f.root, 'payload.mjs')), { code: 'ENOENT' });
-  }
-});
-
-function observerFixture({ changedProducer = false } = {}) {
-  const revisions = { head: sourceA, base: 'b'.repeat(40), merge: 'c'.repeat(40), trusted: 'd'.repeat(40) };
-  const requirements = '# Requirements\n\n### FR-200: Preserve records\n\n**Definition of Done**\n\n- AC-200.1: Preserve original state.\n';
-  const plan = JSON.stringify({ tests: [{
-    id: 'T-PRD085', requirements: ['FR-200'], conditions: ['AC-200.1'],
-    environment: 'local', level: 'integration', checkpoint: 'pre-review',
-    mode: 'automated', owner: 'agent', location: 'development-machine',
-    expected: 'Failed write preserves the original record',
-    implementation: 'test/orders.test.mjs#orders preserve state', status: 'NotRun',
-  }] });
-  const files = new Map([
-    ['docs/sdlc/public-readiness/requirements.md', requirements],
-    ['docs/sdlc/public-readiness/test-plan.md', plan],
-    ['test/orders.test.mjs', 'export const validationDeclarations=' + JSON.stringify({
-      schemaVersion: 1,
-      surfaces: [{ coverage: 'fixture-only', paths: ['scripts/native-components.mjs', 'scripts/toolchain-baseline.mjs'] }],
-    }) + ";\nimport test from 'node:test';throw new Error('candidate code must never execute');test('orders preserve state',()=>{});\n"],
-    ['scripts/native-components.mjs', "throw new Error('candidate component adapter must never execute');\n"],
-    ['scripts/toolchain-baseline.mjs', `export const nativeBootstrapProtocol = '${nativeBootstrapProtocol}';\n` +
-      "throw new Error('candidate toolchain source must never execute');\n"],
-    ['.github/workflows/ci.yml', ciDefinition],
-    ['.github/workflows/pr-readiness.yml', writerDefinition()],
-    ['.github/workflows/coverage-metadata.yml', writerDefinition()],
-    ...(changedProducer ? [
-      ['test/orders-helper.mjs', "throw new Error('candidate helper must never execute');\n"],
-      ['test/orders-extra.test.mjs', 'export const validationDeclarations=' + JSON.stringify({
-        schemaVersion: 1, surfaces: [{ coverage: 'fixture-only', paths: ['test/orders-helper.mjs'] }],
-      }) + ";\nimport test from 'node:test';test('orders use the changed helper',()=>{});\n"],
-    ] : []),
-  ]);
-  const blobs = new Map();
-  const tree = [...files].map(([file, contents]) => {
-    const bytes = Buffer.from(contents);
-    const sha = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-    blobs.set(sha, { sha, size: bytes.length, encoding: 'base64', content: bytes.toString('base64') });
-    return { path: file, type: 'blob', mode: '100644', sha, size: bytes.length };
-  });
-  const treeSha = createHash('sha1').update(JSON.stringify(tree)).digest('hex');
-  const baselineTree = changedProducer ? tree.filter(entry => entry.path !== 'test/orders-extra.test.mjs')
-    .map(entry => {
-      if (entry.path !== 'test/orders-helper.mjs') return entry;
-      const bytes = Buffer.from("throw new Error('previous helper must never execute');\n");
-      const sha = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-      blobs.set(sha, { sha, size: bytes.length, encoding: 'base64', content: bytes.toString('base64') });
-      return { ...entry, sha, size: bytes.length };
-    }) : tree;
-  const baselineTreeSha = createHash('sha1').update(JSON.stringify(baselineTree)).digest('hex');
-  const input = { repositoryId: 'primary', sourceRevision: revisions.head,
-    requirements: [{ artifactId: 'public-readiness', path: 'docs/sdlc/public-readiness/requirements.md', contents: requirements }],
-    testPlans: [{ artifactId: 'public-readiness', path: 'docs/sdlc/public-readiness/test-plan.md', contents: plan }] };
-  const pr = { number: 1, state: 'open', user: { id: 22 }, body: renderCoverageSection(prepareCoverage(input)),
-    mergeable: true, merge_commit_sha: revisions.merge,
-    head: { sha: revisions.head, repo: { id: 29 } },
-    base: { sha: revisions.base, ref: 'main', repo: { id: 17 } } };
-  const calls = [];
-  const reviews = [{ id: 1, user: { id: 11 }, state: 'APPROVED', commit_id: pr.head.sha }];
-  const json = body => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
-  let incompleteMembership = false;
-  let tamperedBlob = false;
-  const client = createReadinessGitHubClient({
-    repository: 'urmich/ai-sdlc-framework', repositoryId: 17, writerId: 42,
-    token: 'fixture-ephemeral-token', generation: 'observer-fixture',
-    fetch: async (url, options) => {
-      calls.push({ url, method: options.method });
-      const parsed = new URL(url);
-      const route = parsed.pathname.replace('/repos/urmich/ai-sdlc-framework', '');
-      if (parsed.pathname === '/graphql') {
-        return json({ data: { repository: { databaseId: 17, pullRequest: {
-          number: pr.number, headRefOid: pr.head.sha, reviewThreads: {
-            nodes: [], pageInfo: { hasNextPage: false, endCursor: null },
-          },
-        } } } });
-      }
-      if (route === '') return json({ id: 17, full_name: 'urmich/ai-sdlc-framework',
-        default_branch: 'main', owner: { id: 11, type: 'User' } });
-      if (route === '/branches/main') return json({ commit: { sha: revisions.trusted } });
-      if (route === '/branches/main/protection') return json({ required_conversation_resolution: { enabled: true } });
-      if (route === '/pulls') {
-        if (incompleteMembership) return new Response(JSON.stringify([pr]), { headers: {
-          'content-type': 'application/json',
-          link: '<https://api.github.com/repos/foreign/repository/pulls?page=2>; rel="next"',
-        } });
-        return json([pr]);
-      }
-      if (route === '/pulls/1') return json(pr);
-      if (route === '/pulls/1/reviews') return json(reviews);
-      if (route === '/actions/workflows/ci.yml') return json({ id: 99, path: '.github/workflows/ci.yml' });
-      if (route === '/actions/workflows/99/runs') return json({ workflow_runs: [] });
-      if (route.startsWith('/git/commits/')) return json({
-        sha: route.split('/').at(-1),
-        tree: { sha: route.split('/').at(-1) === revisions.trusted ? baselineTreeSha : treeSha },
-        parents: [{ sha: revisions.head }, { sha: revisions.base }],
-      });
-      if (route === `/git/trees/${treeSha}`) return json({ sha: treeSha, truncated: false, tree });
-      if (route === `/git/trees/${baselineTreeSha}`) return json({
-        sha: baselineTreeSha, truncated: false, tree: baselineTree,
-      });
-      if (route.startsWith('/git/blobs/')) {
-        const data = blobs.get(route.split('/').at(-1));
-        assert.ok(data, 'Unexpected immutable source blob');
-        return json(tamperedBlob ? { ...data, content: Buffer.from('changed bytes').toString('base64') } : data);
-      }
-      throw new Error(`Unexpected read-only fixture route ${route}`);
-    },
-  });
-  const { host, policy } = createPrReadinessHost({
-    api: client, defaultRevision: revisions.trusted, writerId: 42,
-    now: () => now, detailsUrl: 'https://github.com/urmich/ai-sdlc-framework/actions/runs/101/attempts/1',
-  });
-  return { client, host, policy, pr, input, calls, reviews,
-    incomplete: () => { incompleteMembership = true; },
-    tamper: () => { tamperedBlob = true; } };
-}
-
-test('T-PRD085 actual API-source coverage inspection rejects same-head edits and cannot execute candidate source or borrow test success', async () => {
-  const f = observerFixture();
-  const initial = await f.host.snapshot();
-  assert.equal(initial.prs[0].verdicts['framework/coverage'].status, 'Passed',
-    JSON.stringify(initial.prs[0].verdicts['framework/coverage']));
-  assert.equal(initial.prs[0].verdicts['framework/approval'].status, 'Passed');
-  assert.equal(initial.prs[0].verdicts['framework/validation'].status, 'NotRun');
-  const originalDigest = initial.prs[0].verdicts['framework/coverage'].inputDigest;
-  for (const body of [
-    '', '## Requirements Coverage\nThere is no machine-readable section.',
-    `${f.pr.body}\n${f.pr.body}`,
-    f.pr.body.replace('"schemaVersion": 1', '"schemaVersion": 99'),
-    f.pr.body.replaceAll(sourceA, 'f'.repeat(40)),
-  ]) {
-    f.pr.body = body;
-    const snapshot = await f.host.snapshot();
-    assert.equal(snapshot.prs[0].headSha, sourceA);
-    assert.equal(snapshot.prs[0].verdicts['framework/coverage'].status, 'NotRun');
-    assert.equal(snapshot.prs[0].verdicts['framework/approval'].status, 'Passed');
-    assert.notEqual(snapshot.prs[0].verdicts['framework/coverage'].inputDigest, originalDigest);
-  }
-  f.pr.body = renderCoverageSection(prepareCoverage(f.input));
-  assert.equal((await f.host.snapshot()).prs[0].verdicts['framework/coverage'].status, 'Passed');
-  assert.equal(await f.host.verifyWriterControl(), true);
-  const changed = observerFixture({ changedProducer: true });
-  const current = (await changed.host.snapshot()).prs[0];
-  assert.equal(current.verdicts['framework/coverage'].status, 'Passed');
-  assert.equal(current.verdicts['framework/approval'].status, 'Passed');
-  assert.equal(current.verdicts['framework/validation'].status, 'NotRun');
-  assert.deepEqual(current.verdicts['framework/validation'].blockers,
-    ['No current PR producer execution exists for this exact source'],
-    'Changed helper/assertion definitions require exact current native execution, not a separate adopted SHA');
-  assert.ok(changed.calls.some(call => call.url.includes('/actions/workflows/99/runs')),
-    'Legitimate definition changes reach the exact-source producer lookup');
-  for (const commit of ['b'.repeat(40), null]) {
-    if (commit) changed.reviews[0].commit_id = commit;
-    else changed.reviews.length = 0;
-    const unapproved = (await changed.host.snapshot()).prs[0];
-    assert.equal(unapproved.verdicts['framework/approval'].status, 'NotRun');
-    assert.deepEqual(unapproved.verdicts['framework/validation'].blockers,
-      ['Changed producer definitions require current GitHub maintainer approval']);
-  }
-  changed.pr.user.id = 11;
-  const owner = (await changed.host.snapshot()).prs[0];
-  assert.equal(owner.verdicts['framework/approval'].status, 'Passed');
-  assert.deepEqual(owner.verdicts['framework/validation'].blockers,
-    ['No current PR producer execution exists for this exact source'],
-    'An owner-authored proposal needs actual native evidence, not impossible self-approval');
-  assert.ok(f.calls.every(call => ['GET', 'POST'].includes(call.method)));
-  assert.ok(f.calls.filter(call => call.method === 'POST').every(call => call.url.endsWith('/graphql')),
-    'Metadata evaluation dispatches no provider mutation');
-});
-
-test('T-PRD021 incomplete provider membership and tampered immutable source cannot become complete trusted facts', async () => {
-  const partial = observerFixture();
-  partial.incomplete();
-  await assert.rejects(partial.host.snapshot(), error => ['SCOPE', 'PROOF_GAP', 'INPUT', 'CONTRACT'].includes(error.code));
-  const tampered = observerFixture();
-  tampered.tamper();
-  const snapshot = await tampered.host.snapshot();
-  assert.equal(snapshot.prs[0].verdicts['framework/coverage'].status, 'NotRun');
-  assert.equal(snapshot.prs[0].verdicts['framework/validation'].status, 'NotRun');
-  assert.ok(snapshot.prs[0].verdicts['framework/coverage'].blockers.includes('EVIDENCE'));
-});
-
-test('T-PRD018 observer UI bounds retain complete-report links and do not convert omitted keys into success', () => {
-  const result = { status: 'NotRun', results: Array.from({ length: 40 }, (_, index) => ({
-    key: { sha: sourceA, context: 'framework/coverage' }, status: 'NotRun',
-    members: [{ number: index + 1 }], reason: `Missing coverage <script>${index}</script>\n::error::not a command`,
-  })) };
-  const summary = renderObserverSummary(result, {
-    completeReportRef: 'https://github.com/urmich/ai-sdlc-framework/actions/runs/101/attempts/1', maxBytes: 2048,
-  });
-  assert.ok(Buffer.byteLength(summary) <= 2048);
-  assert.match(summary, /UI excerpt omitted/u);
-  assert.match(summary, /Complete machine-readable outcomes/u);
-  assert.ok(!summary.includes('<script>'));
-  assert.equal(result.results.length, 40);
-  assert.equal(result.status, 'NotRun');
 });

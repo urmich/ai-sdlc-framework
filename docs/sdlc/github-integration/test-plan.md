@@ -64,10 +64,7 @@ binding, two-retry exhaustion at API and approved storage origins, private
 getters/proxies, unknown errors, all mutating methods, stream failure and
 abort/original-deadline backoff. Existing `T-GHB22` in
 `test/github-retained-identity-acceptance.test.mjs` additionally rejects a private
-code getter without exposing causes or changing durable bytes. The
-`T-PRD037 observer failure payload` root in
-`test/public-readiness-observer.test.mjs` validates the actual CLI diagnostic
-projector through the existing sanitizer, including malformed/signed origins.
+code getter without exposing causes or changing durable bytes.
 
 Owner is `github-transport`; the new roots are deterministic injected-data,
 network/credential-free, process-isolated one-slot groups without prerequisite

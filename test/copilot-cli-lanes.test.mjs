@@ -40,8 +40,10 @@ test('T-240 the Copilot CLI sessions run on all four lanes with a pinned version
   const { session } = document.jobs;
   const native = validateWorkflowPolicy(sources).workflows
     .find(item => item.file === '.github/workflows/ci.yml').document.jobs;
-  const runners = new Map(Object.values(native).flatMap(job => job.strategy?.matrix?.include ?? [])
-    .map(row => [row.target, row.os]));
+  assert.equal(native['copilot-cli'].uses, `./${WORKFLOW}`);
+  assert.ok(native['all-tests-passed'].needs.includes('copilot-cli'));
+  const runners = new Map(Object.values(native).filter(job => job.with?.target)
+    .map(job => [job.with.target, job.with.runner]));
   assert.deepEqual(new Map(session.strategy.matrix.include.map(row => [row.target, row.os])), runners);
   assert.equal(runners.size, 4);
   assert.equal(session.if, undefined);

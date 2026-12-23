@@ -175,10 +175,10 @@ test('T-PRD020 denial lifecycle reserves the complete native pool before competi
     const assignment = nativeFrameworkShardPlan({ inventory, plan, target });
     const part = assignment.parts.find(part => part.assertionIds.includes(denial.rootId));
     assert.ok(part, 'The native plan must preserve the complete denial root');
-    const declared = jobs.filter(job => job.includes(
-      `target: ${target}, component: framework, shard: ${part.shard}, role: ${part.role},`));
+    const declared = jobs.filter(job => job.startsWith(`  ${target}-${part.shard === 'units' ? 'units' : 'tests'}:`));
     assert.equal(declared.length, 1, 'Exactly one current native job must own the denial root');
-    const allocations = [...declared[0].matchAll(/^      SDLC_TEST_WORKERS: '([1-9]\d*)'$/gmu)];
+    assert.ok(declared[0].includes(`      target: ${target}\n`));
+    const allocations = [...declared[0].matchAll(/^      workers: '([1-9]\d*)'$/gmu)];
     assert.equal(allocations.length, 1, 'Use the actual owning native job allocation');
     const capacity = Number(allocations[0][1]);
     const entered = Promise.withResolvers();

@@ -31,15 +31,16 @@ Say:
 - which checks you ran, and what you could not run,
 - for a new test: why it belongs where you put it.
 
-Add the *Requirements Coverage* section to the description. The framework
-[creates it](docs/usage/evidence.md#1-compile-coverage-from-your-documents) from the documents.
+Add the *Requirements Coverage* section to the description.
+[One command](docs/contributing/README.md#update-the-coverage-section) creates it from the documents.
 
 Then:
 
 - Every pull request runs all tests on Linux, Windows, Apple silicon and Intel Macs. You do not
   need a local result to open one.
 - Run Copilot's `/review` on the final version. After a fix, test and review again.
-- The maintainer reviews contributions from others. See [Ownership](OWNERSHIP.md).
+- Nothing is merged without passing checks and the approval of the maintainer. See
+  [Ownership](OWNERSHIP.md).
 
 For documentation, follow the [writing guide](docs/contributing/documentation.md). A merge does not
 publish anything. [Releases](RELEASING.md) are separate.

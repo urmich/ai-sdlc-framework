@@ -1,19 +1,16 @@
 name: Copilot CLI
 
-# Runs the packaged framework inside the real, pinned Copilot CLI on every native
-# lane. A script plays the model: no subscription, secret or paid service.
+# Runs the packaged framework inside the real, pinned Copilot CLI on every system.
+# A script plays the model: no subscription, secret or paid service. ci.yml calls it.
 on:
-  pull_request:
-  push:
-    branches: [main]
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   session:
-    name: Copilot CLI session (${{ matrix.target }})
+    name: ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:

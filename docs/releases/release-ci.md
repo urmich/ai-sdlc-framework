@@ -24,9 +24,9 @@ In GitHub, open **Actions → Release → Run workflow**, select `main` and fill
 
 Leave the `saved_…` inputs empty for a first attempt.
 
-**Preflight** stops before anything is built if the commit is not the current `main`, or if the
-statuses `framework/validation`, `framework/approval` and `framework/coverage` are not successful
-for it or for its merged pull request. It also checks the npm publisher settings and the tools.
+**Preflight** stops before anything is built if the commit is not the current `main`, or if it does
+not come from a merged pull request that passed the checks `All tests passed` and
+`Requirements coverage`. It also checks the npm publisher settings and the tools.
 
 ## One-time setup
 
@@ -43,7 +43,9 @@ Also needed:
 
 - npm trusts this workflow as publisher for the package, with the environment `npm`. No npm token
   is used, and there is no fallback to one.
-- `main` requires the check `Native producer completeness`.
+- `main` has the two rulesets in `.github/rulesets/`. Import them under **Settings → Rules →
+  Rulesets**. They require the checks `All tests passed` and `Requirements coverage`, and the approval
+  of the owner.
 - The environment `npm` must not wait for another reviewer. The workflow would stop there.
 
 Download the files of the previous version from its public release and calculate their digests

@@ -94,8 +94,8 @@ Every applicable framework assertion executes on its declared capable PR lane:
 Linux shared behavior, native Windows x64 and both native Mac architectures,
 plus specialized authentic-crypto/tool capability jobs. The independent
 calculator project executes its own actual suite with separate totals.
-The independent Copilot CLI project does the same on all four platforms in its
-own workflow, `copilot-cli.yml`, because it needs an integrity-pinned Copilot CLI.
+The independent Copilot CLI project does the same on all four platforms in
+`copilot-cli.yml`, which `ci.yml` calls, because it needs an integrity-pinned Copilot CLI.
 It uses a scripted model. Never add a real model, a Copilot sign-in or a secret to it.
 Missing pinned inputs, jobs, results or required capabilities and unexpected
 skips prevent completeness. Untrusted PR code receives no publication or
@@ -106,5 +106,7 @@ Before review, inspect the classification/inventory diff, run the bounded
 relevant regression and the required local gate, then freeze the candidate for
 final validation. Keep failures and previous runs immutable; current evidence
 must match the actual source, selected assertions, configuration and platform.
-Maintainer review applies to external contributions; owner-authored PRs need
-real CI, not impossible self-approval. Consumers choose their own CI policy.
+GitHub requires passing checks for every PR and the owner's approval for every
+merge; for their own PR the owner uses GitHub's bypass of the approval rule only.
+Prefer a supported GitHub function to custom CI code, and never answer one
+question in two flows. Consumers choose their own CI policy.

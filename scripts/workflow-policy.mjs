@@ -16,24 +16,16 @@ const read = { contents: 'read' };
 const actionsRead = { contents: 'read', actions: 'read' };
 const npmPublish = { ...actionsRead, 'id-token': 'write' };
 const attest = { ...actionsRead, 'id-token': 'write', attestations: 'write' };
-const statusWriter = { ...actionsRead, 'pull-requests': 'read', statuses: 'write' };
 export const workflowPermissionPolicies = Object.freeze({
-  '.github/workflows/ci.yml': { role: 'producer', workflow: read,
-    jobs: { intent: {}, 'minimum-node': read, source: read, 'native-units': read,
-      native: read, 'native-units-wx': read, 'native-wx': read,
-      'native-units-ma': read, 'native-ma': read, 'native-units-mi': read, 'native-mi': read,
-      'native-homebrew': read, 'native-homebrew-mi': read, 'native-mi-refresh': read,
-      'native-ma-refresh': read, 'native-mi-retained': read,
-      'mac-admission': actionsRead, 'intel-admission': actionsRead,
-      'intel-homebrew-admission': actionsRead, 'intel-retained-admission': actionsRead,
-      'arm-refresh-admission': actionsRead, 'producer-summary': {} } },
+  '.github/workflows/ci.yml': { role: 'producer', workflow: read, jobs: Object.fromEntries([
+    'minimum-node', 'copilot-cli', 'source',
+    ...['linux-x64', 'windows-x64', 'macos-arm64', 'macos-x64'].flatMap(target => [`${target}-units`, `${target}-tests`]),
+    'all-tests-passed'].map(job => [job, read])) },
+  '.github/workflows/native-tests.yml': { role: 'producer', workflow: read, jobs: { native: read } },
   '.github/workflows/copilot-cli.yml': { role: 'producer', workflow: read, jobs: { session: read } },
-  '.github/workflows/pr-policy-refresh.yml': { role: 'refresh', workflow: {},
-    jobs: { refresh: {}, probe: statusWriter }, jobRoles: { probe: 'observer' } },
-  '.github/workflows/pr-readiness.yml': { role: 'observer', workflow: statusWriter, jobs: { observe: statusWriter } },
-  '.github/workflows/coverage-metadata.yml': { role: 'observer', workflow: statusWriter, jobs: { observe: statusWriter } },
+  '.github/workflows/coverage.yml': { role: 'producer', workflow: read, jobs: { coverage: read } },
   '.github/workflows/release.yml': { role: 'release', workflow: read, jobs: {
-    preflight: { ...actionsRead, statuses: 'read', 'pull-requests': 'read' },
+    preflight: { ...actionsRead, checks: 'read', 'pull-requests': 'read' },
     candidate: actionsRead, 'release-gates': actionsRead, 'release-bundle': attest,
     'draft-assets': { ...actionsRead, contents: 'write' }, 'npm-readiness': actionsRead,
     'npm-handoff': npmPublish, promote: { ...actionsRead, contents: 'write' }, acceptance: actionsRead,
@@ -48,10 +40,9 @@ const scopes = new Set(['actions', 'attestations', 'checks', 'contents', 'deploy
 const levels = { none: 0, read: 1, write: 2 };
 const workflowEvents = {
   '.github/workflows/ci.yml': ['pull_request', 'push', 'workflow_dispatch'],
-  '.github/workflows/copilot-cli.yml': ['pull_request', 'push', 'workflow_dispatch'],
-  '.github/workflows/pr-policy-refresh.yml': ['pull_request_review', 'workflow_dispatch'],
-  '.github/workflows/pr-readiness.yml': ['workflow_run', 'workflow_dispatch'],
-  '.github/workflows/coverage-metadata.yml': ['pull_request_target', 'workflow_dispatch'],
+  '.github/workflows/native-tests.yml': ['workflow_call'],
+  '.github/workflows/copilot-cli.yml': ['workflow_call'],
+  '.github/workflows/coverage.yml': ['pull_request'],
   '.github/workflows/release.yml': ['workflow_dispatch'],
   '.github/workflows/npm-publish.yml': ['workflow_call'],
   '.github/workflows/release-acceptance.yml': ['workflow_call'],
@@ -276,7 +267,7 @@ function strings(value) {
   if (Array.isArray(value)) return value.flatMap(strings);
   return plain(value) ? Object.values(value).flatMap(strings) : [];
 }
-const privileged = role => ['observer', 'publisher', 'release', 'consumer'].includes(role);
+const privileged = role => ['publisher', 'release', 'consumer'].includes(role);
 
 export function inspectWorkflowPolicy(workflows, { permissionPolicies = workflowPermissionPolicies } = {}) {
   requireThat(Array.isArray(workflows) && workflows.length > 0 && workflows.length <= 256 &&
@@ -362,35 +353,22 @@ export function inspectWorkflowPolicy(workflows, { permissionPolicies = workflow
         if (/^actions\/checkout@/u.test(step.uses)) {
           if (step.with?.['persist-credentials'] !== false) add(file, 'PERSISTED_CHECKOUT_CREDENTIALS',
             'Repository checkouts must explicitly disable persisted credentials', { path: at });
-          if (role === 'observer' &&
-              step.with?.ref !== '${{ github.event.repository.default_branch }}') {
-            add(file, 'CANDIDATE_EXECUTION_IN_PRIVILEGED_WORKFLOW',
-              'Status writers may check out only the trusted default branch', { path: at });
-          }
-        }
-        if (role === 'observer' && /^actions\/download-artifact@/u.test(step.uses)) {
-          add(file, 'EXECUTABLE_HANDOFF_IN_PRIVILEGED_WRITER',
-            'Observers must use their bounded data reader, not extract candidate artifact files', { path: at });
         }
       }
       const text = strings(step).join('\n');
       for (const secret of text.matchAll(/\$\{\{\s*secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[)/gu)) {
-        if (secret[1] !== 'GITHUB_TOKEN' || ['producer', 'refresh'].includes(role)) {
+        if (secret[1] !== 'GITHUB_TOKEN' || role === 'producer') {
           add(file, 'UNAPPROVED_SECRET', 'Referenced action/step secrets exceed their caller role', { path: at });
         }
       }
       if (step.env !== undefined && !plain(step.env)) add(file, 'UNSUPPORTED_ENVIRONMENT',
         'Step environments must be literal name/value mappings', { path: `${at}.env` });
-      if (['producer', 'refresh'].includes(role)) for (const [name, value] of Object.entries(step.env ?? {})) {
+      if (role === 'producer') for (const [name, value] of Object.entries(step.env ?? {})) {
         if (['HOME', 'USERPROFILE', 'COPILOT_HOME'].includes(name) &&
             (typeof value !== 'string' || !value.includes('.test-data/'))) {
           add(file, 'UNOWNED_INSTALLATION_TARGET', 'Contribution steps cannot select a real installation home',
             { path: `${at}.env.${name}` });
         }
-      }
-      if (role === 'observer' && /(?:pull_request\.head|workflow_run\.head_sha|(?:import|require)\s*\(?\s*['"]\.\/(?:candidate|artifact))/u.test(text)) {
-        add(file, 'CANDIDATE_EXECUTION_IN_PRIVILEGED_WORKFLOW',
-          'Privileged observers cannot execute candidate refs or artifact helpers', { path: at });
       }
       if (role === 'publisher' && typeof step.run === 'string' &&
           /(?:\bnode\s+(?!-{1,2})[^\s]+\.m?js\b|(?:from\s*|require\s*\(\s*)['"]\.\.?\/)/u.test(step.run)) {
@@ -431,14 +409,14 @@ export function inspectWorkflowPolicy(workflows, { permissionPolicies = workflow
     }
     const { jobs: ignoredJobs, ...rootDocument } = document;
     for (const secret of strings(rootDocument).join('\n').matchAll(/\$\{\{\s*secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[)/gu)) {
-      if (secret[1] !== 'GITHUB_TOKEN' || ['producer', 'refresh'].includes(policy.role)) {
+      if (secret[1] !== 'GITHUB_TOKEN' || policy.role === 'producer') {
         add(file, 'UNAPPROVED_SECRET', 'This workflow role cannot receive the referenced secret',
           { path: 'secrets', secret: secret[1] ?? 'dynamic' });
       }
     }
-    if (['producer', 'refresh'].includes(policy.role)) {
+    if (policy.role === 'producer') {
       for (const [location, environment] of [['env', document.env],
-        ...Object.entries(document.jobs).filter(([id]) => !policy.jobRoles?.[id])
+        ...Object.entries(document.jobs)
           .map(([id, job]) => [`jobs.${id}.env`, job?.env])]) {
         if (environment !== undefined && !plain(environment)) add(file, 'UNSUPPORTED_ENVIRONMENT',
           'Contribution environments must be literal name/value mappings', { path: location });
@@ -451,7 +429,7 @@ export function inspectWorkflowPolicy(workflows, { permissionPolicies = workflow
         }
       }
     }
-    if (callerRole && ['producer', 'refresh'].includes(callerRole) && privileged(policy.role)) {
+    if (callerRole === 'producer' && privileged(policy.role)) {
       add(file, 'PRODUCER_PRIVILEGED_CALLEE', 'Unprivileged contribution workflows cannot dispatch privileged callees');
     }
     const root = grants(file, document.permissions, caller, 'permissions');
@@ -463,14 +441,9 @@ export function inspectWorkflowPolicy(workflows, { permissionPolicies = workflow
         add(file, 'UNADOPTED_JOB_ROLE', 'Every executable job needs an explicit adopted permission role', { jobId: id });
         continue;
       }
-      const role = policy.jobRoles?.[id] ?? policy.role;
-      if (policy.jobRoles?.[id] && (file !== '.github/workflows/pr-policy-refresh.yml' || id !== 'probe' ||
-          job.if !== "${{ github.event_name == 'workflow_dispatch' }}")) {
-        add(file, 'UNSCOPED_DISPOSABLE_WRITER', 'The disposable writer is reachable only through explicit workflow_dispatch',
-          { jobId: id });
-      }
+      const { role } = policy;
       for (const secret of strings(job).join('\n').matchAll(/\$\{\{\s*secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[)/gu)) {
-        if (secret[1] !== 'GITHUB_TOKEN' || ['producer', 'refresh'].includes(role)) add(file,
+        if (secret[1] !== 'GITHUB_TOKEN' || role === 'producer') add(file,
           'UNAPPROVED_SECRET', 'Job secrets exceed the independently adopted execution role', { jobId: id });
       }
       const requested = grants(file, job.permissions, root, `jobs.${id}.permissions`);
@@ -486,10 +459,6 @@ export function inspectWorkflowPolicy(workflows, { permissionPolicies = workflow
       if (job.secrets !== undefined) add(file, 'INHERITED_SECRETS', 'Workflow call secrets must not be inherited or forwarded', { jobId: id });
       if (job.container !== undefined || job.services !== undefined) add(file, 'UNSUPPORTED_EXECUTION_ENVIRONMENT',
         'Containers/services require an explicit separate adopted image policy', { jobId: id });
-      if (role === 'observer' && (document.concurrency?.group !== 'framework-readiness-status-writer' ||
-          document.concurrency?.['cancel-in-progress'] !== false)) {
-        add(file, 'STATUS_WRITER_NOT_SERIALIZED', 'All status writers share the non-cancelling global concurrency group', { jobId: id });
-      }
       if (job.uses !== undefined) {
         if (job.steps !== undefined) add(file, 'UNSUPPORTED_JOB', 'A reusable-call job cannot also execute steps', { jobId: id });
         reference(file, job.uses, role, effective, ancestry, `jobs.${id}.uses`);

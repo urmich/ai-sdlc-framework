@@ -45,7 +45,7 @@ import { nativeToolchain, homebrewToolchain } from '../scripts/toolchain-baselin
 import { criticalProfileBudget } from '../scripts/test-profiles.mjs';
 import { renderWindowsTesterPrompt, TESTER_TEMPLATE_SHA256 } from '../packaging/windows-tester/generate.mjs';
 import { pathToFileURL } from 'node:url';
-import { observerApiFixture } from './readiness-observer-fixture.mjs';
+import { readWorkflowPolicySources, validateWorkflowPolicy } from '../scripts/workflow-policy.mjs';
 import { parseOptions } from '../scripts/test-runner.mjs';
 
 const execute = promisify(execFile);
@@ -418,7 +418,7 @@ test('T-PRD088 professional structure rejects broken public contracts and source
   } finally { await fs.writeFile(manifestPath, original); }
 });
 
-test('T-PRD048 docs-only native admission rejects omitted or unexecuted required documentation checks', async t => {
+test('T-PRD048 a documentation-only change runs the same required checks, which reject a broken link', async t => {
   const root = await fixture(t);
   await fs.cp(path.join(source, 'assets'), path.join(root, 'assets'), { recursive: true });
   await fs.cp(path.join(source, 'bin'), path.join(root, 'bin'), { recursive: true });
@@ -437,29 +437,10 @@ test('T-PRD048 docs-only native admission rejects omitted or unexecuted required
   await fs.appendFile(path.join(root, 'docs/usage/README.md'), '\n[broken](missing-required-doc.md)\n');
   await assert.rejects(check(), error => error.code !== 0 &&
     /missing-required-doc\.md/u.test(`${error.stderr}${error.stdout}`));
-  const f = await observerApiFixture(t, { docsOnly: true });
-  assert.ok(f.changedFiles.length > 0);
-  assert.ok(f.changedFiles.every(file => file.endsWith('.md')),
-    'The controlled provider fixture must contain an actual docs-only adopted/head tree delta');
-  const verdict = snapshot => snapshot.prs[0].verdicts['framework/validation'];
-  assert.equal(verdict(await f.connect().host.snapshot()).status, 'Passed');
-  const lane = f.lanes.get('linux-x64');
-  const original = lane.data.get('static.json');
-  assert.ok(original && Object.getPrototypeOf(original) === Object.prototype,
-    'Positive native fixture must include its actual parsed static/documentation report');
-  lane.data.delete('static.json');
-  f.refresh('linux-x64');
-  assert.equal(verdict(await f.connect().host.snapshot()).status, 'NotRun');
-  const incomplete = structuredClone(original);
-  incomplete.complete = false;
-  incomplete.exitCode = 0;
-  lane.data.set('static.json', incomplete);
-  f.refresh('linux-x64');
-  assert.equal(verdict(await f.connect().host.snapshot()).status, 'NotRun');
-  lane.data.set('static.json', original);
-  f.refresh('linux-x64');
-  assert.equal(verdict(await f.connect().host.snapshot()).status, 'Passed');
-  f.assertReadOnly();
+  const { document } = validateWorkflowPolicy(await readWorkflowPolicySources(source)).workflows
+    .find(workflow => workflow.file === '.github/workflows/ci.yml');
+  const { paths, 'paths-ignore': ignored } = document.on.pull_request ?? {};
+  assert.deepEqual([paths, ignored], [undefined, undefined], 'No change is exempt from the checks');
 });
 
 test('T-PRD049 public version, platform and latest-readiness examples reject stale claims', async t => {

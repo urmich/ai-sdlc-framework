@@ -46,7 +46,7 @@ See also the [release policy](../../RELEASING.md).
 
 | Limitation | What to do |
 | --- | --- |
-| The workflow reads the branch rules of the repository only in part. It cannot prove that all merge rules are active. | Check the rules on GitHub before a release |
+| The workflow checks that `main` is protected and that the merged pull request passed its checks. It does not read the branch rules. | Compare the rules on GitHub with [`.github/rulesets`](https://github.com/urmich/ai-sdlc-framework/tree/main/.github/rulesets) before a release |
 | If you select a test file without tests together with others, the runner does not report it | Compare the list of selected files with the report |
 | The WinGet check can report a failed start of the program as `NotRun` | Read the exit code in its log. It does not count as success. |
 | A dummy password in an example address can be mistaken for a real one, if Markdown or YAML characters follow it | Use a different example. Do not relax the check. |

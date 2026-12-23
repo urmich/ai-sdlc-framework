@@ -14,12 +14,18 @@ for it. See the [license](LICENSE).
 
 ## Merging
 
-Green checks alone are no reason to merge, and auto-merge is not used. The maintainer can override a
-rule for one particular pull request. An agent may do that only if the maintainer says so for this
-pull request. An override does not turn a failed test into a passed one, and does not permit a
-release.
+GitHub enforces these rules for `main`:
 
-This page describes responsibilities. The rules that GitHub enforces are in the settings of the
-repository, not in this file.
+- The checks passed for the last version, and all conversations are resolved. Nobody can bypass
+  this, also not the maintainer.
+- The maintainer approved the last version. GitHub lets nobody approve their own pull request, so the
+  maintainer uses GitHub's bypass of this one rule to merge their own.
+
+Green checks alone are no reason to merge, and auto-merge is not used. An agent may merge only if the
+maintainer says so for this particular pull request.
+
+The rules are in
+[`.github/rulesets`](https://github.com/urmich/ai-sdlc-framework/tree/main/.github/rulesets). A file
+alone enforces nothing: the active rules are in the settings of the repository.
 
 See also [Contributing](CONTRIBUTING.md), [Security](SECURITY.md) and [Releasing](RELEASING.md).

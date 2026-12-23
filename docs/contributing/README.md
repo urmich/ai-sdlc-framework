@@ -25,7 +25,7 @@ and Intel Macs. You do not have to run it yourself first.
 | --- | --- |
 | `npm run test:targeted -- --name "^T-PRD049 " test/public-readiness-docs.test.mjs` | Run the tests that you are working on. `--name` is optional. |
 | `npm run test:critical -- --affected <file>` | Add your tests to the critical ones. This is a developer choice, **not the default gate** or an automatic impact guess. |
-| `npm run test:full`, `npm run test:coverage` | Run everything. These opt-in local exhaustive runs take about 20 minutes or more. |
+| `npm run test:full -- --workers 15`, `npm run test:coverage -- --workers 15` | Run everything. These opt-in local exhaustive runs take about 20 minutes or more. Some tests start several processes, so fewer than 14 workers are refused. |
 
 The standalone `npm run test:unit` runs only the unit tests. `test:critical` already includes
 them.
@@ -100,8 +100,8 @@ stand-in for `gh` writes down the pull request that it was asked to open.
 | The mode survives a compaction, and Copilot's own reminder to go on is not taken for a user message | Whether a real model remembers its task after a compaction |
 | The installed package is enough to go from a task to a draft pull request, including a failed test and its fix | Whether a Git host accepts the push and the pull request |
 
-The `Copilot CLI` workflow runs them for every pull request, with the same Copilot
-CLI version in every lane. To move to a newer version, change it in
+CI runs them for every pull request, with the same Copilot CLI version on every
+system. To move to a newer version, change it in
 `test/copilot-cli/package.json`, run `npm install --package-lock-only` in that
 folder and commit both files. First check that
 [Copilot CLI starts on Intel Macs again](https://github.com/github/copilot-cli/issues/5782):
@@ -109,36 +109,60 @@ versions 1.0.128 and 1.0.129 do not.
 
 ## Complete hosted PR gate
 
-Every pull request, also one that changes only documentation, runs these jobs:
+Every pull request, also one that changes only documentation, needs three things before it can be
+merged. GitHub enforces them.
+
+| Needed | What it means |
+| --- | --- |
+| The check `All tests passed` | Every job below succeeded, and the test reports show that each planned test ran exactly once |
+| The check `Requirements coverage` | The *Requirements Coverage* section of the description matches the documents. See [Update the coverage section](#update-the-coverage-section). |
+| The approval of the owner | For the last commit. A new commit needs a new approval. All conversations are resolved. |
+
+The jobs behind `All tests passed`:
 
 | Job | What it does |
 | --- | --- |
-| `Freeze source candidate` | Checks the source once and builds the package that the native jobs test |
-| `native-…` for Linux, Windows, Apple silicon and Intel Mac | Run all tests that apply to the system, with that package |
+| `Freeze source candidate` | Checks the source, builds the package once and divides the tests into parts |
+| `Linux x64 units`, then `Linux x64 tests`, and the same for Windows, Apple silicon and Intel Mac | Run all tests that apply to the system, with that package |
 | `Minimum supported Node compatibility` | Checks that the framework works on the oldest supported Node |
-| `Native producer completeness` | Passes only if every job ran and passed. **This is the required check.** |
 | `Copilot CLI` | Runs the [sessions above](#copilot-cli-sessions) |
 
-- A missing tool, a missing job, an unexpected skip or a cancelled run fails the gate.
-- Editing the title or description of a pull request does not start this workflow, so the
-  result of the last run stays in force.
-- Changing the target branch does not start it either. Push a commit to test the change
+- A missing tool, a missing job, an unexpected skip or a cancelled run fails the check.
+- A new push cancels the run of the previous one.
+- If a job failed for a reason outside your change, for example because GitHub had no free computer,
+  use **Re-run failed jobs**. The results of the other jobs stay valid.
+- Editing the title or description does not start the tests again, and the result of the last run
+  stays in force. It only repeats the quick coverage check.
+- Changing the target branch does not start the tests either. Push a commit to test the change
   against the new branch.
 
-### The coverage and validation status
+A pull request from a fork gets the same tests, without secrets or write access. The maintainer
+starts them after a first look at the change.
 
-Two more status checks can be set up: `framework/coverage` compares the *Requirements Coverage*
-section of the description with the documents, and `framework/validation` verifies the test
-results independently. They are not required, and need these repository variables:
+### Update the coverage section
 
-| Variable | Value |
-| --- | --- |
-| `READINESS_STATUS_CREATOR_ID` | The account that writes the status |
-| `READINESS_ARTIFACT_ORIGINS` | Optional: further HTTPS origins from which results may be downloaded |
+The section belongs to one commit. Commit your work, then print the section and replace the old one in
+the description with it:
 
-The program behind them runs from the default branch. It reads the results of a pull request as
-data and never runs its code. Changes to how tests are produced count only after a maintainer
-approved them.
+```sh
+node scripts/ci.mjs describe
+```
+
+Do this after your last push. The check runs again as soon as you save the description. The section
+says which tests are planned for each acceptance condition. It does not say that they passed.
+
+### Change CI
+
+Two rules keep the workflows small:
+
+1. **No duplicate flows.** A question such as "did the tests pass?" is answered in one place.
+2. **GitHub first.** Use a function of GitHub if it does the job. Write code only for what GitHub
+   cannot know, such as whether every planned test really ran.
+
+`node scripts/workflow-policy.mjs` checks permissions, pinned actions and job limits. The rules for
+`main` are in `.github/rulesets/`, in the format that GitHub imports. The
+[technical design](https://github.com/urmich/ai-sdlc-framework/blob/main/docs/sdlc/public-readiness/technical-design.md#4-pull-requests)
+explains the workflows.
 
 ### Reproduce a CI lane
 

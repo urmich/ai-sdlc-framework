@@ -122,15 +122,14 @@ getters, traverse deeper/private causes, or interpret messages. REST GET/HEAD
 and GraphQL query requests may retry twice after 100/200 ms. All attempts and
 redirects share the original controller/deadline, immutable prepared request,
 resolved credential and conservative cache epochs. No operational call quota
-or whole-observer replay is added.
+is added.
 
 Keep the catch scoped to the actual injected call. Mutations, HTTP responses,
 abort/deadline, response-stream failure, unsafe redirects and proof gaps cannot
 trigger acquisition replay. Known exhausted/stream codes produce a fixed
 `nativeFailure` projection containing only code, actual origin, API/storage kind,
 protocol, method and performed retries; the public code/message remain stable,
-without a retained raw cause. The observer revalidates only those safe scalars
-before its existing payload sanitizer; failure remains `NotRun`.
+without a retained raw cause.
 
 ## Evidence identities and currentness
 

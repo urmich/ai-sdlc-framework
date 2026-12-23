@@ -1,0 +1,132 @@
+name: Native tests
+
+# Runs one or more parts of the test suite on one system. ci.yml calls it for the units
+# and then for the rest of the tests; scripts/ci.mjs decides what each part contains.
+on:
+  workflow_call:
+    inputs:
+      target: { type: string, required: true }
+      runner: { type: string, required: true }
+      architecture: { type: string, required: true }
+      workers: { type: string, required: true }
+      parts: { type: string, required: true }
+      source-commit: { type: string, required: true }
+      candidate-artifact-id: { type: string, required: true }
+      descriptor-sha256: { type: string, required: true }
+      checksums-sha256: { type: string, required: true }
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: source
+    shell: bash
+
+jobs:
+  native:
+    name: ${{ matrix.role }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.parts) }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    env:
+      GOTOOLCHAIN: local
+      NATIVE_TARGET: ${{ inputs.target }}
+      SDLC_NATIVE_ROLE: ${{ matrix.role }}
+      SDLC_TEST_WORKERS: ${{ inputs.workers }}
+    steps:
+      - name: Check out exact candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: source
+          ref: ${{ inputs.source-commit }}
+          persist-credentials: false
+      - name: Materialize committed source bytes
+        run: |
+          git config --local core.autocrlf false
+          git config --local core.eol lf
+          git -c core.autocrlf=false -c core.eol=lf checkout-index --force --all
+      - name: Select pinned native Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.20.0'
+          architecture: ${{ inputs.architecture }}
+          check-latest: false
+      - name: Select pinned native Go
+        if: ${{ matrix.go }}
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.1'
+          check-latest: false
+          cache: false
+      - name: Select pinned native CPython
+        if: ${{ matrix.python }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12.10'
+          architecture: ${{ inputs.architecture }}
+          check-latest: false
+      - name: Provision isolated native toolchain
+        id: bootstrap
+        run: >-
+          node scripts/native-toolchain.mjs --target "$NATIVE_TARGET" --profile pr
+          --output-dir ".test-data/bootstrap-$SDLC_NATIVE_ROLE" --role "$SDLC_NATIVE_ROLE" ${{ matrix.options }}
+      - name: Retain native bootstrap diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-bootstrap-${{ matrix.role }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            source/.test-data/bootstrap-${{ matrix.role }}/*.json
+            source/.test-data/bootstrap-${{ matrix.role }}/*.ndjson
+            source/.test-data/bootstrap-${{ matrix.role }}/crypto-fixture/fixture.json
+            source/.test-data/bootstrap-${{ matrix.role }}/crypto-fixture/public-intoto.sigstore
+            source/.test-data/bootstrap-${{ matrix.role }}/crypto-fixture/offline-trust/*.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Retrieve exact frozen candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ inputs.candidate-artifact-id }}
+          path: source/.test-data/frozen-candidate
+          merge-multiple: true
+      - name: Execute native validation
+        env:
+          EXPECTED_SOURCE_COMMIT: ${{ inputs.source-commit }}
+          EXPECTED_DESCRIPTOR_SHA256: ${{ inputs.descriptor-sha256 }}
+          EXPECTED_CHECKSUMS_SHA256: ${{ inputs.checksums-sha256 }}
+        run: >-
+          node scripts/native-validation.mjs --target "$NATIVE_TARGET" --profile pr
+          --candidate-dir .test-data/frozen-candidate --build-candidate false
+          --evidence-dir ".test-data/native-$SDLC_NATIVE_ROLE" ${{ matrix.options }}
+      - name: Retain native validation evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-evidence-${{ matrix.role }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            source/.test-data/native-${{ matrix.role }}/*.json
+            source/.test-data/native-${{ matrix.role }}/*.ndjson
+            source/.test-data/native-${{ matrix.role }}/*.md
+            source/.test-data/native-${{ matrix.role }}/tools-*/*.json
+            source/.test-data/native-${{ matrix.role }}/tools-*/*.ndjson
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Remove owned short Homebrew prefix
+        if: ${{ always() && runner.os == 'macOS' && steps.bootstrap.outcome != 'skipped' }}
+        run: >-
+          node scripts/native-toolchain.mjs --cleanup
+          --target "$NATIVE_TARGET" --output-dir ".test-data/bootstrap-$SDLC_NATIVE_ROLE"
+      - name: Retain native cleanup diagnostics
+        if: ${{ always() && runner.os == 'macOS' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-cleanup-${{ matrix.role }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            source/.test-data/bootstrap-${{ matrix.role }}/*.json
+            source/.test-data/bootstrap-${{ matrix.role }}/*.ndjson
+          if-no-files-found: warn
+          retention-days: 90

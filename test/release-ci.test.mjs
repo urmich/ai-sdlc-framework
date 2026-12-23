@@ -43,7 +43,7 @@ export const validationDeclarations = {
       "T-PRD028 preflight rejects wrong source, destination, settings and trust before any publication mutation",
       "T-PRD028 preflight relies on GitHub authorization without administration policy reads",
       "T-PRD028 preflight rejects unavailable protected-main and source facts without publication",
-      "T-PRD028 GitHub branch enforcement cannot substitute for successful release source checks"
+      "T-PRD028 a release needs one merged pull request whose GitHub checks passed"
     ], "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"], "owner": "maintainer",
       "reason": "PR-only release-preflight identity, trust, complete artifact-history pagination and source-evidence regressions; independent root processes forbid administration/permission policy reads and use read-only fake GitHub facts, never packaging, provider writes or critical-profile promotion.",
       "prerequisites": ["Node >=22", "Read-only source package/workflow configuration; no npm, credentials or network"]},
@@ -179,7 +179,7 @@ test('TOOL03 release gate retains unsettled original workspaces and preserves pr
 });
 import { immutablePublicationBinding } from '../scripts/release-history.mjs';
 import { fixtureWindowsLauncher } from './winget-payload-fixture.mjs';
-import { nativeReplayFixture } from './readiness-observer-fixture.mjs';
+import { nativeReplayFixture } from './native-evidence-fixture.mjs';
 import { retainAttestationMaterial, verifyArchiveWithGh, verifyHistoricalRelease,
   verifyHistoricalCompletion } from '../scripts/release-retention.mjs';
 import { nativeToolchain, homebrewToolchain } from '../scripts/toolchain-baseline.mjs';
@@ -2020,11 +2020,15 @@ test('T-PRD028 preflight rejects wrong source, destination, settings and trust b
 });
 
 function releasePreflightFixture() {
-  const contexts = ['framework/validation', 'framework/approval', 'framework/coverage'];
+  const acceptedHead = 'b'.repeat(40);
+  const check = (id, head_sha, name, conclusion = 'success', slug = 'github-actions') =>
+    ({ id, head_sha, name, conclusion, status: conclusion ? 'completed' : 'in_progress', app: { slug } });
   const state = { source: { private: false }, responses: new Map(),
     main: { protected: true, commit: { sha: sourceCommit } },
-    statuses: contexts.map(context => ({ context, state: 'success' })), pulls: [],
-    acceptedStatuses: contexts.map(context => ({ context, state: 'success' })) };
+    pulls: [{ number: 123, merged_at: '2026-11-06T00:00:00Z', base: { ref: 'main' },
+      merge_commit_sha: sourceCommit, head: { sha: acceptedHead } }],
+    checks: [check(1, acceptedHead, 'All tests passed'), check(2, acceptedHead, 'Requirements coverage'),
+      check(3, sourceCommit, 'All tests passed')] };
   const calls = [];
   const environment = {
     GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main',
@@ -2048,15 +2052,16 @@ function releasePreflightFixture() {
     const prefix = `/repos/${repository}`;
     if (route === prefix) return { status: 200, value: state.source };
     if (route === `${prefix}/branches/main`) return { status: 200, value: state.main };
-    if (route === `${prefix}/commits/${sourceCommit}/status`) return { status: 200, value: { statuses: state.statuses } };
-    if (route.endsWith('/status')) return { status: 200, value: { statuses: state.acceptedStatuses } };
+    const checks = /\/commits\/([a-f0-9]{40})\/check-runs\?check_name=([^&]+)&filter=latest&per_page=100$/u.exec(route);
+    if (checks) return { status: 200, value: { check_runs: state.checks.filter(run =>
+      run.head_sha === checks[1] && run.name === decodeURIComponent(checks[2])) } };
     if (route.includes(`/commits/${sourceCommit}/pulls?`)) return { status: 200, value: state.pulls };
     if (route.endsWith('/environments/npm')) return { status: 200, value: { protection_rules: [] } };
     if (route.includes('/actions/artifacts?')) return { status: 200, value: { artifacts: [], total_count: 0 } };
     if (route.includes('/git/ref/')) return { status: 404 };
     throw new Error(`Unexpected fake provider read: ${route}`);
   };
-  return { state, calls, environment,
+  return { state, calls, environment, acceptedHead, check,
     run: (overrides = {}) => preflightRelease({ sourceCommit, version: packageVersion, repository, releaseIntentId,
       environment, ...overrides },
       api, async () => null) };
@@ -2066,7 +2071,8 @@ test('T-PRD028 preflight relies on GitHub authorization without administration p
   const f = releasePreflightFixture();
   const result = await f.run();
   assert.equal(result.status, 'Passed');
-  assert.deepEqual(result.sourceAcceptance, { kind: 'exact-source-statuses', revision: sourceCommit });
+  assert.deepEqual(result.sourceAcceptance, { kind: 'accepted-protected-main-merge', revision: sourceCommit,
+    pullRequest: 123, acceptedHead: f.acceptedHead, releaseNativeCredit: 'NotRun-fresh-R-PRE-required' });
   assert.equal(Object.hasOwn(result, 'actorPermission'), false, 'Do not fabricate an independently inspected actor permission');
   assert.equal(result.trustedPublisherAuthentication, 'NotRun');
   assert.equal(result.irreversibleEffects, 'NotRun');
@@ -2108,8 +2114,10 @@ test('T-PRD028 preflight rejects unavailable protected-main and source facts wit
     ['unknown main identity', f => { delete f.state.main.commit; }],
     ['missing main', f => { f.state.responses.set(`/repos/${repository}/branches/main`, { status: 404 }); }],
     ['denied main', f => { f.state.responses.set(`/repos/${repository}/branches/main`, new Error('Fake HTTP 403')); }],
-    ['unavailable source status', f => { f.state.responses.set(`/repos/${repository}/commits/${sourceCommit}/status`,
-      new Error('Fake status read failure')); }],
+    ['unavailable source checks', f => { f.state.responses.set(`/repos/${repository}/commits/${sourceCommit
+    }/check-runs?check_name=All%20tests%20passed&filter=latest&per_page=100`, new Error('Fake check read failure')); }],
+    ['malformed source checks', f => { f.state.responses.set(`/repos/${repository}/commits/${sourceCommit
+    }/check-runs?check_name=All%20tests%20passed&filter=latest&per_page=100`, { status: 200, value: {} }); }],
     ['private destination', f => { f.state.responses.set('/repos/fixture/destination', { status: 200, value: { private: true } }); }],
   ]) {
     const f = releasePreflightFixture();
@@ -2121,41 +2129,43 @@ test('T-PRD028 preflight rejects unavailable protected-main and source facts wit
   }
 });
 
-test('T-PRD028 GitHub branch enforcement cannot substitute for successful release source checks', async () => {
+test('T-PRD028 a release needs one merged pull request whose GitHub checks passed', async () => {
   const f = releasePreflightFixture();
-  f.state.statuses[0].state = 'failure';
-  await assert.rejects(f.run(), /required current source status is non-passing/u);
-  f.state.statuses = [{ context: 'Native producer completeness', state: 'success' }];
-  await assert.rejects(f.run(), /one accepted protected-main merge record/u);
-  const merged = { number: 123, merged_at: '2026-11-06T00:00:00Z', base: { ref: 'main' },
-    merge_commit_sha: sourceCommit, head: { sha: 'b'.repeat(40) } };
-  f.state.pulls = [merged];
-  const accepted = await f.run();
-  assert.deepEqual(accepted.sourceAcceptance, { kind: 'accepted-protected-main-merge', revision: sourceCommit,
-    pullRequest: 123, acceptedHead: 'b'.repeat(40), releaseNativeCredit: 'NotRun-fresh-R-PRE-required' });
-  const missing = f.state.acceptedStatuses.pop();
-  await assert.rejects(f.run(), /Accepted merge lacks/u);
-  f.state.acceptedStatuses.push(missing);
-  f.state.acceptedStatuses[0].state = 'failure';
-  await assert.rejects(f.run(), /Accepted merge lacks/u);
-  f.state.acceptedStatuses[0].state = 'success';
-  f.state.statuses.push({ context: 'framework/validation', state: 'failure' });
-  await assert.rejects(f.run(), /required current source status is non-passing/u);
-  f.state.statuses = [];
-  for (const invalid of [
-    { merged_at: null }, { base: { ref: 'other' } }, { merge_commit_sha: 'd'.repeat(40) },
-    { head: { sha: 'invalid' } },
+  const { state, check, acceptedHead } = f;
+  const [tests, coverage, source] = state.checks;
+  for (const checks of [
+    [tests, coverage],
+    [tests, coverage, check(3, sourceCommit, 'All tests passed', null)],
+    [check(1, acceptedHead, 'All tests passed', 'failure'), check(4, acceptedHead, 'All tests passed'), coverage, source],
   ]) {
-    f.state.pulls = [{ ...merged, ...invalid }];
+    state.checks = checks;
+    assert.equal((await f.run()).status, 'Passed', 'The newest result counts, and the merged source is tested again by the release');
+  }
+  for (const [checks, reason] of [
+    [[tests, coverage, check(3, sourceCommit, 'All tests passed', 'failure')], /tests of the release source did not pass/u],
+    [[tests, coverage, check(3, sourceCommit, 'All tests passed', 'cancelled')], /tests of the release source did not pass/u],
+    [[coverage, source], /no passing "All tests passed" check/u],
+    [[tests, source], /no passing "Requirements coverage" check/u],
+    [[check(1, acceptedHead, 'All tests passed', 'skipped'), coverage, source], /no passing "All tests passed" check/u],
+    [[check(1, acceptedHead, 'All tests passed', null), coverage, source], /no passing "All tests passed" check/u],
+    [[tests, check(4, acceptedHead, 'All tests passed', 'failure'), coverage, source], /no passing "All tests passed" check/u],
+    [[check(1, acceptedHead, 'All tests passed', 'success', 'another-app'), coverage, source], /no passing "All tests passed" check/u],
+  ]) {
+    state.checks = checks;
+    await assert.rejects(f.run(), reason);
+  }
+  state.checks = [tests, coverage, source];
+  const [merged] = state.pulls;
+  for (const pulls of [[], ...[
+    { merged_at: null }, { base: { ref: 'other' } }, { merge_commit_sha: 'd'.repeat(40) }, { head: { sha: 'invalid' } },
+  ].map(change => [{ ...merged, ...change }]), [merged, { ...merged, number: 124 }]]) {
+    state.pulls = pulls;
     await assert.rejects(f.run(), /one accepted protected-main merge record/u);
   }
-  f.state.pulls = [merged, { ...merged, number: 124 }];
-  await assert.rejects(f.run(), /one accepted protected-main merge record/u);
-  f.state.pulls = [merged];
-  f.state.main.protected = false;
+  state.pulls = [merged];
+  state.main.protected = false;
   await assert.rejects(f.run(), /current accepted protected-main candidate/u);
-  f.state.main.protected = true;
-  f.state.main.commit.sha = 'c'.repeat(40);
+  state.main = { protected: true, commit: { sha: 'c'.repeat(40) } };
   await assert.rejects(f.run(), /current accepted protected-main candidate/u);
 });
 

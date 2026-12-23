@@ -141,9 +141,8 @@ counts.
   and Apple Silicon each at most 15 minutes (900 seconds), and Intel macOS
   strictly under 25 minutes (1,500 seconds). By owner decision these targets are
   not gates: elapsed time alone cannot block complete passing correctness
-  evidence, in native admission and in the trusted PR validation status. Report
-  actual spans and unmet targets as diagnostics. This does not change command
-  watchdogs, resource allowances or required assertions.
+  evidence. GitHub shows the actual times of every job and step. This does not
+  change command watchdogs, resource allowances or required assertions.
   Include toolchain setup, required tests/procedures, evidence retention and
   owned-resource cleanup.
   If a lane has parallel required parts, measure from the earliest part's worker
@@ -180,10 +179,8 @@ merge, even when its author ran nothing locally.
 - AC-203.1: Pushes to a branch with an open PR, new PRs and relevant updates
   automatically run the complete required PR validation for the current
   candidate. A first PR cannot depend on a contributor's local result.
-  A completely acquired empty in-scope PR membership is a successful idle
-  reconciliation operation, not passing validation. Retain `NotRun` and explicit
-  no-work evidence without publishing statuses. Incomplete acquisition, errors
-  and blocked required PRs must not receive that idle-operation success.
+  Editing only the title or description does not run it again and does not change
+  its result.
 - AC-203.2: Linux, native Windows and native macOS jobs execute their applicable
   substantive tests and utilities, not just command-smoke tests. Windows x64,
   Apple Silicon macOS and Intel macOS native coverage is required. The Test Plan
@@ -211,9 +208,6 @@ merge, even when its author ran nothing locally.
   failure diagnostics and links to complete per-test reports/logs. Do not
   require a custom dashboard or silently hide outcomes because a summary is
   size-limited.
-  Status-publication uncertainty retains a small sanitized predicate, actual
-  safe provider IDs/counts and acquisition classification, not raw errors,
-  credentials, signed URLs or headers.
 - AC-203.7: Every automatable code test that requires capabilities unavailable on
   the normal contributor machine has an explicit required PR runner/group and
   reproducible pinned setup. This includes authentic signature-verification
@@ -260,50 +254,33 @@ Required tests must be real merge prerequisites, not advisory green decorations.
 
 **Definition of Done**
 
-- AC-205.1: Define and verify the effective `main` branch rules: PR requirement,
-  current required checks, required review policy, stale-approval handling and
-  conversation resolution. The confirmed solo-maintainer policy requires
-  maintainer review of external contributions; an owner's own PR does not require
-  impossible self-approval or an additional human approver. All mandatory CI
-  checks still apply to owner PRs. Specify how provider controls and documented
-  maintainer responsibility implement that distinction without claiming that a
-  global review toggle enforces an author-specific rule it cannot express.
-  Include this repository's required coverage-metadata check from FR-214;
-  installing the framework elsewhere must not impose that repository policy.
-  For the release candidate, retain the owner-selected strict `Native producer
-  completeness` branch check from GitHub Actions App `15368`. Restore the three
-  framework branch-protection guards after RC; deferring those settings does not
-  waive independent successful release-source validation/approval/coverage proof.
-- AC-205.2: Direct pushes, force pushes, deletion and administrative bypasses
-  follow the explicitly approved policy. Do not silently exempt maintainers.
-  The current owner policy permits zero bypass actors, including no PR-only
-  administrator exception. GitHub enforces permissions, approvals and branch
-  protections; the release helper does not independently audit that policy or
-  hidden actor lists. Normal required validations apply equally to owner and
-  contributor PRs. Provider enforcement does not turn missing or failing checks
-  into passing release evidence.
+- AC-205.1: GitHub enforces the rules for `main`; no code of this repository
+  repeats them. Changes need a pull request that is up to date, the current
+  required checks (`All tests passed` and `Requirements coverage` from FR-214),
+  resolved conversations and the approval of the owner. A new commit removes an
+  earlier approval. GitHub lets nobody approve their own pull request, so the
+  owner merges their own work with the exception of AC-205.2; all required checks
+  still apply to it. Installing the framework elsewhere does not impose this
+  repository's policy.
+- AC-205.2: Nobody can push to `main` directly, force-push it, delete it or merge
+  without passing checks and resolved conversations. This rule has no exception,
+  also not for the owner or an administrator. The approval rule has exactly one:
+  the owner, and only when merging a pull request. The wanted rules are versioned
+  in the repository in GitHub's own format, so that a change of them is visible
+  and tested. Release code relies on GitHub for them and does not audit them.
 - AC-205.3: Verify that a failing, missing, stale or skipped required result
   prevents merge. Source configuration alone does not prove provider enforcement.
 - AC-205.4: Document unavailable account-tier controls and owner actions
   truthfully. Repository settings, trust relationships and access changes require
-  explicit scoped approval before applying them.
-  Distinguish inaccessible classic protection from effective native branch rules
-  available through existing Metadata-read access. A complete validated rule read
-  can establish conversation enforcement only from a genuine native
-  `pull_request.required_review_thread_resolution: true`; false, absent,
-  malformed, duplicated or incomplete rules cannot supply passing enforcement.
-  Complete provider pagination may follow the selected repository's canonical
-  name/ID route aliases only; preserve the exact resource, filters, proof scope,
-  trusted origin/API prefix, cycle rejection and acquisition limits.
+  explicit scoped approval before applying them. Read the rules that GitHub really
+  applies; a field that cannot be read is unknown, not satisfied.
+- AC-205.5: Every question about a pull request is answered in one place, and a
+  supported GitHub function is preferred to code of our own. Our own code answers
+  only what GitHub cannot know, such as whether every planned test really ran.
 
-The observer adopts changed test machinery per pull request, not through a repository-wide setting:
-
-- Unchanged definitions are taken from the protected `main`. Changed ones count only after the
-  maintainer approved the current commit on GitHub. The owner's own proposal needs no
-  self-approval.
-- The observer runs only code from `main`. It reads the definitions of the candidate as data.
-- An authenticated GitHub download may redirect to its own storage address for this one download. No
-  credentials are forwarded, and the digest is still verified.
+A pull request can change its own workflow and tests, so that no check inside it can be trusted
+alone. The owner's approval of every changed file, GitHub's approval before the workflows of an
+outside contributor run, and the complete new test before a release cover this.
 
 ### FR-206: Provide one automated, authorized release flow
 
@@ -318,11 +295,11 @@ approved release sequence without manual glue or repeated per-job intervention.
   GitHub workflow/environment permissions authorize entry; release does not
   duplicate collaborator-permission, classic-protection or ruleset-schema audits.
   It still binds the exact dispatch/ref/workflow SHA to current protected `main`
-  and requires successful `framework/validation`, `framework/approval` and
-  `framework/coverage` statuses on that source or its one accepted merged-PR head.
-  A Native check alone is not source-validation credit. No inferred empty bypass
-  list, policy snapshot, extra privileged credential or independent policy-pass
-  claim is permitted. Actual hosted release acceptance remains NotRun.
+  and requires one merged pull request whose head has the passing GitHub checks
+  `All tests passed` and `Requirements coverage`. A failed test run of the merged
+  source itself stops the release. No inferred empty bypass list, policy snapshot,
+  extra privileged credential or independent policy-pass claim is permitted.
+  Actual hosted release acceptance remains NotRun.
 - AC-206.2: Complete required candidate checks, deterministic packaging and native
   gates before publication. Publish one immutable, source-bound package/bundle
   to the approved npm and GitHub destinations without rebuilding between channels.
@@ -679,27 +656,15 @@ the installed framework imposes on all consumer repositories.
   edits, including deleting coverage without changing the commit. Bind the
   result to the actual PR source/specification and description version; an old
   event or earlier passing result cannot silently validate changed metadata.
-  Where GitHub shares a repository/SHA/context status across PRs, reconcile all
-  affected PRs rather than let one overwrite another's verdict. Preserve a
-  non-passing outcome before status-write capacity is exhausted; capacity
-  recovery requires a separately authorized fresh source identity, not leaving
-  old success in place or bypassing the guardrail.
+  The check is a normal GitHub check of this pull request. It also fails when the
+  pull request drops an acceptance condition that `main` still requires.
   Required-check behavior and current merge eligibility are verified in GitHub
   after separately authorized configuration, not inferred from workflow YAML.
 - AC-214.3: Show the coverage verdict and actionable missing/invalid/uncovered
   requirement, AC and test identities in the native PR/Actions UI. Demonstrate
   missing-coverage failure and complete-matching-coverage success, separately
   from actual test outcomes. Checks are deterministic, require no pipeline LLM,
-  and do not execute PR description text or untrusted candidate code with write
-  privileges.
-  Explain shared-key blocking PRs and capacity blockers separately from the
-  current PR's test failures.
-  Each status transition dispatches once. Recover temporarily absent readback
-  through deadline-bound read-only acquisition, never blind write retries or
-  an AI agent rerunning CI. Preserve current source/member, latest-row, writer,
-  context/state/marker/target and known positive POST-ID checks; ambiguous,
-  denied, cancelled or unresolved effects remain non-passing. Honor provider
-  rate timing and real execution deadlines without an aggregate API-call quota.
+  and do not execute PR description text. The check has read-only permission.
 - AC-214.4: Scope automatic enforcement to this repository. Deliver the reusable
   authoring/inspection capability under FR-213, but leave other projects' CI/CD
   policies unchanged unless their owners explicitly adopt an integration.
