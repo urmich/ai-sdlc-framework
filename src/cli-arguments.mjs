@@ -2,7 +2,7 @@ import { requireThat } from './core.mjs';
 
 export function parseArguments(argv) {
   const flags = {}, words = [];
-  const valued = new Set(['home', 'cwd', 'session', 'work-item', 'repository', 'token', 'operation', 'commit', 'input-file', 'input-json', 'evidence-file', 'source-root', 'offset', 'limit', 'finding', 'scope', 'role', 'artifact', 'timeout-minutes', 'model', 'reasoning-effort']);
+  const valued = new Set(['home', 'cwd', 'session', 'work-item', 'repository', 'token', 'operation', 'commit', 'input-file', 'input-json', 'evidence-file', 'source-root', 'offset', 'limit', 'finding', 'scope', 'role', 'artifact', 'timeout-minutes']);
   const boolean = new Set(['json', 'human', 'help', 'adopt', 'purge', 'purge-existing', 'delegated']);
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
@@ -25,8 +25,6 @@ export function parseArguments(argv) {
 export function validateCommandOptions({ flags, words: [command, subcommand] }) {
   requireThat(command === 'test' || ['test', 'artifact', 'timeout-minutes'].every(name => flags[name] === undefined),
     'INPUT', '--test, --artifact and --timeout-minutes are supported only with test run');
-  requireThat(command === 'unattended' || ['model', 'reasoning-effort'].every(name => flags[name] === undefined),
-    'INPUT', '--model and --reasoning-effort are supported only with unattended on');
   requireThat(!flags.delegated || command === 'decision', 'INPUT',
     '--delegated is supported only with decision');
   requireThat((flags.scope === undefined && flags.role === undefined) || command === 'doc-review', 'INPUT',

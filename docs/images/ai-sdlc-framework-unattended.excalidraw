@@ -1021,7 +1021,7 @@
       "y": 170,
       "width": 752,
       "height": 20,
-      "text": "It works in its own worktree and follows the framework from requirement to draft PR.",
+      "text": "Started with /sdlc-unattended, it works in its own worktree from requirement to draft PR.",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",

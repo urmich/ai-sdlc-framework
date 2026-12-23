@@ -21,7 +21,7 @@ import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, c
   isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedFullDocReviewPass, isSnapshotStaleError,
   isStaleNonFindingCandidateObservation,
   latestAuthoritativeDocReview, pendingSpecificationReview, preserveLegacyReviewFindings, readDocReviewSequences, readDocReviewSession, readObservedReviewVerdict,
-  relevantOpenDocReview, runtimeFallbackDispatchModel, summarizeAutoDocReview } from './doc-review.mjs';
+  relevantOpenDocReview, runtimeFallbackDispatchModel, summarizeAutoDocReview, unattendedGuide } from './doc-review.mjs';
 
 async function computeDocReviewProvenanceFlags(store, records) {
   const flags = {};
@@ -934,6 +934,7 @@ export async function resume(store, input) {
     }),
     ...(autoDocSummary ? { autoDocReview: {
       enabled: true,
+      guide: unattendedGuide(store),
       generationId: autoDocSummary.generationId,
       effectiveModel: autoDocSummary.effectiveModel,
       effectiveReasoningEffort: autoDocSummary.effectiveReasoningEffort,
@@ -1009,6 +1010,7 @@ export async function resume(store, input) {
     };
     const compactAuto = autoDocSummary ? {
       enabled: autoDocSummary.enabled,
+      guide: unattendedGuide(store),
       generationId: autoDocSummary.generationId,
       effectiveModel: autoDocSummary.effectiveModel,
       effectiveReasoningEffort: autoDocSummary.effectiveReasoningEffort,
@@ -1033,6 +1035,8 @@ export async function resume(store, input) {
       delete result.detailCommand;
       result.detailNotice = 'Use sdlc status for full orientation details.';
     }
+    // The always-loaded instructions name the guide as well.
+    if (outputBytes() > LIMITS.context) delete result.autoDocReview?.guide;
     if (outputBytes() > LIMITS.context) {
       result.nextAction = 'Run sdlc status for details.';
     }

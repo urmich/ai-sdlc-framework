@@ -8,15 +8,15 @@ flow as a diagram.
 
 ## 1. Overview
 
-In unattended mode one launch prompt takes a task from requirements to a draft
-pull request. Independent reviewers replace the user's approval at three points:
+In unattended mode one [launch prompt](requirements.md#overview) takes a task from
+requirements to a draft pull request. Independent reviewers replace the user's approval at three points:
 Requirements to Test Design, Test Design to Technical Design, and Technical Design
 to Coding. A code review replaces the user's review of the candidate. Every other
 permission still comes from the launch prompt.
 
 | Part | Module | Section |
 |---|---|---|
-| Saved user setting, detection of a run without a person | `src/unattended.mjs`, `src/hooks.mjs` | [2](#2-how-a-run-starts) |
+| The command, the mode of a session, receipts | `src/unattended.mjs`, `src/hooks.mjs` | [2](#2-how-a-run-starts) |
 | Review attempts, snapshots, verdicts | `src/doc-review.mjs`, `src/gate.mjs` | [3](#3-reviews) |
 | Specification changes during Coding | `src/doc-review.mjs`, `src/recovery.mjs` | [4](#4-specification-changes-during-coding) |
 | Approval from a review, and its proof | `src/decisions.mjs`, `src/authority.mjs`, `src/audit.mjs` | [5](#5-approval-from-a-review) |
@@ -38,83 +38,99 @@ Two rules hold in every section:
 ## 2. How a run starts
 
 ```text
-user, once:   sdlc unattended on   →  <home>/sdlc/runtime/settings.json
-each session: sessionStart hook    →  setting on?  nobody at the terminal?
-                                      both yes → unattended, saved in the session
-                                      else     → the user approves, as always
+first message of a session  →  sessionStart hook: does it start with /sdlc-unattended?
+                                 yes → unattended, saved in this session
+                                 no  → the user approves, as always
 ```
 
-### 2.1 The setting
+### 2.1 The command
 
-`sdlc unattended on|off|status` reads and writes `unattended` in
-`<home>/sdlc/runtime/settings.json`. `on` also takes `--model` and
-`--reasoning-effort` for the reviewers, and replaces the earlier choice.
+```text
+/sdlc-unattended [--reviewer-model ID] [--reviewer-effort LEVEL] [task]
+```
 
-- The file belongs to one framework home. Each agent CLI that has its own home has
-  its own setting, with the same command and file. `--home` selects another home.
-- `runtime/` holds user state, so updates keep the file and a plain uninstall
-  leaves it. `uninstall --purge` removes it.
-- `on` requires an installed framework in that home. A mistyped home would
-  otherwise keep a setting that no session reads.
-- `on` and `off` are refused in a shell that the agent CLI marks as its agent's
-  (`COPILOT_AGENT_SESSION_ID`). This keeps an agent from changing its own mode by
-  mistake or on request. It is not a security boundary: an agent that may write any
-  file can write this one.
+`sessionMode()` in `src/unattended.mjs` compares the text. It is a pure function without
+a model, a file or a process lookup, so the same message always gives the same mode.
 
-### 2.2 Is a person there?
+- The message must start with the command. Upper and lower case are equal. The options
+  follow the command directly; everything after them is the task.
+- The command anywhere else, or as part of another word, does not count. A user can
+  therefore ask about it, or paste a text that contains it, without starting a run.
+- Without the task, the agent asks for it. The next message is then the launch prompt.
 
-`unattendedStartup()` runs in the `sessionStart` hook and decides once:
+### 2.2 What the agent CLI passes on
 
-1. The setting is off: the session is attended. Nothing else is read.
-2. The payload has a boolean `attended`: it decides. A program that calls the hooks
-   itself uses it.
-3. Otherwise the nearest ancestor process that is a known agent CLI decides. For
-   Copilot, `-p` or `--prompt` means no person, and `-i`, `--interactive` or
-   neither means a person. The first of these options on the command line counts,
-   because a prompt can quote the other one.
-4. No known agent CLI, or the process list cannot be read: the session is attended,
-   and its start message says so.
+Copilot gives the first message to the `sessionStart` hook as `initialPrompt`. The text
+depends on how the session was started:
 
-`HOSTS` in `src/unattended.mjs` has one entry for each agent CLI. Supporting
-another CLI means adding its process name and options there. Linux reads `/proc`,
-macOS runs `ps`, and Windows makes one PowerShell query for the whole chain. The
-lookup may take ten seconds, and the hook 20.
+| Start | `initialPrompt` |
+|---|---|
+| `copilot -p "…"` | The message as typed |
+| `copilot -i "…"`, or typed in the window | If the message names the command anywhere, the text of the `sdlc-unattended` skill, together with the message |
+
+In a window the message arrives in one of two forms:
+
+- If it starts with the command and names no other skill, the task stands inside the
+  skill's context, as its arguments.
+- Otherwise the whole message stands behind the texts of all the skills that it names.
+
+`typedMessage()` restores what the user typed from both forms, and `sessionMode()` then
+applies the rule of 2.1 to it. Text in any other form is taken as typed, so the mode
+stays off.
+
+The skill exists because Copilot's window refuses commands that it does not know. Its
+text decides nothing: it tells the agent to follow the mode that the framework
+announced. `disable-model-invocation` keeps a model from starting it.
+
+Support for another agent CLI needs the same two facts: the first message, and how that
+CLI changes it. A program that calls the hooks itself passes the message as `initialPrompt`.
 
 Rejected alternatives:
 
-- **An environment variable at launch.** Every launch would have to repeat it, and
-  a scheduler or service hides whether it was set.
-- **The agent decides, or switches the mode on.** The mode replaces the user's
-  approval, so the choice must be the user's.
-- **The setting alone, for every session.** A person who sits at the terminal
-  would silently lose their approvals.
+- **A saved setting.** It applies to every session of the user, also to those in which
+  they want to approve each step.
+- **A command-line option of our own.** Copilot refuses options that it does not know.
+- **An environment variable.** The user would have to set and unset it around each
+  start, in a different way on each system.
+- **Recognizing `copilot -p` in the process list.** How Copilot was started does not say
+  what the user wants. An unattended task can also start in a window.
+- **The agent or the model decides.** The mode replaces the user's approval, so the
+  choice must be the user's, and a weak model must not be able to misread it.
 
 ### 2.3 What the session keeps
 
 The hook stores the result in the session file as an immutable generation: enabled
 or not, requested model and effort, a digest, and the time. Later commands read
-only this record, so nothing that the agent sets in its shell can change the mode.
+only this record. Nothing that is typed later, or set in the agent's shell, changes the
+mode, and it survives a compaction of the conversation.
 
-- A resumed session is decided again and gets a new generation. A person who
-  resumes an unattended session gets the approvals back. Earlier generations stay
-  available as proof of earlier approvals: 32 in the session file, all in
-  `doc-review-generations/`.
-- A `sessionStart` hook that the agent runs itself is recorded as uncredited and
-  changes nothing.
+- A resumed session is decided again, from the message that resumes it, and gets a new
+  generation. A person who resumes an unattended session without the command gets the
+  approvals back. Earlier generations stay available as proof of earlier approvals: 32
+  in the session file, all in `doc-review-generations/`.
+- Copilot starts sub-agents without a `sessionStart` hook, so they have no mode. A
+  `sessionStart` hook that the agent runs itself is recorded as uncredited and changes
+  nothing.
 - A startup token is published before the session file is updated. Until both
   match, no review can approve anything. An interrupted start therefore never
   leaves an old mode active.
 - Copilot runs the start and first-prompt hooks together. Each waits up to three
   seconds for the session file, so a slow disk does not cost the run its mode or
-  its launch prompt.
+  its launch prompt. Their time limits, 15 and 5 seconds, leave room for these waits.
 
-When Copilot answers `ask_user` for an absent person, that answer is not user
-input. The hook records no receipt for it, nor for any `ask_user` answer in an
-unattended session. The launch prompt stays the only user authority.
+**Receipts.** Only what the user typed becomes a receipt:
+
+- If Copilot added the text of the command's skill, the receipt holds the digest of the
+  restored message. A decision may quote either form. This also holds in an ordinary
+  session, for an approval that only mentions the command.
+- In autopilot, Copilot sends a message of its own when the agent stops before the task
+  is complete. It creates no receipt, so the launch prompt stays the current one.
+- When Copilot answers `ask_user` for an absent person, that is not user input either.
+  An unattended session records no receipt for any `ask_user` answer.
 
 ### 2.4 Reviewer model and effort
 
-`resolveDocReviewDispatch()` uses the saved model and effort if they work and
+`resolveDocReviewDispatch()` uses the requested model and effort if they work and
 otherwise falls back to the session's own:
 
 | Model | Effort | Reviewer runs with |
@@ -125,9 +141,9 @@ otherwise falls back to the session's own:
 | not set | not set | session model and effort |
 | rejected, or effort rejected | any | session model and effort, recorded as a fallback |
 
-- The user's choice is validated when it is saved. A fallback therefore means that
-  the agent CLI refused it for this reviewer. One retry is allowed, only after an
-  observed refusal of exactly that invocation.
+- An invalid value falls back at once, and the start message says so. If the agent CLI
+  refuses a valid one for a reviewer, one retry is allowed, only after an observed
+  refusal of exactly that invocation.
 - On a fallback, the parent session's model is passed explicitly if it is known and
   was not itself refused.
 - The record separates requested from effective values. `modelConfirmed` is true

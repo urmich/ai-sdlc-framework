@@ -7,11 +7,11 @@ Requirements, Test Plan, Technical Design, Coding, local tests and review.
 
 | | Attended (default) | [Unattended](unattended.md) |
 | --- | --- | --- |
-| How it starts | You type in a Copilot session | `copilot -p "<task>"`, after you allowed it once with `unattended on` |
+| How it starts | You describe the task in a Copilot session | The first message of the session starts with `/sdlc-unattended` |
 | Who approves each phase | You | An independent review of each document |
 | Who reviews the code | Copilot `/review`, and you confirm the result | An independent reviewer |
-| Who tests the running code | The agent, when you permit it | The agent: locally, or in DEV if the prompt allows it |
-| Where it stops | Where you decide | At a draft PR, if the prompt allows one |
+| Who tests the running code | The agent, when you permit it | The agent: locally, or in DEV if you allowed it |
+| Where it stops | Where you decide | At a draft PR, if you allowed one |
 | Who merges and deploys beyond DEV | You | You |
 
 Work attended when you want to shape the result as it develops. Work unattended when

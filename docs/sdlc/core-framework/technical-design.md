@@ -159,6 +159,7 @@ runtime package dependencies.
   skills/sdlc-test-design/SKILL.md
   skills/sdlc-technical-design/SKILL.md
   skills/sdlc-coding/SKILL.md
+  skills/sdlc-unattended/SKILL.md # the command that starts unattended mode
   hooks/sdlc.json                # framework-owned hook file
   sdlc/bin/sdlc.mjs
   sdlc/src/

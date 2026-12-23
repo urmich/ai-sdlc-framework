@@ -41,7 +41,7 @@ framework-specific vocabulary.
 
 Text interpretation never creates approval, completion, managed credit, or an
 override event. Managed state changes still require the framework's
-receipt-bound decision process. Unattended mode is a setting of the user, not a
-stage override: every stage and review still takes place, and only the reviews
+receipt-bound decision process. Unattended mode is the user's choice for one session,
+not a stage override: every stage and review still takes place, and only the reviews
 named in its guide replace the user's approval. If no matching decision exists, requested work
 may continue unmanaged without falsifying lifecycle state.

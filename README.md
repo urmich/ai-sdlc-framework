@@ -74,24 +74,24 @@ then tested and reviewed again.
 
 ![Unattended mode: the five reviews between a requirement and a draft PR](docs/images/ai-sdlc-framework-unattended.svg)
 
-Allow it once:
+Start a session with `/sdlc-unattended`, then type your task:
 
 ```sh
-npx ai-sdlc-framework@latest unattended on
+copilot --autopilot --yolo -i "/sdlc-unattended"
 ```
 
-Then start a run from your repository:
+Or give both together, for example in a script:
 
 ```sh
-copilot --autopilot --yolo -p "Add CSV export to the monthly report page and open a draft PR against main."
+copilot --autopilot --yolo -p "/sdlc-unattended Add CSV export to the monthly report page and open a draft PR against main."
 ```
 
+Only that session runs unattended. In every other session you still approve each step.
 The agent works in its own branch and worktree, tests the running code, and stops at
-the draft PR. Merging and deploying stay with you. When you sit at the terminal
-yourself, you still approve each step. `--yolo` lets the agent run any command your
-account can, so use an isolated environment and a protected target branch. The
-[unattended guide](docs/usage/unattended.md) covers preparation, limits, and what to do
-when a run stops early.
+the draft PR. Merging and deploying stay with you. `--yolo` lets the agent run any
+command your account can, so use an isolated environment and a protected target branch.
+The [unattended guide](docs/usage/unattended.md) covers preparation, limits, and what to
+do when a run stops early.
 
 ## Workflow and trust
 

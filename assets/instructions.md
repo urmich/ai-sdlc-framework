@@ -18,13 +18,12 @@ Focused engineering guides are installed below `{{SDLC_HOME}}/instructions/`:
 - `{{REVIEWING_INSTRUCTIONS}}` before candidate or focused code
   review.
 
-In unattended mode the user has configured runs without a person: independent
-reviews replace their approvals up to a draft PR. The start message of the session
-says whether the mode is on, and `sdlc resume` repeats it as
-`autoDocReview.enabled`. If it is on, read
+In unattended mode independent reviews replace the user's approvals up to a draft
+PR. The user turns it on for one session by starting the first message with
+`/sdlc-unattended`. The start message of the session says whether the mode is on,
+and `sdlc resume` repeats it as `autoDocReview.enabled`. If it is on, read
 `{{UNATTENDED_INSTRUCTIONS}}` before any other step and follow it. Otherwise
-ignore that file and ask the user for each approval. Never decide this yourself,
-and never change the user's setting.
+ignore that file and ask the user for each approval. Never decide this yourself.
 
 Read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` whenever classifying development
 activation or a possible lifecycle-stage override. It is the shared source of

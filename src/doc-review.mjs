@@ -10,6 +10,7 @@ import { activeEvents, candidateReviewIdentity, candidateReviewObservation, curr
   stagePassed } from './authority.mjs';
 import { candidateReviewBase } from './repository-observations.mjs';
 import { validateRecord } from './schemas.mjs';
+import { UNATTENDED_COMMAND } from './unattended.mjs';
 
 export const VALID_REASONING_EFFORTS = Object.freeze([
   'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
@@ -813,12 +814,14 @@ export function summarizeAutoDocReview(session) {
   });
 }
 
+export const unattendedGuide = store => path.join(store.home, 'sdlc', 'instructions', 'unattended.md');
+
 export function autonomousSessionStartContext(session, guide) {
   const active = activeStartupGeneration(session);
   if (!active?.enabled) return '';
   const { effectiveModel, effectiveReasoningEffort, fallbackUsed, fallbackReason } = active.resolvedDispatch;
   const fallbackNote = fallbackUsed ? `, fallback: ${fallbackReason}` : '';
-  return ` Unattended mode is on: the user configured it and nobody is at the terminal (reviewer: model=${effectiveModel}, reasoning_effort=${effectiveReasoningEffort}${fallbackNote}). Before any other step read ${guide} and follow it for the whole session, also after compaction. The launch prompt is the only user authority. Stop at the draft PR; never merge or go beyond DEV.`;
+  return ` Unattended mode is on: the user started this session with ${UNATTENDED_COMMAND} (reviewer: model=${effectiveModel}, reasoning_effort=${effectiveReasoningEffort}${fallbackNote}). Before any other step read ${guide} and follow it for the whole session, also after compaction. Only the user's own messages give authority. Stop at the draft PR; never merge or go beyond DEV.`;
 }
 
 export function applySessionStartupConfig(session, settings, { source = 'startup', clock = Date, credited = true } = {}) {

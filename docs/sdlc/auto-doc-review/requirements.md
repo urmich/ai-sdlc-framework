@@ -6,7 +6,7 @@ Status: Implemented. See the [technical design](technical-design.md) and the
 ## Overview
 
 The framework normally waits for the user's approval after Requirements, Test Plan
-and Technical Design, and before Review. When nobody is at the terminal, for example
+and Technical Design, and before Review. When nobody is there to answer, for example
 in a scheduled run, that wait never ends.
 
 In unattended mode an independent reviewer checks each document, then all three
@@ -15,37 +15,43 @@ until it passes. A passing document review replaces the user's approval for the 
 specification phases, a narrow exception to core `FR-003`. The run ends at a draft
 pull request.
 
-The user switches the mode on once. It applies only to sessions that start without a
-person. It grants no external permission, and sessions with a person work as before.
+The user turns the mode on for one session, by starting that session with
+`/sdlc-unattended`. It grants no external permission, and every other session works as
+before. The **launch prompt** is the message with the task: the text after the command,
+or the user's next message if the command stands alone.
 
-## FR-220: The user decides whether sessions may run unattended
+## FR-220: The user decides for each session whether it runs unattended
 
-Let the user allow unattended runs with one saved setting, and apply it only when
-nobody is at the terminal. The agent can neither decide this nor change it.
+Let the user start an unattended session with one command at the beginning of its
+first message. Neither the AI model nor an agent decides the mode, and no other session
+is affected.
 
 **Definition of Done**
 
-- AC-220.1: `sdlc unattended on` saves the setting in the framework home, `off`
-  reverses it, and `status` shows it. It is off by default. `on` accepts an optional
-  reviewer model and reasoning effort. An invalid value, a home without an installed
-  framework, and a call from an agent's shell are refused and change nothing. Each
-  home has its own setting, and updates keep it.
-- AC-220.2: The `sessionStart` hook applies the setting only to a session that
-  starts without a person, and stores the result with the session. It recognizes such
-  a session from how the agent CLI was started. If it cannot tell, the mode stays off
-  and the start message says so. Later commands trust only the stored result, never a
-  variable or a hook call by the agent. The start message of an unattended session
-  names the guidance to read.
+- AC-220.1: A session is unattended only if its first message starts with
+  `/sdlc-unattended`, in upper or lower case, alone or followed by reviewer options and
+  the task. The command anywhere else in the message, a similar word, or no first
+  message leaves the mode off. The mode is off by default and is saved only with its
+  session. Sessions that run at the same time do not affect each other, and there is
+  nothing to switch off.
+- AC-220.2: The `sessionStart` hook decides from the text of that message, before the
+  model's first turn, and stores the result with the session. The result is the same
+  whether the agent CLI passes the message on as typed or adds the text of the skills
+  that it names. A later message, the model, a variable, a sub-agent or a hook call by the
+  agent does not change the mode. The start message of an unattended session names the
+  guidance to read.
 - AC-220.3: `sdlc status` and `sdlc resume` show the session's mode and the matching
   next action, also after compaction and within the 1,536-byte context limit. A
-  resumed session is decided again. Earlier approvals stay verifiable.
-- AC-220.4: With the setting off, or with a person at the terminal, every approval,
-  receipt, hook and command works as before. A person who resumes an unattended
-  session gets the approvals back.
-- AC-220.5: The mode does not depend on one agent CLI. A program that calls the
-  framework's hooks itself states in the `sessionStart` payload whether a person is
-  attending. Supporting another agent CLI needs only the way to recognize its
-  process and its start options.
+  resumed session is decided again, from the message that resumes it. Earlier
+  approvals stay verifiable.
+- AC-220.4: In every other session every approval, receipt, hook and command works as
+  before. A person who resumes an unattended session without the command gets the
+  approvals back. When the command arrives too late, the agent tells the user to start
+  a new session with it.
+- AC-220.5: The mode does not depend on one agent CLI. The command and the rule are the
+  same everywhere. A program that calls the framework's hooks itself passes the first
+  message in the `sessionStart` payload. Supporting another agent CLI needs only a way
+  to read the first message there.
 
 ## FR-221: Review each specification document
 
@@ -93,23 +99,23 @@ documents together.
 
 ## FR-223: Reviewer model, reasoning effort and fallback
 
-Let the user choose the reviewer model and reasoning effort with the unattended
-setting, and fall back to the session model whenever either one is invalid,
+Let the user choose the reviewer model and reasoning effort with options of the
+command, and fall back to the session model whenever either one is invalid,
 unsupported, or unavailable.
 
 **Definition of Done**
 
-- AC-223.1: When a model, a reasoning effort or both are saved, the review
+- AC-223.1: When a model, a reasoning effort or both are requested, the review
   subagent is invoked with those parameters (passing `model` alone when effort
   is omitted, passing `reasoning_effort` alone when model is omitted, or
   passing both when both are valid).
 - AC-223.2: Valid reasoning effort values match Copilot CLI's supported levels
   (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, normalized
-  case-insensitively). The setting refuses any other value, and an invalid stored
-  value never crashes the hook or CLI.
-- AC-223.3: If the saved model or effort is invalid, unavailable or unsupported, the
-  reviewer runs with the session's own model and effort. A model saved alone runs with
-  the session's effort, and an effort saved alone with the session's model. The
+  case-insensitively). Any other value leads to the fallback of AC-223.3 and never
+  crashes the hook or CLI.
+- AC-223.3: If the requested model or effort is invalid, unavailable or unsupported, the
+  reviewer runs with the session's own model and effort. A model requested alone runs
+  with the session's effort, and an effort requested alone with the session's model. The
   session's model is passed explicitly if it is known and was not itself refused.
   Otherwise the agent CLI chooses.
 - AC-223.4: The record keeps the requested and the effective model and effort, the
@@ -130,8 +136,8 @@ user input or widening any permission.
   registration or the set of repositories changed, or if a pass has findings. Old
   attempts are archived, so any number of rounds stays within the storage limits.
 - AC-224.2: `decision prepare --delegated` and `decision apply --delegated` approve only
-  the three specification transitions. The event names the approving session, the
-  review and the setting that was active, and contains no receipt. `sdlc check`,
+  the three specification transitions. The event names the approving session, its
+  stored mode and the review, and contains no receipt. `sdlc check`,
   `audit replay` and every phase check compare it with the local records:
   - `verified`: the records exist and match. The approval still has to be in scope,
     not revoked and not expired.
@@ -165,25 +171,27 @@ run and an agent complete it.
   always-loaded instructions, lifecycle intent, templates and phase skills only
   point to it, so an ordinary session does not load it.
 - AC-225.2: The task guide `docs/usage/unattended.md`, the usage page and the CLI
-  reference document the setting, how a session is recognized, the commands, the
+  reference document the command, which sessions it applies to, the options, the
   exception to `FR-003` and the trust boundaries. The guide starts with the
-  commands of a complete run and covers a custom harness and its limits. A flow diagram with a text equivalent shows every
-  review, when it runs, what a pass allows, and where a person decides. Reader
-  entry points (`README.md`, `docs/README.md`, `docs/getting-started/README.md`)
-  and the architecture pages describe the mode and link to the guide.
+  commands of a complete run and covers a custom harness and its limits. A flow
+  diagram with a text equivalent shows every review, when it runs, what a pass
+  allows, and where a person decides. Reader entry points (`README.md`,
+  `docs/README.md`, `docs/getting-started/README.md`) and the architecture pages
+  describe the mode and link to the guide.
 - AC-225.3: Existing installation, `doctor`, packaging (`package:artifact` /
   `verify:package`), and default interactive workflow tests continue to pass
   without regressions.
-- AC-225.4: The captured launch prompt is the only user authority in an
-  unattended run. Startup and installed guidance, next actions and the guide say
+- AC-225.4: In an unattended run only messages that the user typed give authority,
+  and the launch prompt alone is enough. Startup and installed guidance and the guide say
   so, direct the agent to commit an authorized candidate before its validation
   cycle, and end the run at the authorized draft. When the prompt does not
   authorize a commit, push or draft PR, the run stops before that action and
   reports what is missing. One prompt that authorizes them is sufficient to reach
   the draft without another user response. A person or another agent can launch
   the run. The framework cannot tell them apart, so the guide states that a
-  launching agent passes on only what its operator permitted. An answer that the
-  agent CLI gives in place of an absent person is not user input.
+  launching agent passes on only what its operator permitted. Text that the agent CLI
+  writes itself is not user input: an answer in place of an absent person, a reminder
+  to go on, and the text of a skill. The record holds the message as the user typed it.
 - AC-225.5: The launch prompt can also authorize deploying and testing the
   reviewed candidate at an exact DEV target. Local success, a passing review or a
   delegated decision does not. Next actions, startup and installed guidance, the
@@ -229,7 +237,7 @@ After the local checks pass, a reviewer other than the author reviews each candi
   branch. Both are verified locally. An unknown, contradictory or merely cached target
   blocks the review. A fork may use the same branch name as its target. After findings
   the agent fixes the code, repeats the local tests, unit tests first, and follows
-  FR-229. With a person at the terminal, Review stays the user's step.
+  FR-229. In an ordinary session, Review stays the user's step.
 - AC-227.2: The review completes without a user. Only a result counts that the hook saw
   from the selected reviewer for exactly this candidate, cycle and specification. The
   record names the reviewer, the reason for the choice, the verdict and the findings.
@@ -408,9 +416,10 @@ needs no separate trusted host and no result comes from the agent.
 
 - **Runtime:** Node.js >= 22, zero third-party runtime dependencies, cross-platform
   (Windows, macOS, Linux).
-- **Host boundary:** The setting permits unattended runs. It does not start, change
-  or configure the agent CLI. The `sessionStart` hook alone applies it. It prevents
-  mistakes by an agent, not a deliberate change by one that may write any file.
+- **Host boundary:** The command changes only the framework's mode. It does not
+  configure the agent CLI or widen its permissions. The framework cannot tell whether a
+  person or another agent started the session, and its records do not defend against an
+  agent that may write any file.
 - **No artificial iteration cap:** Per-document and final 3-document review
   loops continue until feedback is settled (`Passed`), using a dedicated review
   subagent.
@@ -425,8 +434,10 @@ needs no separate trusted host and no result comes from the agent.
   model and effort. Require a runtime test before sign-off.
 - User request (2026-12-22): add a command that runs a planned test and records its
   result, and close the gaps between a task and its draft pull request.
-- User decision (2026-12-22): the user configures unattended mode once, not with a
-  variable for each launch and not by the agent. It must also hold for other agent
-  CLIs and custom harnesses.
-- Observed with GitHub Copilot CLI 1.0.127: its hooks receive no field that says
-  whether a person is present. The command line of its process does (`-p` or `-i`).
+- User decision (2026-12-23): unattended mode applies to one session, not to all
+  sessions of a user. Code decides it from the first message, not the agent or the
+  model. The same command must hold for other agent CLIs and custom harnesses.
+- Observed with GitHub Copilot CLI 1.0.127: it refuses options that it does not know.
+  Its `sessionStart` hook receives the first message. `copilot -p` passes that message
+  as typed. In a window Copilot adds the text of every skill that the message names, at
+  any place in the message.

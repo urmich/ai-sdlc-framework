@@ -2033,7 +2033,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
   const POINTER = /\{\{UNATTENDED_INSTRUCTIONS\}\}/u;
   const checks = [
     ['assets/instructions/unattended.md', [/only in a session whose start message says that unattended mode\s+is on/u,
-      /The launch prompt is the only user input/u, /git -C <repo> worktree add/u, /git ls-remote --symref origin HEAD/u,
+      /Only messages that the user typed give authority/u, /git -C <repo> worktree add/u, /git ls-remote --symref origin HEAD/u,
       /--scope per-doc --role requirements/u, /--scope per-doc --role test-plan/u, /--scope per-doc --role technical-design/u,
       /--scope final-3doc/u, /candidate-review/u, /--delegated/u, /use the reported fallback once/u,
       /Inspect the session's enabled tools, subagents and\s+plugins\. Choose a fresh, independent, read-only capability by what it can\s+review, not by its name/u,
@@ -2044,6 +2044,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
     ['assets/instructions.md', [POINTER]],
     ['assets/lifecycle-intent.md', [/unattended mode/iu]],
     ['assets/templates/technical-design.md', [/unattended/iu]],
+    ['assets/skills/sdlc-unattended/SKILL.md', [POINTER, /^disable-model-invocation: true$/mu]],
     ['assets/skills/sdlc/SKILL.md', [POINTER]],
     ['assets/skills/sdlc-requirements/SKILL.md', [POINTER]],
     ['assets/skills/sdlc-test-design/SKILL.md', [POINTER,
@@ -2053,10 +2054,10 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       /`sdlc test run`/u]],
     ['assets/instructions/reviewing.md', [
       /Check that each planned `Command` runs the test it is planned for and exits\s+with a failure when that test fails/u]],
-    ['docs/reference/cli.md', [/unattended on/u, /--reasoning-effort/u, /doc-review prepare/u, /doc-review finalize/u, /--delegated/u]],
+    ['docs/reference/cli.md', [/\/sdlc-unattended/u, /--reviewer-effort/u, /doc-review prepare/u, /doc-review finalize/u, /--delegated/u]],
     ['docs/usage/README.md', [/\]\(unattended\.md\)/u]],
-    ['docs/usage/unattended.md', [/npx ai-sdlc-framework@latest unattended on/u, /copilot --autopilot --yolo -p/u,
-      /"attended": false/u, /--home/u, /final-3doc/u,
+    ['docs/usage/unattended.md', [/copilot --autopilot --yolo -i "\/sdlc-unattended"/u,
+      /copilot --autopilot --yolo -p "\/sdlc-unattended /u, /"initialPrompt"/u, /--home/u, /final-3doc/u,
       /images\/ai-sdlc-framework-unattended\.svg/u, /\*\*R1 Requirements\*\*[\s\S]*\*\*R5 Code\*\*/u,
       /git fetch --unshallow/u, /worktree release/u, /never merges/u]],
     ['README.md', [/docs\/images\/ai-sdlc-framework-unattended\.svg/u, /\]\(docs\/usage\/unattended\.md\)/u]],
@@ -2072,11 +2073,11 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       assert.match(content, pattern, `Missing ${pattern} in ${rel}`);
     }
   }
-  // The variables of an earlier design, and the details of the guide, stay out of what every session loads.
+  // The variables and the setting of earlier designs, and the details of the guide, stay out of what every session loads.
   for (const rel of ['instructions.md', 'lifecycle-intent.md', ...['sdlc', 'sdlc-requirements', 'sdlc-test-design',
     'sdlc-technical-design', 'sdlc-coding'].map(skill => `skills/${skill}/SKILL.md`)]) {
     assert.doesNotMatch(await fs.readFile(path.join(repositoryRoot, 'assets', rel), 'utf8'),
-      /SDLC_AUTO_DOC_REVIEW|doc-review (?:prepare|finalize)|final-3doc|--delegated/u, rel);
+      /SDLC_AUTO_DOC_REVIEW|unattended on|doc-review (?:prepare|finalize)|final-3doc|--delegated/u, rel);
   }
   const commonInstructions = await fs.readFile(path.join(repositoryRoot, 'assets/instructions.md'), 'utf8');
   const parallelGuidance = commonInstructions.split(/\r?\n\r?\n/u).find(paragraph =>

@@ -1,9 +1,10 @@
 # Unattended mode
 
 Follow this guide only in a session whose start message says that unattended mode
-is on. The user configured it and nobody is at the terminal. In every other
+is on. After compaction, `sdlc resume` says it again as `autoDocReview.enabled`.
+The user started the session with `/sdlc-unattended` and may be away. In every other
 session ignore this file and ask the user for each approval. Never decide for
-yourself that a session is unattended, and never change the setting.
+yourself that a session is unattended.
 
 An unattended run takes one task from Requirements to a draft pull request.
 Independent reviews replace the user's approvals between the stages. Everything
@@ -11,18 +12,24 @@ else in the installed instructions still applies.
 
 ## 1. Authority
 
-The launch prompt is the only user input. `ask_user` gets no answer from a
-person. Read the prompt's captured receipt with `sdlc receipt latest` and take
-from it only what it states: local commits, a push, a DEV deployment and test for
-an exact target, and a draft PR. A request to open a draft PR includes the local
-commits and the push of the new feature branch that it needs, to the remote of this
-checkout. You choose the branch name. The target is the branch the prompt names, or
-else the default branch.
+The launch prompt is the message that names the task: the text after
+`/sdlc-unattended` or, if the user sent the command alone, their next message.
+Before you start work, get the ID of its receipt with `sdlc receipt latest` and
+keep it. Only messages that the user typed give authority. Do not use `ask_user`:
+its answers do not count in this session, and in autopilot Copilot writes them
+itself.
+
+Take from the launch prompt only what it states: local commits, a push, a DEV
+deployment and test for an exact target, and a draft PR. A request to open a draft
+PR includes the local commits and the push of the new feature branch that it needs,
+to the remote of this checkout. You choose the branch name. The target is the branch
+the prompt names, or else the default branch.
 
 - Record a push, DEV authorization or publication with `sdlc decision apply`, that
-  `receiptId` and the complete prompt text. One receipt can carry several
-  decisions if each has its own exact `scope`. After a fix, record them again for
-  the new reviewed candidate, changing only the values that identify it.
+  `receiptId` and the complete message, including `/sdlc-unattended` if it starts
+  with the command. One receipt can carry several decisions if each has its own exact
+  `scope`. After a fix, record them again for the new reviewed candidate, changing
+  only the values that identify it.
 - When a permission is missing, finish the work that is allowed, stop there and
   report what is missing. Never infer it.
 - Never merge, enable auto-merge, promote a draft, bypass a policy or go beyond

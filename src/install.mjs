@@ -8,6 +8,7 @@ import { atomicWrite, canonicalPath, exists, readBytes, readJson,
   writeJson } from './files.mjs';
 import { platformCapabilities } from './platform.mjs';
 import { checkPackagedDocumentation, rebaseDocumentationLinks } from './documentation-links.mjs';
+import { typedMessage } from './unattended.mjs';
 import { installPhase, installProgress, observeInstallOperation, observeInstallPhase } from './install-progress.mjs';
 
 const SOURCE_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -35,7 +36,7 @@ const REQUIRED_INSTALLED_FILES = [
   'sdlc/github-adapters.md',
   'sdlc/lifecycle-intent.md',
   ...['sdlc', 'sdlc-requirements', 'sdlc-test-design',
-    'sdlc-technical-design', 'sdlc-coding'].map(name =>
+    'sdlc-technical-design', 'sdlc-coding', 'sdlc-unattended'].map(name =>
     `skills/${name}/SKILL.md`),
   ...['engineering-instructions', 'requirements', 'technical-design',
     'test-plan', 'pr-coverage'].map(name => `sdlc/templates/${name}.md`),
@@ -217,7 +218,7 @@ export async function selectMaintenanceSource(store, input) {
     'receipts', `${receiptId}.json`));
   requireThat(receipt.sessionId === sessionId &&
     ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
-    receipt.inputDigest === digest(input.input) &&
+    receipt.inputDigest === digest(typedMessage(input.input)) &&
     receipt.captureProvenance === 'supported-input-hook',
   'PROVENANCE', 'Maintenance source selection requires the matching captured user input');
   const sourceRoot = await canonicalPath(input.sourceRoot);
@@ -600,6 +601,7 @@ async function preflightPurge(store) {
     'skills/sdlc-test-design',
     'skills/sdlc-technical-design',
     'skills/sdlc-coding',
+    'skills/sdlc-unattended',
     'sdlc',
   ].map(relative => purgeOwnedPath(store.home, relative)
     .then(file => ({ relative, file }))));

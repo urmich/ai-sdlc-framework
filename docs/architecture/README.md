@@ -17,14 +17,15 @@ see the [design overview](design-overview.md).
 **Delegated document approval** is the only case in which something else approves for
 you, and only in [unattended mode](../usage/unattended.md):
 
-- You allow it with `unattended on`. An agent cannot allow it for itself, and it applies
-  only to sessions that nobody watches.
+- You turn it on for one session, by starting that session with `/sdlc-unattended`. A
+  hook reads the first message when the session starts. Neither the AI model nor a later
+  message decides it.
 - An independent, passing review can then approve three steps: Requirements to Test
   Plan, Test Plan to Technical Design, and Technical Design to Coding.
 - The record names the review, not you.
 - Everything else still needs your words: commits, pushes, pull requests, deployments
-  and exceptions. In an unattended run the launch prompt is the only place for them.
-  The framework cannot tell whether a person or another agent wrote that prompt.
+  and exceptions. The framework cannot tell whether a person or another agent started
+  the session and wrote its messages.
 
 ## What an unattended run relies on
 

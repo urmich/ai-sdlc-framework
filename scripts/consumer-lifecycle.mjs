@@ -79,7 +79,7 @@ export async function assertConsumerUninstall({ home, invoke, preserve = async (
   if (purge) {
     assert.equal(result.purged, true);
     await assert.rejects(fs.lstat(path.join(home, 'sdlc')), { code: 'ENOENT' });
-    for (const name of ['sdlc', 'sdlc-requirements', 'sdlc-test-design', 'sdlc-technical-design', 'sdlc-coding']) {
+    for (const name of ['sdlc', 'sdlc-requirements', 'sdlc-test-design', 'sdlc-technical-design', 'sdlc-coding', 'sdlc-unattended']) {
       await assert.rejects(fs.lstat(path.join(home, 'skills', name)), { code: 'ENOENT' });
     }
   }

@@ -112,6 +112,9 @@ export async function createWorkspace(tools) {
   await git(root, 'init', '-q', '--bare', '-b', 'main', hosting.remote);
   await git(repository, 'remote', 'add', 'origin', 'git@github.com:example/core.git');
   await git(repository, 'push', '-q', '-u', 'origin', 'main');
+  const options = ['--autopilot', '--yolo', '--log-level', 'debug', '--log-dir', path.join(root, 'logs')];
+  const provider = modelUrl => ({ COPILOT_OFFLINE: 'true', COPILOT_PROVIDER_BASE_URL: modelUrl, COPILOT_MODEL: 'scripted',
+    COPILOT_PROVIDER_MAX_PROMPT_TOKENS: '120000', COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: '8000' });
   const entry = path.join(copilotHome, 'sdlc', 'bin', 'sdlc.mjs');
   const sdlc = async (...args) => JSON.parse((await execute(process.execPath, [entry, ...args], { cwd: repository, env })).stdout);
   return {
@@ -130,12 +133,16 @@ export async function createWorkspace(tools) {
       return lines.filter(line => /^\d{4}-.*hook/iu.test(line) && !/ \[rust:(?:events_engine|copilot_sdk)::/u.test(line))
         .map(line => line.length > 600 ? `${line.slice(0, 200)} ... ${line.slice(-400)}` : line);
     },
-    // The command of docs/usage/unattended.md, from an ordinary checkout.
+    // The commands of docs/usage/unattended.md, from an ordinary checkout.
     copilot({ modelUrl, prompt, timeoutMs }) {
-      const options = ['--autopilot', '--yolo', '--log-level', 'debug', '--log-dir', path.join(root, 'logs'), '-p', prompt];
-      return run(process.execPath, [tools.loader, ...options], { cwd: repository, timeoutMs, env: { ...env,
-        COPILOT_OFFLINE: 'true', COPILOT_PROVIDER_BASE_URL: modelUrl, COPILOT_MODEL: 'scripted',
-        COPILOT_PROVIDER_MAX_PROMPT_TOKENS: '120000', COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: '8000' } });
+      return run(process.execPath, [tools.loader, ...options, '-p', prompt],
+        { cwd: repository, timeoutMs, env: { ...env, ...provider(modelUrl) } });
+    },
+    async copilotWindow({ modelUrl, prompt, timeoutMs }) {
+      // Copilot asks once whether it may work in a folder.
+      await fs.writeFile(path.join(copilotHome, 'config.json'), JSON.stringify({ trusted_folders: [repository] }));
+      return openWindow([process.execPath, tools.loader, ...options, '-i', prompt],
+        { cwd: repository, timeoutMs, env: { ...env, ...provider(modelUrl), TERM: 'xterm-256color' } });
     },
   };
 }
@@ -155,4 +162,41 @@ function run(command, args, { cwd, env, timeoutMs }) {
     child.on('error', error => { clearTimeout(timer); reject(error); });
     child.on('close', code => { clearTimeout(timer); resolve({ code, output }); });
   });
+}
+
+const pause = milliseconds => new Promise(resolve => { setTimeout(resolve, milliseconds); });
+
+// Opens Copilot in a terminal that `script` provides. It is part of Linux and
+// macOS. `cat` gives it a pipe, because on macOS it rejects Node's sockets.
+function openWindow(command, { cwd, env, timeoutMs }) {
+  const quoted = command.map(word => `'${word.replaceAll("'", "'\\''")}'`).join(' ');
+  const inTerminal = `stty rows 40 cols 140; exec ${quoted}`.replaceAll("'", "'\\''");
+  const child = spawn('/bin/sh', ['-c', process.platform === 'darwin' ?
+    `cat | script -q /dev/null /bin/sh -c '${inTerminal}'` : `cat | script -qec '${inTerminal}' /dev/null`],
+  { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let output = '';
+  let open = true;
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
+  // The last key press can meet a window that has just closed.
+  child.stdin.on('error', () => {});
+  const closed = new Promise((resolve, reject) => { child.on('error', reject).on('close', resolve); }).finally(() => { open = false; });
+  // Repeats the keys, because a window that is still busy drops them.
+  const pressUntil = async (done, interval, ...keys) => {
+    for (const end = Date.now() + timeoutMs; open && !done();) {
+      if (Date.now() > end) throw new Error(`Copilot's window did not react: ${output.slice(-2000)}`);
+      for (const key of keys) {
+        child.stdin.write(key);
+        await pause(500);
+      }
+      for (const next = Date.now() + interval; open && !done() && Date.now() < next;) await pause(100);
+    }
+  };
+  return {
+    waitFor: condition => pressUntil(condition, 100),
+    type: (message, received) => pressUntil(received, 5000, message, '\r'),
+    async close() {
+      await pressUntil(() => !open, 0, '\x03');
+      await closed;
+    },
+  };
 }

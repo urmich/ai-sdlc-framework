@@ -4,17 +4,17 @@
 
 ### Added
 
-- **Unattended mode.** Copilot can take one task from a prompt to a draft PR while nobody
-  watches. Allow it once with `npx ai-sdlc-framework@latest unattended on`, then start
-  a run with `copilot --autopilot --yolo -p "<task>"`. Independent reviewers check the
+- **Unattended mode.** Copilot can take one task to a draft PR while nobody watches.
+  Start a session with `/sdlc-unattended`, for example
+  `copilot --autopilot --yolo -i "/sdlc-unattended"`. Independent reviewers check the
   Requirements, the Test Plan, the Technical Design, all three together, and the code.
-  The agent then tests the running code, locally or in DEV if the prompt allows it.
-  Findings and failed tests are fixed, then tested and reviewed again. The run stops at
-  the draft PR. It never merges, and never deploys beyond DEV. See
+  The agent then tests the running code, locally or in DEV if you allow it. Findings and
+  failed tests are fixed, then tested and reviewed again. The run stops at the draft PR.
+  It never merges, and never deploys beyond DEV. See
   [Run unattended](docs/usage/unattended.md).
-- `sdlc unattended on|off|status` stores your permission in the Copilot home. Updates keep
-  it, and an agent cannot change it. It applies only to sessions that nobody watches:
-  in a session at a terminal you still approve each step.
+- `/sdlc-unattended` applies to the one session whose first message starts with it. The
+  framework reads that message itself, so the mode does not depend on the AI model. In
+  every other session you still approve each step.
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
   reviews. `sdlc decision prepare|apply --delegated` moves between the
   specification phases on the strength of a passing review.

@@ -1,102 +1,53 @@
-import path from 'node:path';
-import { readFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { requireThat } from './core.mjs';
-import { exists, readJson, updateJson } from './files.mjs';
-import { parseReviewerSettings } from './doc-review.mjs';
+// Only the user can make a session unattended: the session's first message starts
+// with this command. No model interprets it. The sessionStart hook compares the
+// text before the model gets its first turn, and a mere mention does not count.
+export const UNATTENDED_COMMAND = '/sdlc-unattended';
 
-const execute = promisify(execFile);
-const MAX_ANCESTORS = 8;
-const LOOKUP_TIMEOUT_MS = 10_000;
-// One entry per supported agent CLI: how to recognize its process, and the
-// options that say whether a person is at the terminal. A prompt follows its own
-// option, so the first of these options decides even when the prompt quotes one.
-const HOSTS = [{
-  process: /(?:^|[\\/"])copilot(?:\.exe)?(?:["\s]|$)|[\\/]@github[\\/]copilot[\\/][^\\/\s"]+\.js(?:["\s]|$)/iu,
-  option: /\s(?:--(prompt|interactive)(?=[\s=]|$)|-s?([pi]))/u,
-  unattended: ['prompt', 'p'],
-}];
+const TYPED = /^\s*\/sdlc-unattended(?:\s+([\s\S]*))?$/iu;
+const REVIEWER_OPTION = /^--reviewer-(model|effort)(?:=|\s+)(?:"([^"]*)"|'([^']*)'|(\S+))(?:\s+|$)/u;
+// `copilot -p` hands a message over as typed. In a window, Copilot puts the text of
+// every skill that the message names in front, each in a context of its own. The
+// whole message follows, except if it names one skill, at its start: then the rest of
+// the message is that skill's ARGUMENTS, inside the context.
+const SKILL = /^The user explicitly invoked the "\/[^"\n]+" skill\.[^\n]*\n+<skill-context name="([^"\n]+)">\n/u;
+const SKILL_END = '</skill-context>';
+const ARGUMENTS = '\nARGUMENTS: ';
+// In autopilot, Copilot sends this message itself when the agent stops too early.
+const HOST_CONTINUATION = /^\s*You have not yet marked the task as complete using the task_complete tool\b/u;
 
-const settingsFile = store => path.join(store.runtime, 'settings.json');
+export const isHostContinuation = message => HOST_CONTINUATION.test(message);
 
-export async function readUnattendedSetting(store) {
-  const { unattended } = await readJson(settingsFile(store), { optional: true }) ?? {};
-  return { unattended: unattended?.enabled === true,
-    ...(unattended?.model ? { model: unattended.model } : {}),
-    ...(unattended?.reasoningEffort ? { reasoningEffort: unattended.reasoningEffort } : {}) };
-}
-
-export async function unattendedCommand(store, value = 'status', { model, reasoningEffort } = {}, env = process.env) {
-  requireThat(['on', 'off', 'status'].includes(value), 'INPUT', 'Use unattended on|off|status');
-  requireThat(value === 'on' || (model === undefined && reasoningEffort === undefined), 'INPUT',
-    '--model and --reasoning-effort are supported only with unattended on');
-  if (value === 'status') return readUnattendedSetting(store);
-  requireThat(!env.COPILOT_AGENT_SESSION_ID, 'AUTHORITY',
-    'Only a person can change this setting; run the command in a terminal, outside an agent session');
-  requireThat(value === 'off' || await exists(path.join(store.home, 'sdlc', 'install-manifest.json')), 'INSTALL',
-    `The framework is not installed in ${store.home}; install it first or select its Copilot home with --home`);
-  const parsed = parseReviewerSettings({ unattended: value === 'on', model, reasoningEffort });
-  requireThat(parsed.modelState !== 'invalid', 'INPUT', 'Invalid --model; use a model ID of your agent CLI');
-  requireThat(parsed.effortState !== 'invalid', 'INPUT', 'Invalid --reasoning-effort');
-  await updateJson(settingsFile(store), { schemaVersion: 1, revision: 0 }, settings => ({ ...settings,
-    unattended: { enabled: parsed.enabled, model: parsed.requestedModel, reasoningEffort: parsed.requestedReasoningEffort } }));
-  return readUnattendedSetting(store);
-}
-
-// Returns true or false for a known agent CLI, or null when none is recognized.
-export function startedUnattended(commandLines) {
-  for (const line of commandLines) {
-    const host = HOSTS.find(candidate => candidate.process.test(line));
-    if (!host) continue;
-    const [, long, short] = host.option.exec(line) ?? [];
-    return host.unattended.includes(long ?? short);
+// Restores what the user typed when Copilot added the text of the command's skill.
+export function typedMessage(message) {
+  let rest = message;
+  let found = false;
+  for (let skill; (skill = SKILL.exec(rest));) {
+    const context = rest.slice(skill[0].length);
+    const end = context.indexOf(SKILL_END);
+    if (end < 0) return message;
+    if (skill[1] === UNATTENDED_COMMAND.slice(1)) {
+      found = true;
+      const start = context.slice(0, end).indexOf(ARGUMENTS);
+      if (start >= 0) {
+        // The task itself can contain the closing tag.
+        const task = context.slice(start + ARGUMENTS.length, context.lastIndexOf(SKILL_END)).trimEnd();
+        return `${UNATTENDED_COMMAND} ${task}`;
+      }
+    }
+    rest = context.slice(end + SKILL_END.length).replace(/^\n+/u, '');
   }
-  return null;
+  return found ? rest || UNATTENDED_COMMAND : message;
 }
 
-async function processEntry(pid, platform) {
-  if (platform === 'linux') {
-    const [command, status] = await Promise.all([readFile(`/proc/${pid}/cmdline`, 'utf8'),
-      readFile(`/proc/${pid}/status`, 'utf8')]);
-    return [Number(/^PPid:\s+(\d+)/mu.exec(status)?.[1]), command.replaceAll('\0', ' ')];
+// Reads the mode, and the optional reviewer model and effort, from the first
+// message of a session. An unusable model or effort falls back later, in review.
+export function sessionMode(firstMessage) {
+  const typed = typeof firstMessage === 'string' ? TYPED.exec(typedMessage(firstMessage)) : null;
+  if (!typed) return { unattended: false };
+  const mode = { unattended: true };
+  let rest = typed[1] ?? '';
+  for (let option; (option = REVIEWER_OPTION.exec(rest)); rest = rest.slice(option[0].length)) {
+    mode[option[1] === 'model' ? 'model' : 'reasoningEffort'] = option[2] ?? option[3] ?? option[4];
   }
-  const { stdout } = await execute('/bin/ps', ['-ww', '-o', 'ppid=,args=', '-p', String(pid)],
-    { timeout: LOOKUP_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 });
-  const [, parent, command] = /^\s*(\d+)\s([\s\S]*)$/u.exec(stdout) ?? [];
-  return [Number(parent), command ?? ''];
-}
-
-// The command lines of the processes that started this one, nearest first.
-async function ancestorCommandLines(pid, platform = process.platform) {
-  if (platform === 'win32') {
-    const script = `[Console]::OutputEncoding=[Text.Encoding]::UTF8;$p=${pid};$r=@();` +
-      `for($i=0;$i -lt ${MAX_ANCESTORS} -and $p;$i++){$c=Get-CimInstance Win32_Process -Filter "ProcessId=$p";` +
-      'if(!$c){break};$r+=[string]$c.CommandLine;$p=$c.ParentProcessId};ConvertTo-Json -Compress -InputObject $r';
-    const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const { stdout } = await execute(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
-      { timeout: LOOKUP_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
-    return JSON.parse(stdout);
-  }
-  const lines = [];
-  for (let current = pid; current > 1 && lines.length < MAX_ANCESTORS;) {
-    let command;
-    [current, command] = await processEntry(current, platform);
-    lines.push(command);
-  }
-  return lines;
-}
-
-// Decides one session at its start. Only the user's saved setting can turn the
-// mode on, and only for a session that nobody is sitting at. A program that runs
-// the framework's hooks itself says so with `attended` in the sessionStart
-// payload. Otherwise the agent CLI's own command line decides; an unknown one or
-// a failed lookup leaves every approval with the person.
-export async function unattendedStartup(store, payload, { commandLines = () => ancestorCommandLines(process.ppid) } = {}) {
-  const { unattended, ...reviewer } = await readUnattendedSetting(store);
-  if (!unattended) return { settings: { unattended: false } };
-  let started = null;
-  if (typeof payload?.attended === 'boolean') started = !payload.attended;
-  else try { started = startedUnattended(await commandLines()); } catch { /* Undetermined. */ }
-  return { settings: started ? { unattended: true, ...reviewer } : { unattended: false }, undetermined: started === null };
+  return mode;
 }

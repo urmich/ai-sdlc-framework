@@ -82,7 +82,7 @@ cd test/copilot-cli
 node --test session.test.mjs
 ```
 
-It takes about a minute and needs Git and access to the npm registry. The first
+It takes about two minutes and needs Git and access to the npm registry. The first
 run downloads the Copilot CLI version pinned in that folder. Everything is
 installed under `.test-data/copilot-cli`, never in your own Copilot home.
 
@@ -96,7 +96,8 @@ stand-in for `gh` writes down the pull request that it was asked to open.
 | --- | --- |
 | The hooks, instructions, skills and commands work in this Copilot version, on Linux, Windows and both Macs | Whether a real model follows the instructions |
 | Each review runs as a Copilot sub-agent, and its verdict is recorded correctly | Whether a real reviewer finds a defect |
-| `unattended on` applies to `copilot -p` and not to a session at a terminal, and the [documented options](../usage/unattended.md#useful-options) are valid | Whether a deployment to DEV works |
+| Only a session that starts with `/sdlc-unattended` runs unattended, with `copilot -p` and, except on Windows, in Copilot's window | Whether a deployment to DEV works |
+| The mode survives a compaction, and Copilot's own reminder to go on is not taken for a user message | Whether a real model remembers its task after a compaction |
 | The installed package is enough to go from a task to a draft pull request, including a failed test and its fix | Whether a Git host accepts the push and the pull request |
 
 The `Copilot CLI` workflow runs them for every pull request, with the same Copilot

@@ -26,7 +26,6 @@ import { runReadinessCommand } from './readiness-cli.mjs';
 import { latestRuntimeDraftReport, recordRuntimeDraftReport,
   runtimeDraftPreparationCurrent } from './runtime-validation.mjs';
 import { parseArguments, validateCommandOptions } from './cli-arguments.mjs';
-import { unattendedCommand } from './unattended.mjs';
 import { automaticReviewMode, candidateReviewStatus, docReviewStatus, finalizeDocReview,
   inspectAutomaticCandidateReview, isAutonomousDocReviewActive, prepareDocReview,
   readDocReviewSession } from './doc-review.mjs';
@@ -48,7 +47,6 @@ export const HELP = `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]
 Commands:
   doctor | install [--purge-existing] | update | uninstall [--purge] | maintenance select
-  unattended on|off|status [--model ID] [--reasoning-effort LEVEL] (the user's permission for sessions that nobody watches)
   init | create | adopt | member bind | artifact register
   worktree list|release (unattended reservations of this repository)
   status [--offset N --limit N] | resume | context ack
@@ -148,11 +146,6 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       human: flags.human };
   }
   await store.ready();
-  if (command === 'unattended') return {
-    result: await unattendedCommand(store, subcommand, { model: flags.model, reasoningEffort: flags['reasoning-effort'] }),
-    exitCode: 0,
-    human: flags.human,
-  };
   const cwd = path.resolve(flags.cwd ?? process.cwd());
   const sessionId = flags.session ?? process.env.SDLC_SESSION_ID;
   const needsInput = (command === 'worktree' && subcommand === 'release') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);

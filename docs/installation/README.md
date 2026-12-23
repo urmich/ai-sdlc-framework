@@ -7,7 +7,6 @@ session:
 | --- | --- |
 | Install or update | `npx ai-sdlc-framework@latest install` |
 | Check | `npx ai-sdlc-framework@latest doctor` |
-| Allow runs without you | `npx ai-sdlc-framework@latest unattended on` |
 | Uninstall, keep your records | `npx ai-sdlc-framework@latest uninstall` |
 | Start over, delete your records | `npx ai-sdlc-framework@latest install --purge-existing` |
 
@@ -70,7 +69,7 @@ unchanged.
 
 3. Start Copilot again.
 
-Your work items, decisions, evidence and settings are kept.
+Your work items, decisions and evidence are kept.
 
 ### Uninstall on Windows
 
@@ -87,7 +86,7 @@ them. To delete them too, add `--purge`. That cannot be undone.
 ### Start over on Windows
 
 Use this to replace a damaged or modified installation. **It deletes every work item,
-decision, result and setting of the framework and cannot be undone.** Your other
+decision and result of the framework and cannot be undone.** Your other
 Copilot files are kept.
 
 1. Close Copilot.
@@ -144,7 +143,7 @@ unchanged.
 
 3. Start Copilot again.
 
-Your work items, decisions, evidence and settings are kept.
+Your work items, decisions and evidence are kept.
 
 ### Uninstall on macOS
 
@@ -161,7 +160,7 @@ them. To delete them too, add `--purge`. That cannot be undone.
 ### Start over on macOS
 
 Use this to replace a damaged or modified installation. **It deletes every work item,
-decision, result and setting of the framework and cannot be undone.** Your other
+decision and result of the framework and cannot be undone.** Your other
 Copilot files are kept.
 
 1. Close Copilot.
@@ -219,7 +218,7 @@ unchanged.
 
 3. Start Copilot again.
 
-Your work items, decisions, evidence and settings are kept.
+Your work items, decisions and evidence are kept.
 
 ### Uninstall on Linux
 
@@ -236,7 +235,7 @@ them. To delete them too, add `--purge`. That cannot be undone.
 ### Start over on Linux
 
 Use this to replace a damaged or modified installation. **It deletes every work item,
-decision, result and setting of the framework and cannot be undone.** Your other
+decision and result of the framework and cannot be undone.** Your other
 Copilot files are kept.
 
 1. Close Copilot.
@@ -257,10 +256,9 @@ with an absolute path to **every** command:
 ```sh
 npx ai-sdlc-framework@latest install --home "/path/to/home"
 npx ai-sdlc-framework@latest doctor --home "/path/to/home"
-npx ai-sdlc-framework@latest unattended on --home "/path/to/home"
 ```
 
-Each home has its own installation, records and settings. To run the framework from
+Each home has its own installation and records. To run the framework from
 your own agent program, see
 [Use your own harness](../usage/unattended.md#use-your-own-harness).
 
@@ -323,7 +321,7 @@ need Node.js 22 or later. There is no such archive for Linux.
 
 It uses the same home folder and records as the npm package. For any other command,
 use the installed copy, for example
-`node ~/.copilot/sdlc/bin/sdlc.mjs unattended on`.
+`node ~/.copilot/sdlc/bin/sdlc.mjs worktree list`.
 
 ## What gets installed
 
@@ -331,9 +329,9 @@ use the installed copy, for example
 | --- | --- |
 | `copilot-instructions.md` | One marked block. Your own text in this file is kept. |
 | `hooks/sdlc.json` | The hooks that Copilot calls |
-| `skills/sdlc*` | One skill for the workflow and one for each phase |
+| `skills/sdlc*` | Skills for the workflow, for each phase and for `/sdlc-unattended` |
 | `sdlc/` | The command-line tool, detailed instructions and templates |
-| `sdlc/runtime/` | Your work items, decisions, evidence and settings |
+| `sdlc/runtime/` | Your work items, decisions and evidence |
 
 Update and uninstall change only files that the framework installed and that you have
 not edited. An edited file stops an update with a message that names it.
@@ -342,7 +340,7 @@ not edited. An edited file stops an update with a message that names it.
 
 | Problem | What to do |
 | --- | --- |
-| Copilot ignores the framework | Restart Copilot, then run `doctor`. If you use `--home` or `COPILOT_HOME`, check that Copilot uses the same folder. |
+| Copilot ignores the framework, or says `Unknown command: /sdlc-unattended` | Restart Copilot, then run `doctor`. If you use `--home` or `COPILOT_HOME`, check that Copilot uses the same folder. |
 | `INSTALL_CONFLICT` | You or another program changed an installed file. Restore the named file, or [start over](#start-over-on-windows). |
 | An installation was interrupted, and repeating it reports a conflict | Restore the framework files from a backup, or start over. Copy `sdlc/runtime/` first if you need your records. |
 | Hooks fail after you moved or removed Node.js | Run `install` again. The hooks use the Node.js that installed them, and `doctor` does not check it. |

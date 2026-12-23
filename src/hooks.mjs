@@ -12,13 +12,13 @@ import { matchHostInvocation } from './host-invocations.mjs';
 import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionStartContext, isAutonomousDocReviewActive,
   docReviewStartupIsCurrent, extractDocReviewAttemptId, failOpenDocReviewAttempt,
   markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, persistSessionGeneration,
-  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, withSessionStartupLock } from './doc-review.mjs';
-import { unattendedStartup } from './unattended.mjs';
+  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, unattendedGuide, withSessionStartupLock } from './doc-review.mjs';
+import { isHostContinuation, sessionMode, typedMessage } from './unattended.mjs';
 
 // Copilot runs the session-start and first-prompt hooks together, and both update
 // the session record. If either gave up, the session would silently start without
-// unattended mode or without the user's instruction. Wait for most of the hooks'
-// five-second limit, because a busy disk can hold the lock for a while.
+// unattended mode or without the user's instruction. A busy disk can hold the lock for
+// a while. The time limits in assets/hooks/sdlc.json leave room for every wait.
 const SESSION_LOCK = { waitMs: 3000 };
 const HOST_ANSWER = /^\s*(?:User responded: )?The user is not available to respond\b/u;
 
@@ -113,8 +113,7 @@ export async function handleHook(store, event, payload, options = {}) {
     await store.invalidateSession(sessionId, event, startupToken ?
       () => docReviewStartupIsCurrent(store, sessionId, startupToken) : undefined, SESSION_LOCK);
     if (event === 'sessionStart') {
-      const { settings, undetermined } = options.startup ? { settings: options.startup } :
-        await unattendedStartup(store, payload);
+      const settings = options.startup ?? sessionMode(payload?.initialPrompt);
       let autoContext = '';
       await withSessionStartupLock(store, sessionId, async () => {
         await updateJson(store.sessionPath(sessionId), {
@@ -137,24 +136,24 @@ export async function handleHook(store, event, payload, options = {}) {
             await persistSessionGeneration(store, sessionId, result.activeGeneration);
             session.docReviewStartupToken = startupToken;
           }
-          autoContext = autonomousSessionStartContext(session, path.join(store.home, 'sdlc', 'instructions', 'unattended.md'));
+          autoContext = autonomousSessionStartContext(session, unattendedGuide(store));
           return session;
         }, SESSION_LOCK);
       }, { waitMs: 1000 });
       if (autoContext && !await docReviewStartupIsCurrent(store, sessionId, startupToken)) autoContext = '';
       const baseContext = 'AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with Copilot and host/external controls. Reported pipeline monitoring alone needs no development work item.';
-      const undeterminedContext = undetermined ? ' The user switched unattended mode on, but the framework could not tell whether a person is at the terminal, so it is off in this session and every approval stays with the user.' : '';
-      return { additionalContext: `${baseContext}${autoContext || undeterminedContext}` };
+      return { additionalContext: `${baseContext}${autoContext}` };
     }
     return {};
   }
   if (event === 'userPromptSubmitted') {
     const prompt = normalized.prompt;
     requireThat(typeof prompt === 'string', 'HOOK', 'userPromptSubmitted requires the actual user prompt');
+    if (isHostContinuation(prompt)) return {};
     const timestamp = typeof normalized.timestamp === 'number' ?
       new Date(normalized.timestamp).toISOString() :
       normalized.timestamp ?? now(store.clock);
-    await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: prompt, timestamp },
+    await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: typedMessage(prompt), timestamp },
       'supported-input-hook');
     return {};
   }

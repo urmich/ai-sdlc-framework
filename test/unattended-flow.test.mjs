@@ -302,7 +302,7 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   const f = await worktreeFixture(t);
   const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
   const startup = await start(f);
-  assert.match(startup.additionalContext, /launch prompt is the only user authority/u);
+  assert.match(startup.additionalContext, /Only the user's own messages give authority/u);
   assert.match(startup.additionalContext, /never merge/u);
   const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
   await init(f);

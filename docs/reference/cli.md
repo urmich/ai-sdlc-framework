@@ -5,7 +5,8 @@ You rarely type these commands yourself. Copilot runs most of them while you wor
 
 - To install, update or remove the framework, see
   [Installation](../installation/README.md).
-- To run without a person, see [Run unattended](../usage/unattended.md).
+- To run without a person, see [Run unattended](../usage/unattended.md). Its command,
+  `/sdlc-unattended`, belongs in a Copilot message. [How it is read](#unattended-mode).
 
 ## Command index
 
@@ -14,7 +15,6 @@ You rarely type these commands yourself. Copilot runs most of them while you wor
 | Command | Purpose |
 | --- | --- |
 | [`install`, `update`, `uninstall`, `doctor`](#install-update-uninstall-and-doctor) | Manage and check the installation |
-| [`unattended on`, `off`, `status`](#unattended-on-off-and-status) | Allow runs without a person |
 | [`status`](#status) | Show the phase, evidence and next step of a work item |
 | [`worktree list`, `release`](#worktree-list-and-release) | See and free the branches of unattended runs |
 
@@ -65,7 +65,7 @@ Records refuse text that looks like a credential.
 
 **Output.** JSON by default. `--human` prints a short readable view.
 
-**Home folder.** Records and settings live in the home folder that `--home` names, else
+**Home folder.** Records live in the home folder that `--home` names, else
 `COPILOT_HOME`, else `~/.copilot`.
 
 ### Options
@@ -102,9 +102,9 @@ sessions must not share a session ID.
 | Command | Effect |
 | --- | --- |
 | `install` | Installs the framework, or replaces an older version in place. `update` does the same. |
-| `install --purge-existing` | Removes all framework files, records and settings first. This cannot be undone. |
-| `uninstall` | Removes the framework's files and its block in `copilot-instructions.md`. Keeps records and settings. |
-| `uninstall --purge` | Also removes records and settings. This cannot be undone. |
+| `install --purge-existing` | Removes all framework files and records first. This cannot be undone. |
+| `uninstall` | Removes the framework's files and its block in `copilot-instructions.md`. Keeps the records. |
+| `uninstall --purge` | Also removes the records. This cannot be undone. |
 | `doctor` | Checks the installed files and reports what the environment lacks. Changes nothing. |
 
 - `install --source-root PATH` installs from another checkout or unpacked package.
@@ -112,26 +112,6 @@ sessions must not share a session ID.
   fails. It never touches files that it does not own. When you edited an installed
   file, it stops with `INSTALL_CONFLICT` and names the file.
 - `doctor` checks files. It cannot tell whether a running Copilot has loaded them.
-
-### unattended on, off and status
-
-`unattended on` allows sessions that nobody watches to run
-[unattended](../usage/unattended.md). `off` withdraws that, and `status` shows it.
-
-| Option of `on` | Meaning |
-| --- | --- |
-| `--model ID` | Model for the reviewers. Default: the model of the session. |
-| `--reasoning-effort LEVEL` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Default: that of the session. |
-
-- The setting is stored in `<home>/sdlc/runtime/settings.json`. A running session keeps
-  the mode it started with.
-- Inside an agent session `on` and `off` are refused with `AUTHORITY`.
-- The `sessionStart` hook decides for each session, and only when the setting is on. It
-  uses the field `attended` of its input if there is one. Otherwise it looks for the
-  Copilot process that started it: with `-p` or `--prompt` nobody is there. In every
-  other case the session is attended.
-- If Copilot refuses the chosen model or effort when a review starts, that review runs
-  once more with the model and effort of the session.
 
 ### maintenance select
 
@@ -294,7 +274,7 @@ twice changes nothing. One answer can carry several decisions.
 
 - **The cycle** means `cycleId`, `candidateDigest`, `testSpecDigest` and
   `configDigest` of the current validation cycle. A changed candidate therefore needs
-  a new decision. In unattended mode the launch prompt can grant the same push or DEV
+  a new decision. In unattended mode the same user message can grant the same push or DEV
   permission again for a fixed and reviewed candidate.
 - **Scope.** Every effect can have a `scope` with repositories, paths, actions, item,
   operation, environment, target, owner or host. The values must match exactly.
@@ -761,7 +741,7 @@ reads the event as JSON. The fields follow the
 
 | Event | What the framework does |
 | --- | --- |
-| `sessionStart` | Decides the [mode](#unattended-on-off-and-status) and gives the agent the state of its work |
+| `sessionStart` | Decides the [mode](#unattended-mode) and gives the agent the state of its work |
 | `userPromptSubmitted` | Captures the message as a receipt |
 | `preToolUse` (`gate`) | Links a tool call to a prepared operation or review |
 | `postToolUse`, `postToolUseFailure` | Records answers of `ask_user`, reviewers and operations |
@@ -772,13 +752,38 @@ nothing. An unknown command, an error or a timeout falls through to Copilot's no
 permissions. The hooks and the local records are not a security boundary against a
 program that can write to your files.
 
+### Unattended mode
+
+`sessionStart` reads the first message of the session from `initialPrompt` and decides
+the mode of that session:
+
+```text
+/sdlc-unattended [--reviewer-model ID] [--reviewer-effort LEVEL] [task]
+```
+
+| Part | Rule |
+| --- | --- |
+| `/sdlc-unattended` | The message must start with it. Upper and lower case are equal. Anywhere else, or as part of another word, it changes nothing. |
+| `--reviewer-model ID` | Model for the reviewers. Default: the model of the session. |
+| `--reviewer-effort LEVEL` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Default: that of the session. |
+| Task | Everything else. Without it the agent asks for the task. Options after the first word of the task belong to the task. |
+
+- In its window Copilot adds the text of the `sdlc-unattended` skill to the message. The
+  framework removes it again before it applies the rule.
+- A start without `initialPrompt` is attended. A resumed session is decided again from
+  the message that it is resumed with.
+- The mode is saved with the session, so `status` and `resume` show it after a
+  compaction. It is not saved anywhere else.
+- If a reviewer option is not valid, or Copilot refuses it when a review starts, that
+  review uses the model and effort of the session. The record gives the reason.
+
 ## Storage and limits
 
 | Where | What |
 | --- | --- |
 | `.sdlc/work-items/<id>.json` in the repository | Portable manifest of a work item |
 | `.sdlc/config.json` in the repository | [Configuration](#configuration) |
-| `<home>/sdlc/runtime/` | Settings, sessions, work items, records and monitors of this machine |
+| `<home>/sdlc/runtime/` | Sessions, work items, records and monitors of this machine |
 
 | Limit | Value |
 | --- | --- |

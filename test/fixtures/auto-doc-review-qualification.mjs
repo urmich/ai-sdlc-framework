@@ -76,7 +76,7 @@ const inverses = {
       [176, 24]],
   ],
   'test/instructions.test.mjs': [
-    'af1917c51ae03ba6a527e027d1ffbc74a1094d70e7bc854ab47823b0fef8e297',
+    'b81eda29b4db045b71fb26e249044f7889e94d7efa487a563f8f743a8a00e506',
     '2770e8bf95c42c41a0185c9962bb41ac2e652289470759bcd9be8851ac56db59',
     [[0, 84], [90, 1], [92, 230]],
   ],

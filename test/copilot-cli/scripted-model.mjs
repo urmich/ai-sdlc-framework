@@ -7,7 +7,13 @@ import http from 'node:http';
 const text = content => typeof content === 'string' ? content :
   Array.isArray(content) ? content.map(part => part.text ?? '').join('\n') : '';
 
+// How Copilot asks the model to summarize a conversation that it compacts.
+const SUMMARY_REQUEST = 'Please create a detailed summary of the conversation so far.';
+
 /**
+ * A step names a tool with its arguments, or a text. `fillContext: true` reports a
+ * nearly full context window, so that Copilot compacts the conversation.
+ *
  * @param {object} options
  * @param {string} options.launchPrompt identifies the main agent's conversation
  * @param {(session) => AsyncGenerator} options.main yields the main agent's steps
@@ -18,9 +24,14 @@ export async function startScriptedModel({ launchPrompt, main, reviewer }) {
   let failure = null;
   let script = null;
   let finished = false;
+  let compactions = 0;
 
   async function nextStep(body) {
     const last = text(body.messages.at(-1).content);
+    if (last.startsWith(SUMMARY_REQUEST)) {
+      compactions++;
+      return { text: '<overview>The agent works on the task of the user.</overview>' };
+    }
     const prompt = body.messages.filter(message => message.role === 'user')
       .map(message => text(message.content)).join('\n');
     const conversation = { prompt, last, messages: body.messages,
@@ -65,7 +76,8 @@ export async function startScriptedModel({ launchPrompt, main, reviewer }) {
       }] } : { role: 'assistant', content: step.text };
       const finish_reason = step.tool ? 'tool_calls' : 'stop';
       const reply = { id: `reply-${transcript.length}`, created: 1, model: 'scripted' };
-      const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+      const tokens = step.fillContext ? 115_000 : 10;
+      const usage = { prompt_tokens: tokens, completion_tokens: 5, total_tokens: tokens + 5 };
       if (!body.stream) {
         response.setHeader('content-type', 'application/json');
         response.end(JSON.stringify({ ...reply, object: 'chat.completion',
@@ -86,6 +98,7 @@ export async function startScriptedModel({ launchPrompt, main, reviewer }) {
     transcript,
     get failure() { return failure; },
     get finished() { return finished; },
+    get compactions() { return compactions; },
     async close() {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));

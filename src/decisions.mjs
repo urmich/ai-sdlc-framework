@@ -21,6 +21,7 @@ import { requirePublicationSourceObservation, selectedPublicationRepositoryURL,
 import { currentDeployment, publicationDestination, requireCurrentCandidateRevisions,
   requireCurrentDeployment,
   requireCurrentRepositoryEvidence } from './current-evidence.mjs';
+import { typedMessage } from './unattended.mjs';
 
 async function validatePublicationDecision(kind, effect, tx) {
   if (kind !== 'pr-publication' &&
@@ -360,7 +361,7 @@ async function validateCycleDecision(kind, effect, tx, store) {
     'STAGING result includes a test outside the effective STAGING execution plan');
   }
 }
-// An unattended run has one user input: its launch prompt. After a fix, that prompt still covers the DEV target or the
+// An unattended run may have only one user input: its launch prompt. After a fix, that prompt still covers the DEV target or the
 // branch push it named, but only for the current automatic candidate and with every other term unchanged. Returns what
 // makes the new decision distinct; every other reuse of a receipt stays an ID conflict.
 function repeatedUnattendedGrant(existing, receipt, kind, effect, tx, clock) {
@@ -396,7 +397,7 @@ export async function applyDecision(store, input) {
     }
     receipt = await readJson(path.join(store.runtime, 'sessions', id(input.sessionId), 'receipts', `${id(input.receiptId)}.json`), { limit: LIMITS.record });
     requireThat(receipt.sessionId === input.sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
-      receipt.inputDigest === digest(input.input), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
+      receipt.inputDigest === digest(typedMessage(input.input)), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
     requireThat(receipt.captureProvenance !== 'direct-uncredited', 'PROVENANCE',
       'Direct receipt capture is uncredited; use the actual supported user input hook');
   }

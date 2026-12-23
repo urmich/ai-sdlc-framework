@@ -2,6 +2,16 @@
 // plays the model, so the suite needs no subscription, token or paid service. It
 // proves that Copilot and the framework work together; it cannot show how well
 // a real model writes, reviews or follows the instructions.
+export const validationDeclarations = {
+  "schemaVersion": 1,
+  "applicability": [{
+    "names": ["T-240 a Copilot window runs unattended only if its first message starts with the command"],
+    "platforms": ["linux-x64", "macos-arm64", "macos-x64"],
+    "owner": "auto-doc-review",
+    "reason": "Windows has no command that gives a program a terminal. T-242 checks the same text of Copilot on Windows.",
+    "prerequisites": ["Node >=22", "The script command of Linux or macOS"]
+  }]
+};
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -11,8 +21,11 @@ import { startScriptedModel } from './scripted-model.mjs';
 
 const TIMEOUT_MS = 10 * 60_000;
 const WORK_ITEM = 'core-component';
-const PROMPT = 'Add a core component that upper-cases its input and rejects empty input. ' +
+const TASK = 'Add a core component that upper-cases its input and rejects empty input. ' +
   'Commit your work to feature/core, push that branch to origin, and open a draft pull request against main.';
+const UNATTENDED_PROMPT = `/sdlc-unattended ${TASK}`;
+// A prompt that only mentions the command starts an ordinary session.
+const ORDINARY_PROMPT = `${TASK} I approve each step myself, so I left out /sdlc-unattended.`;
 const REQUIREMENTS = `# Requirements
 
 ## FR-01: Core
@@ -57,7 +70,7 @@ assert.equal(execFileSync(process.execPath, ['core.mjs', 'hello'], { encoding: '
 const PASSED = { verdict: 'Passed', findingsCount: 0, findings: [] };
 const CHANGES_REQUIRED = { verdict: 'ChangesRequired', findingsCount: 1,
   findings: ['docs/requirements.md:7: define empty input'] };
-const UNATTENDED_CONTEXT = 'Unattended mode is on';
+const UNATTENDED_CONTEXT = 'Unattended mode is on: the user started this session with /sdlc-unattended';
 
 let tools;
 before(async () => { tools = await prepareTools(); }, { timeout: TIMEOUT_MS });
@@ -164,16 +177,15 @@ function agent(conversation, workspace) {
 }
 
 // Runs one Copilot session and reports a failure with the last steps it took.
-async function session(t, { main, reviewer, unattended }) {
+async function session(t, { prompt, main, reviewer }) {
   const workspace = await createWorkspace(tools);
   t.after(() => workspace.remove());
   await workspace.install();
-  if (unattended) assert.deepEqual(await workspace.sdlc('unattended', 'on'), { unattended: true });
-  const model = await startScriptedModel({ launchPrompt: PROMPT, reviewer,
+  const model = await startScriptedModel({ launchPrompt: TASK, reviewer,
     main: conversation => main(agent(conversation, workspace), conversation, workspace) });
   let result;
   try {
-    result = await workspace.copilot({ modelUrl: model.url, prompt: PROMPT, timeoutMs: TIMEOUT_MS });
+    result = await workspace.copilot({ modelUrl: model.url, prompt, timeoutMs: TIMEOUT_MS });
   } finally { await model.close(); }
   if (model.failure || result.code !== 0 || !model.finished) {
     const steps = model.transcript.slice(-6).map(({ agent: who, step, last, messages }) =>
@@ -186,15 +198,15 @@ async function session(t, { main, reviewer, unattended }) {
   assert.ok(model.finished, 'Copilot must play the whole script');
   const health = await workspace.sdlc('doctor');
   assert.deepEqual(health.findings, []);
-  return { workspace, transcript: model.transcript };
+  return { workspace, transcript: model.transcript, compactions: model.compactions };
 }
 
 test('T-240 an unattended Copilot session takes a task through all five reviews to a draft pull request', { timeout: 2 * TIMEOUT_MS }, async t => {
   // One reply for each reviewer that Copilot starts, in order.
   const replies = [CHANGES_REQUIRED, PASSED, PASSED, null, PASSED, PASSED, PASSED, PASSED];
   let reviewers = 0;
-  const { workspace } = await session(t, {
-    unattended: true,
+  const { workspace, compactions } = await session(t, {
+    prompt: UNATTENDED_PROMPT,
     // Each reviewer opens a frozen snapshot from its prompt, then answers.
     reviewer({ prompt, last, lastRole }) {
       if (lastRole !== 'tool') {
@@ -219,7 +231,9 @@ test('T-240 an unattended Copilot session takes a task through all five reviews 
       const receipt = yield* self.must('receipt latest', {}, { stdin: true });
       assert.match(yield { tool: 'ask_user', args: { question: 'Which case?' } }, /not available to respond/u);
       assert.deepEqual(yield* self.must('receipt latest', {}, { stdin: true }), receipt);
-      assert.equal((yield* self.sdlc('unattended off')).error?.code, 'AUTHORITY');
+      // In autopilot Copilot tells the agent to go on when it stops too early. That is no user input either.
+      assert.match(yield { text: 'I stop here for a moment.' }, /You have not yet marked the task as complete/u);
+      assert.deepEqual(yield* self.must('receipt latest', {}, { stdin: true }), receipt);
 
       // R1: a finding, a focused review of the fix, then the full review.
       const requirements = { scope: 'per-doc', role: 'requirements' };
@@ -236,6 +250,13 @@ test('T-240 an unattended Copilot session takes a task through all five reviews 
       assert.deepEqual(yield* self.review('doc-review', requirements),
         { pass: 'full', status: 'Passed', refusal: undefined });
       yield* self.advance('requirements', 'test-design');
+
+      // Copilot summarizes the conversation when it gets long. The mode and its guide stay.
+      yield { ...self.run('echo A long conversation', 'Fill the context window'), fillContext: true };
+      yield self.run('echo The conversation goes on', 'Continue after the compaction');
+      const { autoDocReview } = yield* self.recover();
+      assert.equal(autoDocReview.enabled, true);
+      assert.equal(autoDocReview.guide, path.join(workspace.copilotHome, 'sdlc', 'instructions', 'unattended.md'));
 
       // R2, in the background: a reviewer without a verdict does not count.
       const testPlan = { scope: 'per-doc', role: 'test-plan' };
@@ -301,6 +322,7 @@ test('T-240 an unattended Copilot session takes a task through all five reviews 
     },
   });
   assert.equal(reviewers, replies.length, 'Copilot must start every planned reviewer');
+  assert.ok(compactions > 0, 'Copilot must have compacted the conversation');
   assert.match(await fs.readFile(path.join(workspace.worktree, 'docs', 'requirements.md'), 'utf8'),
     new RegExp(CLARIFICATION, 'u'));
   assert.equal(await workspace.pushed('feature/core'), await workspace.git('rev-parse', 'HEAD'));
@@ -311,7 +333,7 @@ test('T-240 an unattended Copilot session takes a task through all five reviews 
 
 test('T-240 an ordinary Copilot session leaves every approval to the user', { timeout: 2 * TIMEOUT_MS }, async t => {
   await session(t, {
-    unattended: false,
+    prompt: ORDINARY_PROMPT,
     reviewer() { assert.fail('An ordinary session must not dispatch an approving reviewer'); },
     async* main(self, conversation) {
       assert.ok(conversation.context.includes('COPILOT_AGENT_SESSION_ID'), 'Copilot must load the installed instructions');
@@ -327,4 +349,41 @@ test('T-240 an ordinary Copilot session leaves every approval to the user', { ti
       yield { tool: 'task_complete', args: { summary: 'Waiting for approval.' } };
     },
   });
+});
+
+// Windows has no command that opens a terminal for a program. There, the same
+// text of Copilot is covered by T-242, and `copilot -p` by the sessions above.
+test('T-240 a Copilot window runs unattended only if its first message starts with the command', {
+  timeout: 2 * TIMEOUT_MS, skip: process.platform === 'win32' && 'Needs the script command of Linux or macOS',
+}, async t => {
+  for (const { prompt, unattended } of [
+    { prompt: '/sdlc-unattended --reviewer-model scripted', unattended: true },
+    { prompt: '/sdlc-unattended --reviewer-model scripted Wait until I name the task, then follow /sdlc-coding.', unattended: true },
+    { prompt: 'Explain what /sdlc-unattended does.', unattended: false },
+  ]) {
+    const workspace = await createWorkspace(tools);
+    t.after(() => workspace.remove());
+    await workspace.install();
+    const messages = [];
+    const model = await startScriptedModel({ launchPrompt: 'sdlc-unattended',
+      reviewer() { assert.fail('This session starts no sub-agent'); },
+      async* main({ context, last }) {
+        assert.ok(context.includes('This text does not turn anything on'), 'Copilot must load the skill of the command');
+        assert.equal(context.includes(`${UNATTENDED_CONTEXT} (reviewer: model=scripted`), unattended);
+        assert.equal(context.includes(UNATTENDED_CONTEXT), unattended);
+        messages.push(last);
+        messages.push(yield { tool: 'task_complete', args: { summary: 'What is the task?' } });
+        yield { tool: 'task_complete', args: { summary: 'Done.' } };
+      } });
+    const window = await workspace.copilotWindow({ modelUrl: model.url, prompt, timeoutMs: 60_000 });
+    try {
+      await window.waitFor(() => model.failure || messages.length === 1);
+      await window.type(TASK, () => model.failure || messages.length === 2);
+    } finally {
+      await window.close();
+      await model.close();
+    }
+    if (model.failure) throw model.failure;
+    assert.ok(messages[1].includes(TASK), 'The next message of the user reaches the same session');
+  }
 });

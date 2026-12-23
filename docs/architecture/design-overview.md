@@ -36,13 +36,13 @@ In [unattended mode](../usage/unattended.md), independent reviews take the place
 your approvals and of `/review`, and the run ends at a draft pull request:
 
 ```text
-Launch prompt: the task, and permission to push, open a draft PR and perhaps deploy to DEV
+/sdlc-unattended + the task, with permission to push, open a draft PR and perhaps deploy to DEV
   -> Requirements -- independent review --> Test Plan
   -- independent review --> Technical Design
   -- independent review, then review of all three documents --> Coding
   -> local tests, unit tests first -> independent code review
-  -> test the running code locally, or in DEV if the prompt allows it -> clean up
-  -> push and draft PR, if the prompt allows them -> STOP
+  -> test the running code locally, or in DEV if you allowed it -> clean up
+  -> push and draft PR, if you allowed them -> STOP
 
 A finding:                      fix -> focused review -> full review.
 A failed test:                  fix -> local tests -> code review -> the failed test again.
@@ -94,8 +94,9 @@ Records and evidence                   Git, CI/CD, cloud provider
    the tests ran on it.
 10. **Work across repositories.** One work item can span several repositories, each with
     its own documents.
-11. **The user decides about unattended work.** An agent cannot allow it for itself, and
-    if the framework cannot tell whether somebody is there, it asks.
+11. **The user decides about unattended work, one session at a time.** The first message
+    of a session turns it on, and code checks that message, not the AI model. Without a
+    clear answer the user approves each step.
 
 ## When something goes wrong
 
