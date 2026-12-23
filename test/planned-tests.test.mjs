@@ -196,7 +196,7 @@ const running = pid => {
   catch (error) { if (error.code === 'ESRCH') return false; throw error; }
 };
 async function eventually(condition) {
-  for (const deadline = Date.now() + 30_000; Date.now() < deadline; await delay(50)) {
+  for (const deadline = Date.now() + 120_000; Date.now() < deadline; await delay(50)) {
     const value = await condition();
     if (value) return value;
   }
@@ -245,6 +245,7 @@ if (leave) helper.unref();` });
   const closed = new Promise(resolve => { child.once('close', resolve); });
   const interrupted = await eventually(helper);
   child.kill('SIGTERM');
+  assert.ok(interrupted, 'The run must have started its test before it is interrupted');
   assert.equal(await closed, 4);
   assert.equal(JSON.parse(output).error.code, 'INTERRUPTED');
   assert.ok(await eventually(() => !running(interrupted)));

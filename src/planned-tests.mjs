@@ -64,6 +64,8 @@ async function runCommand(command, { cwd, timeoutMs }) {
   const interrupts = INTERRUPTS.map(name => [name, () => stop(name)]);
   let timer;
   try {
+    // Before the test starts: an interrupt must never end this process and leave the test running.
+    for (const [name, handler] of interrupts) process.on(name, handler);
     // The platform shell runs the command, as npm does for a package script.
     child = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== 'win32',
       stdio: ['ignore', output.fd, output.fd] });
@@ -71,7 +73,6 @@ async function runCommand(command, { cwd, timeoutMs }) {
       child.once('error', reject);
       child.once('exit', (code, signal) => resolve(recordedExit(code, signal)));
     });
-    for (const [name, handler] of interrupts) process.on(name, handler);
     timer = setTimeout(() => stop('timeout'), timeoutMs);
     const exitCode = await exited;
     await stopping;
