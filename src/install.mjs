@@ -197,8 +197,8 @@ function validateOwnershipManifest(manifest) {
     ownedBlock(manifest.instructionsBlock) : null;
   requireThat(block && block.text === manifest.instructionsBlock,
     'INSTALL_CONFLICT', 'Malformed ownership instructions block');
-  requireThat(manifest.host === undefined || Object.hasOwn(HOSTS, manifest.host) && HOSTS[manifest.host].settings &&
-    typeof manifest.settingsOriginallyExisted === 'boolean',
+  requireThat(manifest.host === undefined || Object.hasOwn(HOSTS, manifest.host) &&
+    (!HOSTS[manifest.host].settings || typeof manifest.settingsOriginallyExisted === 'boolean'),
   'INSTALL_CONFLICT', 'Malformed ownership of the agent CLI settings');
   requireThat((manifest.instructionsOriginallyExisted === undefined ||
     typeof manifest.instructionsOriginallyExisted === 'boolean') &&
@@ -429,8 +429,9 @@ async function installLocked(store, {
         version: preparedVersion ?? await sourceVersion(sourceRoot),
         files: Object.fromEntries([...files].map(([relative, content]) => [relative, digest(content)])), instructionsBlock: block,
         instructionsOriginallyExisted: previous?.instructionsOriginallyExisted ?? (original !== ''),
-        ...(settings ? { host: host.id,
-          settingsOriginallyExisted: previous?.settingsOriginallyExisted ?? settings.existed } : {}) };
+        // Without a host it is the default one, as in the versions that knew no other.
+        ...(host === DEFAULT_HOST ? {} : { host: host.id }),
+        ...(settings ? { settingsOriginallyExisted: previous?.settingsOriginallyExisted ?? settings.existed } : {}) };
       await observeInstallPhase('manifest', () => writeJson(manifestFile, manifest));
       return { installed: true, changedFiles: changes.map(change => change.relative), home: store.home,
         entry: path.join(store.home, 'sdlc', 'bin', 'sdlc.mjs'), nextAction: `Restart ${host.words.HOST_CLI}, run doctor, and verify supported hook fixtures before relying on enforcement.` };

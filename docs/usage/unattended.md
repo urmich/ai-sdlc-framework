@@ -200,6 +200,10 @@ They can change between versions. See `claude --help`.
 | `--reviewer-model <model>` | Choose the model of the reviewers |
 | `--reviewer-effort <level>` | Choose their reasoning effort: `low`, `medium`, `high`, `xhigh` or `max` |
 
+<!-- for copilot -->
+In GitHub Copilot CLI the model is a name that `copilot --model` accepts.
+<!-- end -->
+
 <!-- for claude -->
 In Claude Code the model is `opus`, `sonnet`, `haiku` or `fable`.
 <!-- end -->

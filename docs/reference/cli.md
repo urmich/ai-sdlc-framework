@@ -65,7 +65,8 @@ Records refuse text that looks like a credential.
 
 **Output.** JSON by default. `--human` prints a short readable view.
 
-**Home folder.** Records live in the home folder that `--home` names, else in that of the
+**Home folder.** Records live in the home folder that `--home` names. Without it, the
+installed copy uses the folder in which it is installed, and the npm package uses that of the
 agent CLI.
 
 <!-- for copilot -->
@@ -73,8 +74,8 @@ For GitHub Copilot CLI that is `COPILOT_HOME`, else `~/.copilot`.
 <!-- end -->
 
 <!-- for claude -->
-For Claude Code that is `CLAUDE_CONFIG_DIR`, else `~/.claude`. The installed copy finds it
-without an option. The npm package needs `--host claude`.
+For Claude Code that is `CLAUDE_CONFIG_DIR`, else `~/.claude`. The npm package needs
+`--host claude`, the installed copy does not.
 <!-- end -->
 
 ### Options
@@ -821,8 +822,8 @@ to the message, and the framework removes it before it applies the rule.
 
 <!-- for claude -->
 In Claude Code the first message that you type decides, also after `/clear`. It reaches the
-framework through `userPromptSubmitted`. The model is `opus`, `sonnet`, `haiku` or `fable`, and the efforts `none` and `minimal` are not
-available.
+framework through `userPromptSubmitted`. The model is `opus`, `sonnet`, `haiku` or `fable`,
+and the efforts `none` and `minimal` are not available.
 <!-- end -->
 
 ## Storage and limits

@@ -34,7 +34,9 @@
     "test:distribution": "node --test test/distribution-channels.test.mjs",
     "doctor": "node bin/sdlc.mjs doctor",
     "install:copilot": "node bin/sdlc.mjs install",
-    "uninstall:copilot": "node bin/sdlc.mjs uninstall"
+    "uninstall:copilot": "node bin/sdlc.mjs uninstall",
+    "install:claude": "node bin/sdlc.mjs install --host claude",
+    "uninstall:claude": "node bin/sdlc.mjs uninstall --host claude"
   },
   "exports": {
     "./cli": "./src/cli.mjs",

@@ -17,7 +17,7 @@ Step by step for your system: [Windows](#windows) · [macOS](#macos) · [Linux](
 
 Special cases: [another home folder](#use-another-home-folder) ·
 [a fixed version](#install-a-fixed-version) · [offline](#install-offline) ·
-[without npm](#install-without-npm) · [troubleshooting](#troubleshooting)
+[without npm](#install-without-npm) · [limits](#limits) · [troubleshooting](#troubleshooting)
 
 ## Windows
 
@@ -336,11 +336,30 @@ use the installed copy, for example
 Update and uninstall change only files that the framework installed and that you have
 not edited. An edited file stops an update with a message that names it.
 
+## Work with it
+
+Describe your change in Copilot, and approve each phase as the
+[usage guide](../usage/README.md#a-normal-task) shows.
+
+- **Approve in an ordinary message,** or by answering when Copilot asks you a question. Both
+  are recorded.
+- **Start the code review with `/review`** when the agent says that the local tests have
+  passed. Then confirm the result in a message.
+
+To let the agent work alone up to a draft pull request, see
+[Run unattended](../usage/unattended.md).
+
+## Limits
+
+- The framework is tested with one version of Copilot CLI. A newer one can change how it
+  calls hooks.
+
 ## Troubleshooting
 
 | Problem | What to do |
 | --- | --- |
 | Copilot ignores the framework, or says `Unknown command: /sdlc-unattended` | Restart Copilot, then run `doctor`. If you use `--home` or `COPILOT_HOME`, check that Copilot uses the same folder. |
+| `HOST_MISMATCH` | The folder belongs to the installation for another agent CLI. Check `--home`. |
 | `INSTALL_CONFLICT` | You or another program changed an installed file. Restore the named file, or [start over](#start-over-on-windows). |
 | An installation was interrupted, and repeating it reports a conflict | Restore the framework files from a backup, or start over. Copy `sdlc/runtime/` first if you need your records. |
 | Hooks fail after you moved or removed Node.js | Run `install` again. The hooks use the Node.js that installed them, and `doctor` does not check it. |

@@ -74,12 +74,15 @@ For contributors:
 - On a slow or busy disk, a session could start without recording the user's
   first message, because the agent CLI can run the session-start and first-message
   hooks together. Each now waits for the other to finish.
+- An installation in a folder of its own (`--home`) used the default home folder when the
+  agent ran its commands, so approvals could be missing there. The installed copy now always
+  uses the folder in which it is installed.
 
 ### Documentation
 
-- The [installation guide](docs/installation/README.md) has separate steps for Windows,
-  macOS and Linux: install, check, update, uninstall and start over. One short command
-  installs and updates on every system.
+- The [installation guide](docs/installation/README.md) of each agent CLI has separate steps
+  for Windows, macOS and Linux: install, check, update, uninstall and start over. One short
+  command installs and updates on every system.
 - The [CLI reference](docs/reference/cli.md) starts with an index of all commands and
   describes each one in the same order.
 - The guides for usage, architecture, integrations, contributing and releases are shorter.

@@ -47,7 +47,7 @@ export async function selectHost({ host, home } = {}, { executingCopy = EXECUTIN
   if (host === undefined && home === undefined) {
     const own = path.dirname(executingCopy.replace(/[\\/]+$/u, ''));
     const owner = path.basename(path.resolve(executingCopy)) !== 'sdlc' ? null : await installedHost(own);
-    if (owner !== DEFAULT_HOST.id && Object.hasOwn(HOSTS, owner ?? '')) return { host: HOSTS[owner], home: own };
+    if (Object.hasOwn(HOSTS, owner ?? '')) return { host: HOSTS[owner], home: own };
   }
   const selected = HOSTS[host === undefined ? DEFAULT_HOST.id : choice(host, Object.keys(HOSTS), '--host')];
   const directory = hostHome(selected, home);

@@ -92,8 +92,9 @@ no person wrote. Only the first kind may approve anything.
 
 - AC-236.1: The instructions, skills and templates installed for a host name that host's
   commands, tools, variables and files.
-- AC-236.2: Commands that the agent runs from the installed copy find their own home and
-  the session of Claude Code without further options.
+- AC-236.2: Commands that the agent runs from an installed copy use the home in which it is
+  installed, for every host and also in a folder of its own. In Claude Code they find the
+  session without further options.
 - AC-236.3: Copilot and Claude Code can work in the same repository at the same time.
   They share the reservations of worktrees and branches, so neither takes the checkout of
   an unattended run of the other. The refusal points to `sdlc worktree list`, which names
@@ -120,8 +121,10 @@ host, so a user who has only one of them never reads about the other.
   also if its own manifest is damaged.
 - AC-237.4: In the code each host has its own adapter. An adapter does not use or mention
   another one. Code outside the adapters names no host, except for the one list of
-  adapters and the list of files to install.
-- AC-237.5: Each host has its own complete installation guide. A page that serves all
+  adapters and the list of files to install. A further host needs only its adapter, its entry
+  in that list, its guide and its own parts of the shared pages.
+- AC-237.5: Each host has its own complete installation guide, and all of them cover the same
+  topics. A page that serves all
   hosts uses neutral words. Text for one host is in a marked part, and only an
   installation for that host contains it.
 - AC-237.6: Reservations of worktrees and branches belong to the repository, not to a

@@ -23,9 +23,9 @@ The rest of the framework works on one form of hook call, which the framework de
 adapter translates each call into that form first. Approvals, unattended mode, reviews and
 records therefore have one implementation.
 
-`Store` carries the adapter as `store.host`. Only the ownership manifest of a Claude home
-names its host (`"host": "claude"`). No record, event or work item does, because each
-home belongs to one host. A manifest without the field belongs to Copilot, as before the
+`Store` carries the adapter as `store.host`. The ownership manifest of a home names its host
+(`"host": "claude"`), except that of a Copilot home. No record, event or work item does,
+because each home belongs to one host. A manifest without the field belongs to Copilot, as before the
 field existed. A program that opens a home without naming a host gets the adapter from
 that manifest.
 
@@ -33,7 +33,7 @@ that manifest.
 
 1. `--host` and `--home`, if given.
 2. With `--home` alone, the host in the manifest of that home.
-3. An installed copy inside a Claude home uses that home. Commands that the agent runs
+3. An installed copy uses the home in which it is installed. Commands that the agent runs
    need no option because of this.
 4. Otherwise Copilot, with `COPILOT_HOME` or `~/.copilot`.
 
