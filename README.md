@@ -11,8 +11,8 @@ review, so you can check whether the result solves the right problem and keep
 control of delivery decisions.
 
 <!-- for repository -->
-It works with **GitHub Copilot CLI** and with **Claude Code**. Each installation is
-complete by itself.
+It works with **GitHub Copilot CLI** and with the **Claude Code CLI**: with one of them, or
+with [both on one computer](docs/installation/README.md#use-both-on-one-computer).
 <!-- end -->
 
 Keep your existing CI/CD workflow, with integration support for
@@ -90,7 +90,7 @@ copilot --autopilot --yolo -i "/sdlc-unattended"
 <!-- end -->
 
 <!-- for claude -->
-With Claude Code:
+With the Claude Code CLI:
 
 ```sh
 claude --dangerously-skip-permissions "/sdlc-unattended"
@@ -128,7 +128,7 @@ npx ai-sdlc-framework@latest doctor
 <!-- end -->
 
 <!-- for claude -->
-For **Claude Code**:
+For the **Claude Code CLI**:
 
 ```sh
 npx ai-sdlc-framework@latest install --host claude
@@ -149,7 +149,9 @@ The agent should ask about the requirements before it writes code.
 [Getting started](docs/getting-started/README.md) walks through this first task.
 
 The [installation guide](docs/installation/README.md) has the steps for Windows, macOS
-and Linux: install, check, update, uninstall and start over, also offline. This page describes the source. See
+and Linux: install, check, update, uninstall and start over, also offline.
+
+This page describes the source, which can be newer than the published version. See
 [Releases](https://github.com/urmich/ai-sdlc-framework/releases) and the
 [change history](CHANGELOG.md) for what each version contains.
 
@@ -164,21 +166,25 @@ cd ai-sdlc-framework
 
 The [calculator example on GitHub](https://github.com/urmich/ai-sdlc-framework/tree/main/test/calculator) shows
 a small project's requirements, design, test plan, and framework assessment.
-To try your checkout without touching your own home folder, install it into another one.
+To try your checkout without touching your own home folder, install it into another one, and
+start your agent CLI with that folder. In PowerShell, set the variable as the installation
+guide shows.
 
 <!-- for copilot -->
 With GitHub Copilot CLI:
 
 ```sh
 node bin/sdlc.mjs install --home "<folder>"
+COPILOT_HOME="<folder>" copilot
 ```
 <!-- end -->
 
 <!-- for claude -->
-With Claude Code:
+With the Claude Code CLI:
 
 ```sh
 node bin/sdlc.mjs install --host claude --home "<folder>"
+CLAUDE_CONFIG_DIR="<folder>" claude
 ```
 <!-- end -->
 

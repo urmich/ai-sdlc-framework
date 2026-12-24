@@ -30,11 +30,14 @@ the task is small, clear and can wait for your review.
    together.
 
 <!-- for copilot -->
-In GitHub Copilot CLI the built-in review is `/review`.
+**In GitHub Copilot CLI** the built-in review is `/review`. You can approve in a message, or by
+answering when Copilot asks you a question.
 <!-- end -->
 
 <!-- for claude -->
-In Claude Code the built-in review is `/code-review`.
+**In the Claude Code CLI** the built-in review is `/code-review`. Approve in a message that you
+type. An answer that you click in a question dialog, or a plan that you accept in plan mode, is
+not recorded as an approval.
 <!-- end -->
 
 The three documents are saved in your repository. To see where a task stands, ask the

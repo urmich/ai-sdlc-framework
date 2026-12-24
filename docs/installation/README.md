@@ -6,13 +6,27 @@ Linux: install, check, update, uninstall and start over.
 <!-- for copilot -->
 - [GitHub Copilot CLI](copilot-cli.md)
 <!-- end -->
+
 <!-- for claude -->
-- [Claude Code](claude-code.md)
+- [Claude Code CLI](claude-code.md)
 <!-- end -->
 
 You need Node.js 22 or later with npm, and Git.
 
 <!-- for repository -->
+## What differs
+
+The workflow, the commands of the framework and the documents that it writes are the same.
+
+| | GitHub Copilot CLI | Claude Code CLI |
+| --- | --- | --- |
+| Install | `npx ai-sdlc-framework@latest install` | `npx ai-sdlc-framework@latest install --host claude` |
+| Other ways to install | Archives for Windows and macOS, without npm | None |
+| Home folder | `COPILOT_HOME`, else `~/.copilot` | `CLAUDE_CONFIG_DIR`, else `~/.claude` |
+| What counts as your approval | A message, or your answer to a question of the agent | A message |
+| Built-in code review | `/review` | `/code-review` |
+| Start [unattended](../usage/unattended.md) | `copilot --autopilot --yolo -i "/sdlc-unattended"` | `claude --dangerously-skip-permissions "/sdlc-unattended"` |
+
 ## Use both on one computer
 
 Follow both guides. Each installation is complete by itself: it has its own folder,

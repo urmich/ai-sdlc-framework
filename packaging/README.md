@@ -4,6 +4,8 @@ For maintainers. To install the framework, see the
 [installation guide](../docs/installation/README.md).
 
 All packages contain the same JavaScript files, taken from one npm archive. None contains Node.
+They install the framework for GitHub Copilot CLI only. For the Claude Code CLI use
+[npm](../docs/installation/claude-code.md).
 
 | Package | Guide |
 | --- | --- |

@@ -97,6 +97,9 @@ Records and evidence                   Git, CI/CD, cloud provider
 11. **The user decides about unattended work, one session at a time.** The first message
     of a session turns it on, and code checks that message, not the AI model. Without a
     clear answer the user approves each step.
+12. **One workflow, one adapter for each agent CLI.** The rules and records are the same
+    everywhere. What differs, such as hooks, commands and file names, is in the adapter of
+    that CLI. An installation is complete by itself and contains only what its own CLI needs.
 
 ## When something goes wrong
 

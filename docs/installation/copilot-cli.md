@@ -13,6 +13,10 @@ session:
 `npx` comes with npm. It downloads the published package and runs it once. The
 framework itself is installed in Copilot's home folder and works offline from there.
 
+The steps below also install Copilot CLI with npm. If you have it already, or prefer
+[another way to install it](https://www.npmjs.com/package/@github/copilot), leave that line
+out.
+
 Step by step for your system: [Windows](#windows) · [macOS](#macos) · [Linux](#linux)
 
 Special cases: [another home folder](#use-another-home-folder) ·
@@ -196,7 +200,9 @@ Copilot files are kept.
 The files are now in `~/.copilot/sdlc`. Next, try the
 [first task](../getting-started/README.md#your-first-task).
 
-Do not use `sudo` for these commands. It would install into the home folder of `root`.
+Do not use `sudo` for these commands. It would install into the home folder of `root`. If
+npm may not write to its global folder (`EACCES`), install Copilot CLI in
+[another way](https://www.npmjs.com/package/@github/copilot).
 
 ### Check the installation on Linux
 
@@ -257,6 +263,13 @@ with an absolute path to **every** command:
 npx ai-sdlc-framework@latest install --home "/path/to/home"
 npx ai-sdlc-framework@latest doctor --home "/path/to/home"
 ```
+
+Start Copilot with the same folder. It then also keeps its settings and sessions there.
+
+| System | Command |
+| --- | --- |
+| Windows PowerShell | `$env:COPILOT_HOME = "C:\path\to\home"; copilot` |
+| macOS, Linux | `COPILOT_HOME="/path/to/home" copilot` |
 
 Each home has its own installation and records. To run the framework from
 your own agent program, see

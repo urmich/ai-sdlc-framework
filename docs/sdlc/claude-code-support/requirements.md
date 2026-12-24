@@ -7,7 +7,8 @@ Status: Implemented. See the [technical design](technical-design.md) and the
 
 The framework was built for GitHub Copilot CLI. These requirements add Claude Code with
 the same workflow: the same phases, approvals, reviews, commands and records. A user can
-install the framework for Copilot, for Claude Code, or for both on one machine.
+install the framework for Copilot, for Claude Code, or for both on one machine. In these
+documents Claude Code means the Claude Code CLI, the only form that is supported.
 
 An agent CLI that the framework supports is a **host**. A **framework home** is the
 folder of the host that holds the installed framework and its records: `~/.copilot` or

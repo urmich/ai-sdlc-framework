@@ -32,7 +32,7 @@ copilot --autopilot --yolo -p "/sdlc-unattended Add CSV export to the monthly re
 <!-- end -->
 
 <!-- for claude -->
-**With Claude Code**
+**With the Claude Code CLI**
 
 ```sh
 claude --dangerously-skip-permissions "/sdlc-unattended"
@@ -85,7 +85,7 @@ In GitHub Copilot CLI, `/new` starts a new conversation.
 <!-- end -->
 
 <!-- for claude -->
-In Claude Code, `/clear` starts a new conversation.
+In the Claude Code CLI, `/clear` starts a new conversation.
 <!-- end -->
 
 The framework reads the first message itself when the session starts. The AI model does
@@ -182,7 +182,7 @@ They can change between versions. See `copilot --help`.
 <!-- end -->
 
 <!-- for claude -->
-**Options of Claude Code.** Put them before the message:
+**Options of the Claude Code CLI.** Put them before the message:
 
 | Option | Use it to |
 | --- | --- |
@@ -205,7 +205,7 @@ In GitHub Copilot CLI the model is a name that `copilot --model` accepts.
 <!-- end -->
 
 <!-- for claude -->
-In Claude Code the model is `opus`, `sonnet`, `haiku` or `fable`.
+In the Claude Code CLI the model is `opus`, `sonnet`, `haiku` or `fable`.
 <!-- end -->
 
 Without them, reviewers use the model and effort of the session. They also do so if they
@@ -225,7 +225,7 @@ npx ai-sdlc-framework@latest status --work-item "<id>" --session "<id>" --human
 <!-- end -->
 
 <!-- for claude -->
-With Claude Code:
+With the Claude Code CLI:
 
 ```sh
 npx ai-sdlc-framework@latest worktree list --host claude
@@ -310,7 +310,7 @@ echo '{"branch":"feature/csv-export"}' | npx ai-sdlc-framework@latest worktree r
 <!-- end -->
 
 <!-- for claude -->
-With Claude Code:
+With the Claude Code CLI:
 
 ```sh
 echo '{"branch":"feature/csv-export"}' | npx ai-sdlc-framework@latest worktree release --host claude

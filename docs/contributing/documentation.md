@@ -21,8 +21,9 @@ GitHub address.
 - Describe the current behavior. Work logs, dates and results of test runs do not belong in reader
   pages.
 - State a limit plainly, once, where the reader meets it.
-- Do not name a framework version, because the page outlives it. Link to
-  [Releases](https://github.com/urmich/ai-sdlc-framework/releases) or use `@latest`.
+- Do not name the current framework version, because the page outlives it. Link to
+  [Releases](https://github.com/urmich/ai-sdlc-framework/releases) or use `@latest`. The first
+  version that has something stays true, so you can name that one.
 
 ## Text for one agent CLI
 
@@ -32,6 +33,13 @@ An installation contains the text for its own agent CLI only. In a page for all 
 adapter in `src/`, or `repository` for text that helps to choose a CLI and is not installed.
 
 GitHub and npm show all parts. A test fails if an installed page mentions another CLI.
+
+Whatever a page says for one CLI, it says for the others too, or it states the limit.
+
+<!-- for repository -->
+Use the full names where a reader chooses a CLI or meets it first: *GitHub Copilot CLI* and
+*Claude Code CLI*. After that, *Copilot* and *Claude Code* are enough.
+<!-- end -->
 
 ## What the check verifies
 

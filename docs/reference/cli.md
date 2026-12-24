@@ -74,7 +74,7 @@ For GitHub Copilot CLI that is `COPILOT_HOME`, else `~/.copilot`.
 <!-- end -->
 
 <!-- for claude -->
-For Claude Code that is `CLAUDE_CONFIG_DIR`, else `~/.claude`. The npm package needs
+For the Claude Code CLI that is `CLAUDE_CONFIG_DIR`, else `~/.claude`. The npm package needs
 `--host claude`, the installed copy does not.
 <!-- end -->
 
@@ -83,7 +83,7 @@ For Claude Code that is `CLAUDE_CONFIG_DIR`, else `~/.claude`. The npm package n
 | Option | Meaning |
 | --- | --- |
 | `--home PATH` | Home folder for this command |
-| `--host HOST` | The agent CLI, if the [installation guide](../installation/README.md) says so |
+| `--host HOST` | The agent CLI. Only the npm package needs it, and only if the [installation guide](../installation/README.md) says so. |
 | `--cwd PATH` | Repository or worktree; default is the current folder |
 | `--work-item ID` | Work item; otherwise found through the session |
 | `--session ID` | Session; default is `SDLC_SESSION_ID`, or what the agent CLI sets in its shell if the framework can read it |
@@ -252,7 +252,7 @@ unattended session, because there no person wrote it.
 <!-- end -->
 
 <!-- for claude -->
-In Claude Code an answer to `AskUserQuestion` and a plan approved in plan mode are not
+In the Claude Code CLI an answer to `AskUserQuestion` and a plan approved in plan mode are not
 messages and give no authority.
 <!-- end -->
 
@@ -411,7 +411,7 @@ In GitHub Copilot CLI you type `/review`, and `evidenceRef` starts with
 <!-- end -->
 
 <!-- for claude -->
-In Claude Code you type `/code-review`, and `evidenceRef` starts with
+In the Claude Code CLI you type `/code-review`, and `evidenceRef` starts with
 `claude-code:/code-review`.
 <!-- end -->
 
@@ -478,9 +478,18 @@ Anything else returns `PHASE` or `EVIDENCE` and names what is missing. Results t
 framework writes into the Test Plan do not count as a change.
 
 **Reviewer.** `reviewer` is `{agentType,rationale}`: a separate agent that suits the
-review, can read the files and returns its result. `dispatchPlan` names the model and
-effort: pass `dispatchModel` as `model` and `dispatchReasoningEffort` as
-`reasoning_effort`, and leave out a value that is null.
+review, can read the files and returns its result. `dispatchPlan` names the model in
+`dispatchModel` and the effort in `dispatchReasoningEffort`. The agent passes them to the tool
+that starts the reviewer, and leaves out a value that is null.
+
+<!-- for copilot -->
+In GitHub Copilot CLI that is the `task` tool with `agent_type`, `model` and
+`reasoning_effort`.
+<!-- end -->
+
+<!-- for claude -->
+In the Claude Code CLI that is the `Agent` tool with `subagent_type`, `model` and `effort`.
+<!-- end -->
 
 **Focused and full.** After findings the next `prepare` asks for a focused review of
 the findings and their fixes. Its pass permits a fresh full review. Only a full pass
@@ -776,8 +785,11 @@ follow the
 <!-- end -->
 
 <!-- for claude -->
-For Claude Code the hooks are in `settings.json` in the home folder. The fields follow the
-[Claude Code hooks reference](https://code.claude.com/docs/en/hooks).
+For the Claude Code CLI the hooks are in `settings.json` in the home folder, and `/hooks` lists
+them. The fields follow the
+[Claude Code hooks reference](https://code.claude.com/docs/en/hooks). There the events are named
+`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`,
+`PreCompact`, `Stop` and `SessionEnd`, in the order of this table.
 <!-- end -->
 
 | Event | What the framework does |
@@ -821,7 +833,7 @@ to the message, and the framework removes it before it applies the rule.
 <!-- end -->
 
 <!-- for claude -->
-In Claude Code the first message that you type decides, also after `/clear`. It reaches the
+In the Claude Code CLI the first message that you type decides, also after `/clear`. It reaches the
 framework through `userPromptSubmitted`. The model is `opus`, `sonnet`, `haiku` or `fable`,
 and the efforts `none` and `minimal` are not available.
 <!-- end -->

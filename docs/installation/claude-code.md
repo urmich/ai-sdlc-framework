@@ -1,4 +1,4 @@
-# Claude Code: install, update and uninstall
+# Claude Code CLI: install, update and uninstall
 
 One command does everything. Run it in a normal terminal, not inside a Claude Code
 session:
@@ -12,6 +12,9 @@ session:
 
 `npx` comes with npm. It downloads the published package and runs it once. The
 framework itself is installed in Claude Code's folder and works offline from there.
+
+The steps below also install Claude Code. If you have it already, or prefer
+[another way to install it](https://code.claude.com/docs/en/setup), leave that line out.
 
 **Every `npx ai-sdlc-framework` command needs `--host claude`,** also in the other
 guides.
@@ -33,7 +36,7 @@ Use PowerShell or Command Prompt. The commands are the same in both.
    ```powershell
    winget install OpenJS.NodeJS.LTS
    winget install Git.Git
-   npm install -g @anthropic-ai/claude-code
+   winget install Anthropic.ClaudeCode
    ```
 
    Open a new terminal afterwards, so that it finds them.
@@ -112,7 +115,7 @@ The steps are the same on Apple silicon and Intel.
 
    ```sh
    brew install node git
-   npm install -g @anthropic-ai/claude-code
+   brew install --cask claude-code
    ```
 
 2. Install the framework. When npx asks whether to proceed, answer `y`:
@@ -185,7 +188,7 @@ Claude Code files and settings are kept.
    have it:
 
    ```sh
-   npm install -g @anthropic-ai/claude-code
+   curl -fsSL https://claude.ai/install.sh | bash
    ```
 
 2. Install the framework. When npx asks whether to proceed, answer `y`:
@@ -261,6 +264,13 @@ npx ai-sdlc-framework@latest install --host claude --home "/path/to/home"
 npx ai-sdlc-framework@latest doctor --host claude --home "/path/to/home"
 ```
 
+Start Claude Code with the same folder. It then also keeps its settings and sessions there.
+
+| System | Command |
+| --- | --- |
+| Windows PowerShell | `$env:CLAUDE_CONFIG_DIR = "C:\path\to\home"; claude` |
+| macOS, Linux | `CLAUDE_CONFIG_DIR="/path/to/home" claude` |
+
 Each home has its own installation and records.
 
 ## Install a fixed version
@@ -272,7 +282,8 @@ Replace `latest` with a version number from
 npx "ai-sdlc-framework@<version>" install --host claude
 ```
 
-The same command also returns to an older version. Your records are kept.
+The same command also returns to an older version. Your records are kept. Version 0.7.0 is
+the first one for Claude Code.
 
 ## Install offline
 
@@ -345,6 +356,7 @@ To let the agent work alone up to a draft pull request, see
 | `doctor` finds nothing, but approvals are not recorded | Type `/hooks` in Claude Code. If the hooks of the framework are missing, your company may allow only its own (`allowManagedHooksOnly`). Ask your administrator. |
 | `SETTINGS_INVALID` | `settings.json` is not valid JSON, or its hooks have an unknown form. Repair the file and install again. Nothing was changed. |
 | `doctor` reports a missing or changed hook | Run `install --host claude` again. |
+| `Unknown option or missing value: --host` | The version is older than 0.7.0, the first one for Claude Code. Use `@latest`, or 0.7.0 or later. |
 | `HOST_MISMATCH` | The command and the folder do not belong together. Add `--host claude`, or check `--home`. |
 | `INSTALL_CONFLICT` | You or another program changed an installed file. Restore the named file, or [start over](#start-over-on-windows). |
 | An installation was interrupted, and repeating it reports a conflict | Restore the framework files from a backup, or start over. Copy `sdlc/runtime/` first if you need your records. |

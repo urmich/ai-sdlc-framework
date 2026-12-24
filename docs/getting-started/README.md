@@ -10,6 +10,10 @@ where to go next.
 - Git
 - Windows, macOS or Linux
 
+<!-- for repository -->
+The supported agent CLIs are GitHub Copilot CLI and the Claude Code CLI.
+<!-- end -->
+
 The [installation guide](../installation/README.md) shows how to get these on each
 system.
 
@@ -25,7 +29,7 @@ npx ai-sdlc-framework@latest doctor
 <!-- end -->
 
 <!-- for claude -->
-For Claude Code:
+For the Claude Code CLI:
 
 ```sh
 npx ai-sdlc-framework@latest install --host claude
@@ -50,7 +54,7 @@ Start GitHub Copilot CLI in it with `copilot`.
 <!-- end -->
 
 <!-- for claude -->
-Start Claude Code in it with `claude`.
+Start the Claude Code CLI in it with `claude`.
 <!-- end -->
 
 Enter this prompt:

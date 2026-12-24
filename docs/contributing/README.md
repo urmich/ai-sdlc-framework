@@ -87,7 +87,7 @@ node --test session.test.mjs
 <!-- end -->
 
 <!-- for claude -->
-Claude Code:
+Claude Code CLI:
 
 ```sh
 cd test/claude-cli
@@ -95,10 +95,11 @@ node --test session.test.mjs
 ```
 <!-- end -->
 
-Each folder has only its own agent CLI, so it also shows that no other one is needed. Each takes about two minutes and needs Git and access to the npm registry. The first
-run downloads the version pinned in that folder. Everything is installed under
-`.test-data`, never in your own home folder. All play the same steps,
-from `test/cli-sessions/journey.mjs`.
+Each folder has only its own agent CLI, so it also shows that no other one is needed. The
+sessions take about two minutes, and need Git and access to the npm registry. The first run
+downloads the version pinned in that folder. Everything is installed under `.test-data`,
+never in your own home folder. The steps are the same for every agent CLI and come from
+`test/cli-sessions/journey.mjs`.
 
 No subscription, sign-in or AI model is involved. A script plays the model: it answers
 the CLI over a local connection and says which tool to use next. The CLI itself loads
@@ -125,8 +126,30 @@ versions 1.0.128 and 1.0.129 do not.
 <!-- end -->
 
 <!-- for claude -->
-For Claude Code, also change `CLAUDE_TESTED_VERSION` in `src/host-claude.mjs`.
+For the Claude Code CLI, also change `CLAUDE_TESTED_VERSION` in `src/host-claude.mjs`.
 <!-- end -->
+
+## Support each agent CLI
+
+The workflow has one implementation. Each supported agent CLI adds only what is special about
+it, and an installation never mentions or needs another one.
+
+| What you change | Where |
+| --- | --- |
+| Hooks, home folder, tool names, the wording for one CLI | Its adapter in `src/`, a file with `host-` in its name |
+| Instructions, skills and templates for the agent | `assets/`. Where the CLIs differ, use a placeholder in double braces, and define it under `words` in every adapter. |
+| Guides | Neutral text, with a [part for each CLI](documentation.md#text-for-one-agent-cli) where they differ. The installation guides have the same chapters. |
+
+A test checks this. Run it after such a change, and then the
+[sessions](#sessions-in-the-real-agent-cli) of every agent CLI that the change reaches:
+
+```sh
+npm run test:targeted -- test/host-independence.test.mjs
+```
+
+To support a further agent CLI, add its adapter, its guide and its sessions. The
+[development records](https://github.com/urmich/ai-sdlc-framework/blob/main/docs/sdlc/README.md)
+explain how the parts fit together.
 
 ## Complete hosted PR gate
 

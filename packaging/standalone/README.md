@@ -1,6 +1,7 @@
 # Standalone archives
 
-For maintainers. These archives install the framework without npm. Users find the steps under
+For maintainers. These archives install the framework without npm, for GitHub Copilot CLI only.
+With `--host claude` the installer stops and names npm. Users find the steps under
 [Install without npm](../../docs/installation/copilot-cli.md#install-without-npm).
 
 | Archive | Content |
