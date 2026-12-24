@@ -36,7 +36,7 @@ export async function createCompletionFixture(t, { directory, bundle, bundleDire
   const environment = { GITHUB_REPOSITORY: 'urmich/ai-sdlc-framework', GITHUB_REPOSITORY_ID: String(repositoryId),
     GITHUB_RUN_ID: String(runId), GITHUB_RUN_ATTEMPT: String(attempt),
     GITHUB_WORKFLOW_REF: 'urmich/ai-sdlc-framework/.github/workflows/release.yml@refs/heads/main',
-    SUPPORTED_PREVIOUS_VERSION: previousVersion, ImageOS: 'fixture-completion', ImageVersion: '1' };
+    ImageOS: 'fixture-completion', ImageVersion: '1' };
   const scope = consumerScope(environment);
   const prepublicationEvidenceSha256 = sha256(Buffer.from('Retained fixture evidence; not a public release'));
   const plan = selectedPlan ?? await fs.readFile(path.join(ROOT, 'docs', 'sdlc', 'public-readiness', 'test-plan.md'), 'utf8');

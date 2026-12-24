@@ -14,7 +14,7 @@ import { assertNativeMacHost, verifyCopiedHomebrewInstallation,
 import { verifyHomebrewLifecycle, verifyHomebrewUpgradeInputs } from './homebrew-lifecycle.mjs';
 import { nativeToolchain } from './toolchain-baseline.mjs';
 import { beginHomebrewPrefixStage } from './native-homebrew-prefix.mjs';
-import { createOwnedCommandRunner } from './validation-tools.mjs';
+import { createOwnedCommandRunner, validationCommandArguments } from './validation-tools.mjs';
 import { assertConsumerUpdate, assertConsumerUninstall, installedConsumerSnapshot, npmPublicCommand,
   seedConsumerPreservation } from './consumer-lifecycle.mjs';
 import { consumerSpecification, consumerTargetSuffixes, evaluateConsumerOriginal,
@@ -575,6 +575,30 @@ export async function retainConsumerResult({ result, bundle, outputFile, command
   }
 }
 
+/** Runs one consumer command and records it, also when it fails. */
+export function consumerCommandRecorder({ commands, file, run = execute }) {
+  return async (executable, args, options = {}) => {
+    // Retained evidence refuses inline source, so only its digest is recorded.
+    const record = { executable, args: validationCommandArguments(args),
+      startedAt: new Date().toISOString(), exitCode: null };
+    commands.push(record);
+    try {
+      const output = await run(executable, args, { cwd: ROOT, timeout: 600_000,
+        maxBuffer: 8 * 1024 * 1024, ...options });
+      Object.assign(record, { exitCode: 0, stdout: output.stdout, stderr: output.stderr });
+      return output;
+    } catch (error) {
+      Object.assign(record, { exitCode: Number.isInteger(error.code) ? error.code : null,
+        diagnostic: error.code, stdout: error.stdout ?? '', stderr: error.stderr ?? error.message });
+      throw error;
+    } finally {
+      record.finishedAt = new Date().toISOString();
+      await fs.appendFile(file,
+        `${JSON.stringify(sanitizeExecutionPayload(Buffer.from(JSON.stringify(record))))}\n`);
+    }
+  };
+}
+
 export async function acceptRelease({ directory, outputFile, target, previousVersion,
   previousDescriptorSha256, previousChecksumsSha256, evidenceFilename, evidenceSha256, ...expected }) {
   const bundle = await verifyBundle({ directory, ...expected });
@@ -607,24 +631,7 @@ export async function acceptRelease({ directory, outputFile, target, previousVer
       throw error;
     }
   };
-  const command = async (executable, args, options = {}) => {
-    const record = { executable, args, startedAt: new Date().toISOString(), exitCode: null };
-    result.commands.push(record);
-    try {
-      const output = await execute(executable, args, { cwd: ROOT, timeout: 600_000,
-        maxBuffer: 8 * 1024 * 1024, ...options });
-      Object.assign(record, { exitCode: 0, stdout: output.stdout, stderr: output.stderr });
-      return output;
-    } catch (error) {
-      Object.assign(record, { exitCode: Number.isInteger(error.code) ? error.code : null,
-        diagnostic: error.code, stdout: error.stdout ?? '', stderr: error.stderr ?? error.message });
-      throw error;
-    } finally {
-      record.finishedAt = new Date().toISOString();
-      await fs.appendFile(path.join(root, 'commands.jsonl'),
-        `${JSON.stringify(sanitizeExecutionPayload(Buffer.from(JSON.stringify(record))))}\n`);
-    }
-  };
+  const command = consumerCommandRecorder({ commands: result.commands, file: path.join(root, 'commands.jsonl') });
   try {
     const actualTarget = process.platform === 'win32' ? `windows-${process.arch}` :
       process.platform === 'darwin' ? `macos-${process.arch}` : null;
@@ -930,9 +937,7 @@ export async function completeRelease({ directory, evidenceDir, npmResultFile, g
     completion.blockers.push(`Original npm publication history is unavailable or rejected: ${error.message}`);
   }
   const previousVersion = bundle.context?.previousRelease?.version;
-  if (!previousVersion || previousVersion !== environment.SUPPORTED_PREVIOUS_VERSION) {
-    completion.blockers.push('Supported previous release selection differs from the independently frozen candidate');
-  }
+  if (!previousVersion) completion.blockers.push('The release files name no previous version, so no update was tested');
   for (const target of Object.keys(suffixes)) {
     const file = path.join(evidenceDir, `${target}.json`);
     const retained = await retainConsumerOriginals({ file, outputDir });

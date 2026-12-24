@@ -6,10 +6,14 @@ export const validationDeclarations = {
     {"root": "TOOL03 prior-release acquisition exhausts its original phase budget without another request",
       "minimumSlots": 1, "exclusiveResources": []},
     {"root": "TOOL03 prior-release acquisition never retries denied responses or mismatched pins",
+      "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "TOOL03 the release takes the previous version and its digests from the newest signed public release",
+      "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "TOOL03 the release refuses a previous version without an unchanged signed report",
       "minimumSlots": 1, "exclusiveResources": []}
   ],
   "surfaces": [
-    {"coverage": "direct", "paths": ["scripts/accept-release.mjs"]},
+    {"coverage": "direct", "paths": ["scripts/accept-release.mjs", "scripts/previous-release.mjs"]},
     {"coverage": "fixture-only", "paths": ["scripts/package-platforms.mjs", "packaging/standalone/protocol.mjs"]}
   ]
 };
@@ -19,6 +23,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { downloadPreviousRelease, downloadPublicAssets } from '../scripts/accept-release.mjs';
+import { findPreviousRelease } from '../scripts/previous-release.mjs';
 import { canonical, sha256, tarGzip } from '../packaging/standalone/archive.mjs';
 import { payloadIdentity } from '../packaging/standalone/protocol.mjs';
 import { renderChecksums } from '../scripts/package-platforms.mjs';
@@ -181,4 +186,89 @@ test('TOOL03 prior-release acquisition never retries denied responses or mismatc
     return new Response('', { status: 504 });
   }), /Anonymous public download failed: 504/u);
   assert.equal(currentRequests, 1, 'Current-public acceptance does not acquire a new retry policy');
+});
+
+// Controlled GitHub releases. The signature check is a double; only the release workflow proves a real one.
+function publicReleases() {
+  const repository = 'fixture/releases';
+  const files = new Map();
+  const releases = [];
+  const add = (version, { change = {}, ...flags } = {}) => {
+    const sourceCommit = sha256(Buffer.from(version)).slice(0, 40);
+    const identity = { version, sourceCommit, descriptorSha256: sha256(Buffer.from(`descriptor ${version}`)),
+      checksumsSha256: sha256(Buffer.from(`checksums ${version}`)) };
+    const report = tarGzip([{ path: 'context.json', mode: 0o644, data: Buffer.from(canonical({
+      identity, releaseRepository: repository, ...change.context })) }]);
+    const signature = Buffer.from(`signature ${version}\n`);
+    const record = (kind, bytes) => ({ subject: { filename: `release-${kind}-one-1-1-${sha256(bytes)}.tar.gz`, sha256: sha256(bytes) },
+      attestation: { filename: `release-attestation-one-1-1-${sha256(signature)}.jsonl`, sha256: sha256(signature) }, sourceCommit });
+    const signed = record('prepublication', report);
+    const release = { tag_name: `v${version}`, draft: false, prerelease: false, assets: [], ...flags };
+    const put = (name, bytes) => {
+      const id = files.size + 1;
+      files.set(id, { name, bytes });
+      release.assets.push({ id, name });
+    };
+    put(signed.subject.filename, change.report ?? report);
+    put(signed.attestation.filename, signature);
+    if (!change.unsigned) put('release-trust-one-1-1-a.json', Buffer.from(canonical(signed)));
+    // A release also has a record for the tests after publishing. It must not be taken for the report.
+    put('release-trust-one-1-1-b.json', Buffer.from(canonical(record('completion', Buffer.from('completion')))));
+    releases.push(release);
+    return identity;
+  };
+  const verified = [];
+  return { repository, files, releases, add, verified,
+    find: async (t, version, verifyArchive = async input => { verified.push(input); }) => {
+      const directory = path.resolve('.test-data', `previous-release-${randomUUID()}`);
+      t.after(() => fs.rm(directory, { recursive: true, force: true }));
+      return findPreviousRelease({ version, repository, directory, verifyArchive, api: async (route, options = {}) => {
+        const asset = /\/releases\/assets\/(\d+)$/u.exec(route);
+        if (asset) {
+          assert.equal(options.binary, true);
+          return { status: 200, value: files.get(Number(asset[1])).bytes };
+        }
+        const page = Number(/^\/repos\/fixture\/releases\/releases\?per_page=100&page=(\d+)$/u.exec(route)[1]);
+        return { status: 200, value: releases.slice((page - 1) * 100, page * 100) };
+      } });
+    } };
+}
+
+test('TOOL03 the release takes the previous version and its digests from the newest signed public release', async t => {
+  const f = publicReleases();
+  const pins = ({ version, descriptorSha256, checksumsSha256 }) => ({ version, descriptorSha256, checksumsSha256 });
+  const old = f.add('0.9.0');
+  f.add('0.11.0', { draft: true });
+  f.add('0.12.0', { prerelease: true });
+  // Older releases can fill whole pages, and the list is not sorted by version.
+  while (f.releases.length < 120) f.releases.push({ tag_name: `v0.1.${f.releases.length}`, draft: false, prerelease: false, assets: [] });
+  const expected = f.add('0.10.0');
+  assert.deepEqual(await f.find(t, '0.13.0'), pins(expected), 'Versions are compared as numbers, drafts and prereleases are ignored');
+  assert.equal(f.verified.length, 1);
+  assert.equal(f.verified[0].expectedSourceCommit, expected.sourceCommit);
+  assert.match(path.basename(f.verified[0].archive), /^release-prepublication-/u);
+  assert.match(path.basename(f.verified[0].attestationBundle), /^release-attestation-/u);
+  // A repeated release can find itself public already.
+  f.add('0.13.0');
+  assert.deepEqual(await f.find(t, '0.13.0'), pins(expected), 'A release is never its own previous version');
+  assert.deepEqual(await f.find(t, '0.10.0'), pins(old));
+  assert.deepEqual(await f.find(t, '0.13.0-rc.1'), pins(expected));
+});
+
+test('TOOL03 the release refuses a previous version without an unchanged signed report', async t => {
+  await assert.rejects(publicReleases().find(t, '1.0.0'), /No public release precedes 1\.0\.0/u);
+  for (const [name, change, reason] of [
+    ['changed report', { report: Buffer.from('replaced') }, /has no unchanged file release-prepublication-/u],
+    ['missing report record', { unsigned: true }, /has no signed test report/u],
+    ['report of another version', { context: { identity: { version: '0.8.0' } } }, /belongs to another release/u],
+    ['report of another repository', { context: { releaseRepository: 'other/releases' } }, /belongs to another release/u],
+  ]) {
+    const f = publicReleases();
+    f.add('0.8.0');
+    f.add('0.9.0', { change });
+    await assert.rejects(f.find(t, '1.0.0'), reason, `${name} must stop the release instead of choosing an older version`);
+  }
+  const f = publicReleases();
+  f.add('0.9.0');
+  await assert.rejects(f.find(t, '1.0.0', async () => { throw new Error('Signature refused'); }), /Signature refused/u);
 });

@@ -1960,6 +1960,10 @@ test('T-PRD032 one exact maintainer dispatch owns the automated native release g
   assert.match(workflow, /test "\$EXPECTED_SOURCE_COMMIT" = "\$GITHUB_SHA"/u);
   assert.ok(workflow.indexOf('Reject invalid release entry') < workflow.indexOf('actions/checkout@'),
     'Invalid input must fail before executing a selected checkout, not green an entirely skipped workflow');
+  const lookup = workflow.indexOf('node scripts/previous-release.mjs');
+  assert.ok(workflow.indexOf('\n  candidate:') < lookup && lookup < workflow.indexOf('--phase candidate'),
+    'The previous version must be known before the files are frozen');
+  assert.doesNotMatch(workflow, /SUPPORTED_PREVIOUS/u, 'The previous version must not depend on a setting');
   assert.match(workflow, /needs: \[release-bundle, promote\]/u);
   assert.match(workflow, /uses: \.\/\.github\/workflows\/release-acceptance\.yml/u);
   assert.ok(!/publish_draft|publish_npm|--clobber|mktemp/u.test(workflow),
@@ -2036,8 +2040,7 @@ function releasePreflightFixture() {
     GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', RELEASE_REPOSITORY: repository,
     GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/release.yml@refs/heads/main`,
     NPM_TRUSTED_PUBLISHER_REPOSITORY: repository, NPM_TRUSTED_PUBLISHER_CALLER: 'release.yml',
-    NPM_TRUSTED_PUBLISHER_ENVIRONMENT: 'npm', SUPPORTED_PREVIOUS_VERSION: '0.3.0',
-    SUPPORTED_PREVIOUS_DESCRIPTOR_SHA256: 'b'.repeat(64), SUPPORTED_PREVIOUS_CHECKSUMS_SHA256: 'c'.repeat(64),
+    NPM_TRUSTED_PUBLISHER_ENVIRONMENT: 'npm',
   };
   const api = async (route, options = {}) => {
     calls.push({ route, ...options });
@@ -2190,10 +2193,7 @@ test('T-PRD030 successful publication preserves exact release IDs and schedules 
   const handoffOptions = { directory: f.outputDir, publicationFile,
     bundleArtifactId: '91', sourceRunId: '123', expectedBundleSha256: sealed.bundleSha256,
     evidenceFilename: `release-prepublication-${releaseIntentId}-123-1-${evidenceSha256}.tar.gz`,
-    evidenceSha256, previousVersion: previousFixture.identity.version,
-    previousDescriptorSha256: previousFixture.identity.descriptorSha256,
-    previousChecksumsSha256: previousFixture.identity.checksumsSha256,
-    environment, verifyEvidence: unitNativeVerifier, sourceCommit, releaseIntentId };
+    evidenceSha256, environment, verifyEvidence: unitNativeVerifier, sourceCommit, releaseIntentId };
   const handoff = await prepareAcceptanceHandoff(handoffOptions);
   const calls = [];
   for (const target of releaseConsumerTargets) await runReleaseAcceptance({ handoff, target,
@@ -2205,7 +2205,9 @@ test('T-PRD030 successful publication preserves exact release IDs and schedules 
   for (const input of calls) {
     assert.equal(input.expectedBundleSha256, sealed.bundleSha256);
     assert.equal(input.sourceCommit, sourceCommit);
+    assert.equal(input.previousVersion, previousFixture.identity.version);
     assert.equal(input.previousDescriptorSha256, previousFixture.identity.descriptorSha256);
+    assert.equal(input.previousChecksumsSha256, previousFixture.identity.checksumsSha256);
     assert.equal(input.evidenceSha256, evidenceSha256);
   }
   for (const run of [undefined, { id: '999', attempt: '2' }, { id: '123', attempt: '1' }]) {

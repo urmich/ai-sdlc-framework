@@ -237,6 +237,9 @@ failed release. The decisions behind it:
   triggers a release.
 - **Build once.** All systems test the bytes that will be published. If a comparison build differs,
   the release stops.
+- **Previous version from signed evidence.** The version from which the upgrade is tested is the newest
+  public release before the new one. Its digests come from its signed test report, not from settings
+  and not from the files that are being checked. They are frozen with the new files.
 - **Seal in one direction.** Files, then descriptor and checksums, then test reports, then the bundle,
   then the evaluation, then the evidence archive. Nothing contains its own digest.
 - **The publishing job runs no foreign code.** It receives data with digests, checks them and
