@@ -1,5 +1,29 @@
 # Change history
 
+## Unreleased
+
+<!-- for claude -->
+### Added
+
+- **Claude Code.** The framework works in Claude Code, with all phases, records, reviews and
+  unattended mode. Install it with `npx ai-sdlc-framework@latest install --host claude`. See
+  [Claude Code](docs/installation/claude-code.md).
+
+<!-- end -->
+<!-- for repository -->
+- **One installation for each agent CLI.** GitHub Copilot CLI and Claude Code can be used on
+  one computer and in one repository. Each installation is complete by itself and contains
+  only the guides of its own CLI.
+
+<!-- end -->
+### Fixed
+
+- An installation in a folder of its own (`--home`) used the default home folder when the
+  agent ran its commands, so approvals could be missing there. The installed copy now always
+  uses the folder in which it is installed.
+- A passed review could be lost when two hooks changed the records at the same moment, and
+  then had to be repeated. Hooks now wait longer for each other.
+
 ## 0.6.0
 
 To update from 0.5.0, follow the [installation guide](docs/installation/README.md). Work
@@ -18,16 +42,6 @@ below before you update.
 - `/sdlc-unattended` applies to the one session whose first message starts with it. The
   framework reads that message itself, so the mode does not depend on the AI model. In
   every other session you still approve each step.
-<!-- for claude -->
-- **Claude Code.** The framework works in Claude Code, with all phases, records, reviews and
-  unattended mode. Install it with `npx ai-sdlc-framework@latest install --host claude`. See
-  [Claude Code](docs/installation/claude-code.md).
-<!-- end -->
-<!-- for repository -->
-- **One installation for each agent CLI.** GitHub Copilot CLI and Claude Code can be used on
-  one computer and in one repository. Each installation is complete by itself and contains
-  only the guides of its own CLI.
-<!-- end -->
 - `sdlc doc-review` and `sdlc candidate-review` prepare, record and report those
   reviews. `sdlc decision prepare|apply --delegated` moves between the
   specification phases on the strength of a passing review.
@@ -78,15 +92,12 @@ For contributors:
 - On a slow or busy disk, a session could start without recording the user's
   first message, because the agent CLI can run the session-start and first-message
   hooks together. Each now waits for the other to finish.
-- An installation in a folder of its own (`--home`) used the default home folder when the
-  agent ran its commands, so approvals could be missing there. The installed copy now always
-  uses the folder in which it is installed.
 
 ### Documentation
 
-- The [installation guide](docs/installation/README.md) of each agent CLI has separate steps
-  for Windows, macOS and Linux: install, check, update, uninstall and start over. One short
-  command installs and updates on every system.
+- The [installation guide](docs/installation/README.md) has separate steps for Windows,
+  macOS and Linux: install, check, update, uninstall and start over. One short command
+  installs and updates on every system.
 - The [CLI reference](docs/reference/cli.md) starts with an index of all commands and
   describes each one in the same order.
 - The guides for usage, architecture, integrations, contributing and releases are shorter.
