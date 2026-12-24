@@ -30,7 +30,7 @@ import { canonical, sha256 } from '../packaging/standalone/archive.mjs';
 import { digest } from '../src/core.mjs';
 import { normalizeExecutionReport, evaluateReadiness, createEvidenceBundle,
   renderReadinessReport, sanitizeExecutionPayload } from 'ai-sdlc-framework/evidence';
-import { consumerSpecification, acceptPublicHomebrew, consumerLifecyclePassed,
+import { consumerSpecification, acceptPublicHomebrew, consumerCommandRecorder, consumerLifecyclePassed,
   retainConsumerResult } from '../scripts/accept-release.mjs';
 import { expectedConsumerContext, evaluateConsumerOriginal, acquireConsumerOrigin, retainConsumerOriginals,
   sanitizeConsumerResultPayload, consumerOriginalInventory, consumerEvidenceMarker,
@@ -661,6 +661,9 @@ test('T-PRD041 all eight installed hooks require valid payloads and reject fail-
   const doctor = { home, installed: true, findings: [] };
   const environment = { ...process.env, HOME: home, USERPROFILE: home, COPILOT_HOME: home, NODE_OPTIONS: '', NODE_PATH: '' };
   const sessions = new Map();
+  const commands = [];
+  const commandFile = path.join(root, 'commands.jsonl');
+  const record = consumerCommandRecorder({ commands, file: commandFile });
   const copiedCli = path.join(home, 'sdlc', 'bin', 'sdlc.mjs');
   await verifyHomebrewHooks({ doctor, node: await fs.realpath(process.execPath),
     executeHooks: true, environment, run: async (command, args, options) => {
@@ -671,8 +674,16 @@ test('T-PRD041 all eight installed hooks require valid payloads and reject fail-
       const events = sessions.get(payload.sessionId) ?? [];
       events.push(event);
       sessions.set(payload.sessionId, events);
-      return runHomebrewCommand(command, args, options);
+      return record(command, args, options);
     } });
+  assert.equal(commands.length, 16, 'Every hook must run once as installed and once without its fail-open boundary');
+  // The strict hook command carries its source inline. The release must be able to retain that record.
+  const retained = sanitizeConsumerResultPayload(Buffer.from(JSON.stringify({ commands })));
+  assert.equal(retained.commands.filter(item => item.args.some(argument =>
+    /^\[inline source omitted; sha256=[a-f0-9]{64}; bytes=\d+\]$/u.test(argument))).length, 8);
+  assert.ok(retained.commands.every(item => item.exitCode === 0 && item.args.includes(copiedCli)),
+    'Retained commands must keep their outcome and ordinary arguments');
+  assert.equal((await fs.readFile(commandFile, 'utf8')).trimEnd().split('\n').length, 16);
   assert.equal(sessions.size, 2, 'Public and strict hook invocations must use separate genuinely initialized sessions');
   for (const events of sessions.values()) {
     assert.deepEqual(events, ['sessionStart', 'userPromptSubmitted', 'preToolUse', 'postToolUse',

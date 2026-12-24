@@ -51,19 +51,15 @@ export function admitAcceptanceHandoff(value, { environment = process.env, expec
 }
 
 export async function prepareAcceptanceHandoff({ directory, publicationFile, bundleArtifactId, sourceRunId,
-  evidenceFilename, evidenceSha256, previousVersion, previousDescriptorSha256, previousChecksumsSha256,
-  environment = process.env, verifyEvidence, ...expected }) {
+  evidenceFilename, evidenceSha256, environment = process.env, verifyEvidence, ...expected }) {
   const bundle = await verifyBundle({ directory, verifyEvidence, ...expected });
   const publication = JSON.parse(await fs.readFile(publicationFile, 'utf8'));
   if (publication.github?.status !== 'Published' || canonical(publication.identity) !== canonical(bundle.identity) ||
       publication.releaseIntentId !== bundle.releaseIntentId || publication.npm?.status !== 'PublishedBytesVerified') {
     throw new Error('Public asset and npm effects must be confirmed before scheduling acceptance');
   }
-  if (bundle.context.previousRelease?.version !== previousVersion ||
-      bundle.context.previousRelease.descriptorSha256 !== previousDescriptorSha256 ||
-      bundle.context.previousRelease.checksumsSha256 !== previousChecksumsSha256) {
-    throw new Error('Acceptance must use the authentic previous release pins frozen before native validation');
-  }
+  // The previous version was frozen with the files, before the first test.
+  const { version, descriptorSha256, checksumsSha256 } = bundle.context.previousRelease ?? {};
   return admitAcceptanceHandoff({
     schemaVersion: 1, kind: 'release-acceptance-handoff', identity: bundle.identity,
     releaseRepository: bundle.releaseRepository, releaseIntentId: bundle.releaseIntentId,
@@ -72,7 +68,7 @@ export async function prepareAcceptanceHandoff({ directory, publicationFile, bun
       sha256(await fs.readFile(path.join(directory, 'bundle.json'))) },
     publication: { releaseId: String(publication.github.releaseId), status: publication.github.status },
     evidence: { filename: evidenceFilename, sha256: evidenceSha256 },
-    previous: { version: previousVersion, descriptorSha256: previousDescriptorSha256, checksumsSha256: previousChecksumsSha256 },
+    previous: { version, descriptorSha256, checksumsSha256 },
     requiredTargets: [...releaseConsumerTargets],
   }, { environment, expectedBundleSha256: expected.expectedBundleSha256,
     expectedSourceCommit: expected.sourceCommit, expectedReleaseIntentId: expected.releaseIntentId });

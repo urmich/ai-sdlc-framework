@@ -93,19 +93,6 @@ export async function preflightRelease({ sourceCommit, version, repository, rele
       environment.NPM_TRUSTED_PUBLISHER_ENVIRONMENT !== 'npm') {
     throw new Error('Configure the exact npm trusted publisher repository/release.yml/npm prerequisite; no token fallback is permitted');
   }
-  const previous = { version: environment.SUPPORTED_PREVIOUS_VERSION,
-    descriptorSha256: environment.SUPPORTED_PREVIOUS_DESCRIPTOR_SHA256,
-    checksumsSha256: environment.SUPPORTED_PREVIOUS_CHECKSUMS_SHA256 };
-  if (!/^\d+\.\d+\.\d+$/u.test(previous.version ?? '') || previous.version === version ||
-      !/^[a-f0-9]{64}$/u.test(previous.descriptorSha256 ?? '') ||
-      !/^[a-f0-9]{64}$/u.test(previous.checksumsSha256 ?? '')) {
-    throw new Error('Authentic supported previous public release version/descriptor/checksum pins are required for real native upgrades');
-  }
-  const priorParts = previous.version.split('.').map(Number);
-  const nextParts = version.split(/[+-]/u)[0].split('.').map(Number);
-  const firstDifference = priorParts.findIndex((part, index) => part !== nextParts[index]);
-  if (![...priorParts, ...nextParts].every(Number.isSafeInteger) || firstDifference < 0 ||
-      priorParts[firstDifference] >= nextParts[firstDifference]) throw new Error('The supported previous public version must precede this exact candidate');
   const prefix = `/repos/${environment.GITHUB_REPOSITORY}`;
   const source = await requireValue(api, prefix);
   const destination = repository === environment.GITHUB_REPOSITORY ? source : await requireValue(api, `/repos/${repository}`);
@@ -141,7 +128,7 @@ export async function preflightRelease({ sourceCommit, version, repository, rele
     throw new Error('Existing immutable publication requires its original saved bundle or frozen candidate artifact ID; reconcile instead of repacking');
   }
   const result = { schemaVersion: 1, status: 'Passed', releaseIntentId, sourceCommit, version, repository,
-    sourceAcceptance, previous, trustedPublisherConfiguration: 'ExplicitlyConfigured',
+    sourceAcceptance, trustedPublisherConfiguration: 'ExplicitlyConfigured',
     trustedPublisherAuthentication: 'NotRun', run: { id: environment.GITHUB_RUN_ID, attempt: environment.GITHUB_RUN_ATTEMPT },
     validationMode: environment.SAVED_BUNDLE_ARTIFACT_ID ? 'reuse-r-pre' :
       environment.SAVED_CANDIDATE_ARTIFACT_ID ? 'fresh-saved-candidate' : 'fresh-new-candidate',

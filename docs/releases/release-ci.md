@@ -35,9 +35,6 @@ not come from a merged pull request that passed the checks `All tests passed` an
 | `NPM_TRUSTED_PUBLISHER_REPOSITORY` | `urmich/ai-sdlc-framework` |
 | `NPM_TRUSTED_PUBLISHER_CALLER` | `release.yml`, not the reusable workflow `npm-publish.yml` |
 | `NPM_TRUSTED_PUBLISHER_ENVIRONMENT` | `npm` |
-| `SUPPORTED_PREVIOUS_VERSION` | The published version from which the upgrade is tested |
-| `SUPPORTED_PREVIOUS_DESCRIPTOR_SHA256` | SHA-256 of that version's `release-descriptor.json` |
-| `SUPPORTED_PREVIOUS_CHECKSUMS_SHA256` | SHA-256 of that version's `SHA256SUMS` |
 
 Also needed:
 
@@ -48,8 +45,18 @@ Also needed:
   of the owner.
 - The environment `npm` must not wait for another reviewer. The workflow would stop there.
 
-Download the files of the previous version from its public release and calculate their digests
-yourself. Update these three variables after each release.
+Nothing has to be updated between releases.
+
+## Previous version
+
+The tests upgrade from the newest public release before the new version. Drafts and prereleases do
+not count. The workflow finds that release itself, before it builds the files.
+
+The digests of its files come from its own test report (`release-prepublication-…`), after GitHub's
+signature on that report was verified. Replacing a file of an old release therefore stops the new
+one. The release also stops if there is no signed report. It never falls back to an older version.
+
+The version and its digests become part of the new files, so a repeated release uses the same ones.
 
 ## Tool versions
 
