@@ -1141,7 +1141,7 @@ requireShortHomebrewPrefix = value => value;
         pinnedNpmTool: async () => ({}), verifyPublishedProvenance: async () => ({ status: 'Passed' }),
         verifyNpmConsumer: async () => ({ status: 'Passed' }),
         verifyStandaloneConsumer: async () => ({ status: 'Passed' }),
-        execute: async () => { throw new Error('Unexpected real command transport'); },
+        consumerCommandRecorder: () => async () => { throw new Error('Unexpected real command transport'); },
         beginHomebrewPrefixStage: api.beginHomebrewPrefixStage,
         createOwnedCommandRunner: commands.createOwnedCommandRunner,
         nativeToolchain, sha256: bytes => digest(bytes),
