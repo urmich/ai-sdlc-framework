@@ -1,18 +1,22 @@
 # Change history
 
-## Unreleased
+## 0.7.0
+
+To update from 0.6.0, follow the [installation guide](docs/installation/README.md). Work
+in progress is kept and continues in its phase.
 
 <!-- for claude -->
 ### Added
 
-- **Claude Code.** The framework works in Claude Code, with all phases, records, reviews and
-  unattended mode. Install it with `npx ai-sdlc-framework@latest install --host claude`. See
-  [Claude Code](docs/installation/claude-code.md).
+- **Claude Code CLI.** This is the first version for the Claude Code CLI. It has all phases,
+  records, reviews and unattended mode. Install it with
+  `npx ai-sdlc-framework@latest install --host claude`. See
+  [Claude Code CLI](docs/installation/claude-code.md).
 
 <!-- end -->
 <!-- for repository -->
-- **One installation for each agent CLI.** GitHub Copilot CLI and Claude Code can be used on
-  one computer and in one repository. Each installation is complete by itself and contains
+- **One installation for each agent CLI.** GitHub Copilot CLI and the Claude Code CLI can be
+  used on one computer and in one repository. Each installation is complete by itself and contains
   only the guides of its own CLI.
 
 <!-- end -->
