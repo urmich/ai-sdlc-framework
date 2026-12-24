@@ -1,6 +1,10 @@
 # Change history
 
-## Unreleased
+## 0.6.0
+
+To update from 0.5.0, follow the [installation guide](docs/installation/README.md). Work
+in progress is kept and continues in its phase. Some steps are stricter now: read "Changed"
+below before you update.
 
 ### Added
 
