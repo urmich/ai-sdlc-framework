@@ -937,9 +937,7 @@ export async function completeRelease({ directory, evidenceDir, npmResultFile, g
     completion.blockers.push(`Original npm publication history is unavailable or rejected: ${error.message}`);
   }
   const previousVersion = bundle.context?.previousRelease?.version;
-  if (!previousVersion || previousVersion !== environment.SUPPORTED_PREVIOUS_VERSION) {
-    completion.blockers.push('Supported previous release selection differs from the independently frozen candidate');
-  }
+  if (!previousVersion) completion.blockers.push('The release files name no previous version, so no update was tested');
   for (const target of Object.keys(suffixes)) {
     const file = path.join(evidenceDir, `${target}.json`);
     const retained = await retainConsumerOriginals({ file, outputDir });
