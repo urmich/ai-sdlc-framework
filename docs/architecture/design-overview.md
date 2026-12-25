@@ -41,7 +41,7 @@ your approvals and of the built-in review, and the run ends at a draft pull requ
   -- independent review --> Technical Design
   -- independent review, then review of all three documents --> Coding
   -> local tests, unit tests first -> independent code review
-  -> test the running code locally, and in a test environment if it can reach one -> clean up
+  -> test the running code locally, and remotely only if a local test is not equal -> clean up
   -> push and draft PR, if you allowed them -> STOP
 
 A finding:                      fix -> focused review -> full review.

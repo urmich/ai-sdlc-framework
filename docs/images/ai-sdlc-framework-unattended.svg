@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1804" viewBox="0 0 1800 1804" role="img" aria-labelledby="title desc">
   <title id="title">AI SDLC Framework unattended mode</title>
-  <desc id="desc">An agent runs in unattended mode, in a session started with /sdlc-unattended and a launch prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. The code is implemented, committed, tested locally with unit tests first, and independently reviewed. The running candidate is then tested locally, and in a development, test or staging environment if the agent can reach one. Test data is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys to production. Every document review repeats fixes and focused reviews until a final full review passes. In the code path, a failed local test, a code review finding or a failed test of the running candidate each lead back to a fix, a commit, local tests and a new code review. If the work changes one of the three documents, that document is reviewed on its own and then all three are reviewed together before the code review can start.</desc>
+  <desc id="desc">An agent runs in unattended mode, in a session started with /sdlc-unattended and a launch prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. The code is implemented, committed, tested locally with unit tests first, and independently reviewed. The running candidate is then tested locally if that equals the remote environment, and otherwise partly or fully in a development, test or staging environment. Test data is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys to production. Every document review repeats fixes and focused reviews until a final full review passes. In the code path, a failed local test, a code review finding or a failed test of the running candidate each lead back to a fix, a commit, local tests and a new code review. If the work changes one of the three documents, that document is reviewed on its own and then all three are reviewed together before the code review can start.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#f8f9fa"/>
@@ -169,7 +169,7 @@
   <rect x="1402" y="316" width="30" height="28" rx="14" fill="#e67700"/>
   <text x="1417" y="335" class="step">6</text>
   <text x="1576" y="351" class="box-title">Test running candidate</text>
-  <text x="1560" y="379" class="box-copy">Locally and in a test environment</text>
+  <text x="1560" y="379" class="box-copy">Locally, or remotely if needed</text>
   <text x="1560" y="402" class="box-copy">Removes what the test created</text>
   <rect x="1390" y="494" width="340" height="124" rx="20" class="release"/>
   <rect x="1402" y="506" width="30" height="28" rx="14" fill="#e67700"/>
@@ -232,7 +232,7 @@
   <rect x="1093" y="1486" width="30" height="28" rx="14" fill="#e67700"/>
   <text x="1108" y="1505" class="step">6</text>
   <text x="1257" y="1516" class="box-title">Test running candidate</text>
-  <text x="1237" y="1544" class="box-copy">Locally and in a test environment</text>
+  <text x="1237" y="1544" class="box-copy">Locally, or remotely if needed</text>
   <rect x="1449" y="1474" width="254" height="92" rx="20" class="release"/>
   <rect x="1461" y="1486" width="30" height="28" rx="14" fill="#e67700"/>
   <text x="1476" y="1505" class="step">7</text>

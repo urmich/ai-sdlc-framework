@@ -152,14 +152,14 @@ Push the branch and open a draft pull request against main.
 
 | If you allow | The run ends with |
 | --- | --- |
-| A draft PR | A draft PR that says how the code behaved when it ran, locally and in [a test environment](#how-the-running-code-is-tested) if the agent can reach one |
+| A draft PR | A draft PR that says how the code behaved [when it ran](#how-the-running-code-is-tested) |
 | A commit only | A tested and reviewed branch on your machine |
 | None of these | Tested and reviewed files that you commit yourself |
 
-Only your own messages give permission, and the agent does not assume a missing one.
-The only exception is a test environment: the agent looks for one and uses it without
-asking. To prevent that, write `Do not deploy anywhere.` The permissions also cover the fixes that the agent makes and reviews in
-this run.
+Only your own messages give permission, and the agent does not assume a missing one. The
+only exception is a test environment: if a local test is not enough, the agent looks for
+one and uses it without asking. To prevent that, write `Do not deploy anywhere.` The
+permissions also cover the fixes that the agent makes and reviews in this run.
 
 **When another agent starts the run,** the framework cannot tell. It treats the messages
 as the user's own words. That agent should therefore pass on only what its operator
@@ -250,17 +250,24 @@ review and test.
 ### How the running code is tested
 
 After the code review the agent makes its best effort to run the actual program and test it.
-It finds out by itself what is possible:
+It tests on this computer as much as possible. A local test is as good as a remote one only if
+both use the same middleware, for example the same application server and the same database in
+the same versions. The agent finds out by itself what your remote environment uses, from your
+task, the repository's documents, configuration and scripts, and the pipelines. Then it takes the
+first way that gives an equal test:
 
-1. **On this computer:** in a local environment that the repository describes, for example with
-   Docker Compose, or else the program itself, for example as a service or an installed CLI.
-2. **Then in a development, test or staging environment** that this computer reaches directly. The
-   agent looks in your task, the repository's documents, configuration and scripts, and the
-   pipelines. It deploys the reviewed code there directly from this computer.
+1. **Local:** everything runs on this computer, for example with Docker Compose, or just the
+   program if it needs nothing else. Then the agent does not test remotely.
+2. **Hybrid:** the program runs on this computer and uses only the missing part, for example the
+   database, from a development, test or staging environment that this computer reaches directly.
+3. **Remote:** the agent deploys the reviewed code to such an environment, directly from this
+   computer.
 
-Then it removes the test data that it created. The new version stays deployed, and the draft PR
-says so. If neither place is possible, the agent skips the test and goes on. The draft PR
-says that too.
+If none of them is possible, it uses the closest local test, and the draft PR says what differs. If
+nothing can run at all, it skips the test and goes on, and the draft PR says that.
+
+After the test the agent removes the test data that it created. After a deployment the new version
+stays there, and the draft PR says so.
 
 - **It uses only the sign-ins that this computer has.** It does not sign in anywhere and
   creates no accounts or cloud resources.
@@ -268,8 +275,9 @@ says that too.
   this computer cannot. The exception is a pipeline that you order in your task.
 - **It never deploys to production.** If the purpose of an environment is not clear, the agent
   does not use it. Say in your repository which one is for tests.
-- **Others may use the same environment.** If a deployment would disturb them, say so in your
-  repository or in the task.
+- **Others may use the same environment.** The agent does not change their data or the structure
+  of a shared database. If a deployment would disturb them, say so in your repository or in the
+  task. To keep a run away from remote systems, write `Test only on this computer.`
 - **STAGING in `.sdlc/config.json`** keeps [its own rules](../reference/cli.md#configuration):
   a person promotes the code to it.
 

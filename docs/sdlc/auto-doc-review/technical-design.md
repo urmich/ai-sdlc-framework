@@ -401,21 +401,26 @@ starts a new, interactive cycle.
 
 ## 9. Runtime test and cleanup
 
-After R5 the agent tests the running candidate: in a development, test or staging
-environment, or locally as a service or an installed CLI. It chooses target and
+After R5 the agent tests the running candidate, locally if that equals the remote
+environment, and otherwise in a hybrid or remote way (AC-225.5). It chooses target and
 scenario from the repository's instructions or the task, and checks access and
 permission before it sets anything up.
 
 **Finding the environment** is a judgment about documents, scripts and pipelines, so it
-is the agent's work and stands in the installed guide, not in code. The Test Plan gets a
-local case and a `DEV` case, each only if it is possible. The local case runs first, so that
-its recorded result is committed before the deployment. Both are one attempt with one report. Deployment is direct from the agent's computer, so its own access limits what a run
-can reach. A pipeline would run with other rights.
+is the agent's work and stands in the installed guide, not in code. The same applies to
+the question whether a local test equals a remote one, which depends on the middleware
+on both sides. A local and a hybrid test are a local case, because the candidate runs on
+this computer. The Test Plan gets a `DEV` case only if the candidate must be deployed. A
+local case then runs before it, so that its recorded result is committed before the
+deployment. Both are one attempt with one report. Deployment is direct from the agent's
+computer, so its own access limits what a run can reach. A pipeline would run with other
+rights.
 
 The code keeps the checks around it. `dev-authorization` needs the receipt of the launch
-prompt, passed local tests and a passed R5, and cannot be delegated. The next action asks
-for it unless the prompt forbids the deployment. After a completed or blocked attempt in every repository it
-goes on to the draft, until a new preparation starts another attempt.
+prompt, passed local tests and a passed R5, and cannot be delegated. The next action
+asks for it unless the prompt forbids the deployment. After a completed or blocked
+attempt in every repository it goes on to the draft, until a new preparation starts
+another attempt.
 
 1. **Before setup,** `pr runtime-report` stores the attempt as `Preparing` with
    cleanup `Unverified`. An interrupted run therefore leaves a record of what may
