@@ -34,6 +34,7 @@ export const validationDeclarations = {
         "T-41 F06 inert output and search arguments release captures after host completion",
         "T-41 F06 output and search stages cannot hide executable callbacks",
         "T-41 F06 separated callback markers and public launchers retain capture guards",
+        "T-41 F06 a text with the word hook is told from a call, however the agent writes it",
         "T-41 joined framework commands keep the orientation and results of other environments",
         "T-42 F06 maintenance selection requires supported capture provenance"
       ],
@@ -73,7 +74,7 @@ import { currentCycle, stagePassed } from '../src/authority.mjs';
 import { digest, fingerprint } from '../src/core.mjs';
 import { applyDecision, captureReceipt } from '../src/decisions.mjs';
 import { canonicalPath } from '../src/files.mjs';
-import { evaluateGate, gate, recordStageAdvisory } from '../src/gate.mjs';
+import { evaluateGate, gate, publicHookInvocationEvents, recordStageAdvisory } from '../src/gate.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { doctor, install, selectMaintenanceSource } from '../src/install.mjs';
 import { markDispatching, nextDeploymentSequence, prepareOperation, recordOperation } from '../src/operations.mjs';
@@ -514,6 +515,51 @@ test('T-41 F06 separated callback markers and public launchers retain capture gu
       }), { code: 'PROVENANCE' });
     }
   }
+});
+
+test('T-41 F06 a text with the word hook is told from a call, however the agent writes it', async () => {
+  const events = (toolName, command) => publicHookInvocationEvents({ toolName, cwd: process.cwd(), toolArgs: { command } });
+  const run = 'Run `sdlc test run`.';
+  const quoted = (text, escaped = "'\\''") => `'${text.replaceAll("'", escaped)}'`;
+  for (const line of [
+    'Remove it in a teardown hook.',
+    'An `after` hook removes it.',
+    "Remove it in a teardown hook, even if it's empty.",
+    'Remove it in a teardown hook (always).',
+    '| T-01 | FR-001; AC-001.1 | Removed by a teardown hook | `node --test test/a.test.mjs` | NotRun |',
+    '| `sdlc test run` | runs it; the hook only cleans up |',
+    '- [ ] The "after" hook: removes $TMPDIR & <name>, 100% of {both}',
+    '`sdlc status` shows the hook',
+  ]) for (const [toolName, command] of [
+    ['bash', `cat > docs/plan.md <<'EOF'\n${run}\n${line}\nEOF\nsdlc artifact register --input-file plan.json`],
+    ['bash', `mkdir -p docs && cat >> docs/plan.md <<'EOF'\n${line}\nEOF\nnpm test 2>&1 | tail -3; sdlc test run`],
+    ['bash', `tee docs/plan.md <<'EOF' >/dev/null\n${line} ${run}\nEOF`],
+    ['bash', `python3 - <<'EOF'\nopen('plan.md', 'a').write("""${line} ${run}""")\nEOF\nsdlc status`],
+    ['bash', `printf '%s\\n' ${quoted(line)} ${quoted(run)} > plan.md && sdlc status`],
+    ['bash', `git add -A && git commit -q -m ${quoted(line)} && sdlc status`],
+    ['bash', `git commit -m "$(cat <<'EOF'\n${line}\n\n${run}\nEOF\n)" && sdlc status`],
+    ['bash', `sdlc audit record <<'EOF'\n${JSON.stringify({ summary: line, next: run })}\nEOF`],
+    ['bash', `sdlc doc-review finalize --input-json ${quoted(JSON.stringify({ summary: line }))}`],
+    ['powershell', `@'\n${line}\n${run}\n'@ | Set-Content docs/plan.md; sdlc.exe status`],
+    ['powershell', `Set-Content -Path plan.md -Value @'\n${line}\n${run}\n'@\nsdlc status`],
+    ['powershell', `git commit -m ${quoted(line, "''")}; sdlc status`],
+    ['cmd', `git commit -m "${line.replaceAll('"', "'").replaceAll('%', '')}" & sdlc.cmd status`],
+  ]) assert.deepEqual(await events(toolName, command), [], command);
+
+  // A call does not have to name its event in the open.
+  for (const [toolName, command] of [
+    ['bash', 'sdlc hook "$EVENT"'],
+    ['bash', 'NAME=hook; sdlc $NAME $EVENT'],
+    ['bash', 'CLI=sdlc; $CLI hook $EVENT'],
+    ['bash', 'sdlc --home "$HOME/x" hook $EVENT < input.json'],
+    ['bash', "bash -c 'sdlc hook $EVENT'"],
+    ['bash', `cat > run.sh <<'EOF'\nsdlc --home /tmp/x 'hook' "$1"\nEOF\nbash run.sh "$EVENT"`],
+    ['bash', `python3 - <<'EOF'\nimport os, subprocess\nsubprocess.run(["sdlc", "hook", os.environ["EVENT"]])\nEOF`],
+    ['bash', `cat > plan.md <<'EOF'\nThe postToolUse callback runs in a hook, too (sdlc).\nEOF\nnode run.mjs`],
+    ['powershell', '& sdlc.exe hook $env:EVENT'],
+    ['powershell', "@'\nsdlc.exe hook $env:EVENT\n'@ | Invoke-Expression"],
+    ['cmd', 'sdlc.cmd hook %EVENT%'],
+  ]) assert.notEqual((await events(toolName, command)).length, 0, command);
 });
 
 test('T-41 joined framework commands keep the orientation and results of other environments', async t => {

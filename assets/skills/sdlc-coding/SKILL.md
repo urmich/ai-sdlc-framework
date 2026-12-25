@@ -43,8 +43,10 @@ with the next paragraph.
 After local success, direct the user to {{REVIEW_TOOL}}. Use that
 built-in review agent's findings rather than substituting self-review or a custom
 review skill. Introduce it naturally as the final candidate quality check before
-publication or DEV using conventional professional terminology. Resolve blocking findings through Coding; every resulting fix
-restarts unit-first local validation and `{{REVIEW_COMMAND}}`. Apply its outcome only through
+publication or DEV using conventional professional terminology. A digest of the Test
+Plan that differs only because of recorded test results is expected and needs no fix.
+Resolve blocking findings through Coding; every resulting fix restarts unit-first
+local validation and `{{REVIEW_COMMAND}}`. Apply its outcome only through
 a captured receipt-bound `review-result` decision. A clean result also records
 Review completion; the same response may grant candidate/cycle/configuration/
 target-bound DEV authorization. Before each remote

@@ -366,11 +366,18 @@ Output to a file, a substitution, an expansion, grouping and every other program
 whole command unknown. Otherwise an agent that joins `sdlc resume` and `sdlc receipt latest`
 would invalidate the orientation token that it just received, and results in DEV and STAGING.
 
-The same reader finds the shell commands that call the framework's input hooks. A document,
-message or search that only mentions a hook is not such a call: its text goes to a file, to
-a command that only handles text, or to the framework. A command that may run its text counts
-as a call if it passes `hook` as an argument, or names the framework or an input event beside
-that word. So does a command with that word that cannot be read.
+The same reader finds the shell commands that call the framework's input hooks. The word
+`hook` in a document, message, search or script is not enough, because ordinary documents
+use it, for example a Test Plan with a teardown hook and `sdlc test run`. A command can be a
+call only in one of these cases:
+
+- The shell command names one of the four input events.
+- A text has `hook` directly after the framework's launcher and its options, in any quotes.
+- `hook` is an argument outside every quoted text, beside the launcher or an expansion.
+- The command has the word `hook` and cannot be read.
+
+It is still no call if the text goes only to a command that handles text, to a commit message
+or to the framework. Every other command may run its text and counts as a call.
 
 The tokenizer output is used only to derive and compare a managed action. It is
 not later executed by the framework. Framework-owned subprocesses use

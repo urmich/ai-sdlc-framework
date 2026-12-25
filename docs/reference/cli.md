@@ -186,7 +186,11 @@ Registers one document with the role `requirements`, `test-plan` or
 
 A Git document whose IDs no test could find is refused, with the line: requirements need headings
 like `### FR-001 - Title` and conditions like `- AC-001.1: …` with the number of their
-requirement, and a Test Plan names these conditions. An approval checks this again.
+requirement, and a Test Plan names these conditions. An approval checks this again. A `warning`
+names planned tests that `sdlc test run` will not run because of their Location.
+
+The digest is that of the registered version. Later the framework writes test results into the
+Test Plan, so the digest of the file differs. That is expected and needs no new registration.
 
 Approvals need the digest. Paths inside `.git` and `.sdlc` and duplicate paths are
 refused. For a file outside the repository, use `externalPath` with an
@@ -344,7 +348,8 @@ A Test Plan row needs these values:
 | Environment | `local`, `DEV`, `STAGING` |
 | Checkpoint | `pre-review`, `review`, `post-review`, `DEV`, `STAGING` |
 | Mode | `automated`, `semi-automated`, `manual` |
-| Owner and Location | Who runs the test, and where. For STAGING they must match the configured execution contract. |
+| Owner | Who runs the test: `agent`, `user`, `provider` or `external-system`. For STAGING it must match the configured execution contract. |
+| Location | Where the test runs. `sdlc test run` runs only tests at `local`, which is this computer. For STAGING it must match the configured execution contract. |
 
 Plans with more than 100 tests are stored in separate files under the work item. A
 missing or damaged file is an evidence gap, not an empty list of tests.

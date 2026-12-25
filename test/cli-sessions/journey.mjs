@@ -21,11 +21,14 @@ const REQUIREMENTS = `# Requirements
 - AC-01.1: Core returns its input in upper case and rejects empty input.
 `;
 const CLARIFICATION = 'Empty input is a string of length zero.';
+// Ordinary words, marks and apostrophes of a Test Plan, which are no call of the framework's hooks.
 const TEST_PLAN = `# Test Plan
+
+Run \`sdlc test run\`. An \`after\` hook removes each folder (also if it's empty).
 
 | ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Command | Status |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes | test/core.test.mjs | node --test test/core.test.mjs | NotRun |
+| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes, and a teardown hook doesn't fail | test/core.test.mjs | node --test test/core.test.mjs | NotRun |
 | T-02 | local | runtime | post-review | automated | agent | local | FR-01; AC-01.1 | The program prints its input in upper case | test/run.mjs | node test/run.mjs | NotRun |
 `;
 const DESIGN = `# Technical Design
@@ -116,17 +119,29 @@ export function agent(conversation, workspace, cli) {
       yield* self.must('context ack', { token: state.orientationToken }, { stdin: true });
       return state;
     },
-    async* create(file, contents) {
-      yield cli.create(path.join(workspace.worktree, file), contents);
+    async* create(file, contents, { shellWith } = {}) {
+      const target = path.join(workspace.worktree, file);
+      const output = yield shellWith ? run(`${shell.toLowerCase() === 'powershell' ?
+        `@'\n${contents}'@ | Set-Content -Encoding ascii "${target}"` : `cat > "${target}" <<'EOF'\n${contents}EOF`}\n${shellWith}`,
+      'Write the document and register it') : cli.create(target, contents);
       // The CLI may write the platform's line endings.
       const written = await fs.readFile(path.join(workspace.worktree, file), 'utf8');
       assert.equal(written.replaceAll('\r\n', '\n'), contents);
+      return output;
     },
     register: role => self.must('artifact register', { workItemId: WORK_ITEM, role,
       repositoryId: 'primary', path: `docs/${role}.md` }, { stdin: true }),
-    async* write(role, contents) {
+    // Some models write a document with the CLI's own tool, others in the shell command that registers it.
+    async* write(role, contents, { inShell = false } = {}) {
       yield* self.must('artifact register', { workItemId: WORK_ITEM, role, repositoryId: 'primary',
         path: `docs/${role}.md`, planned: true }, { stdin: true });
+      if (inShell) {
+        const input = literal({ workItemId: WORK_ITEM, role, repositoryId: 'primary', path: `docs/${role}.md` });
+        const output = readJson(yield* self.create(`docs/${role}.md`, contents,
+          { shellWith: `echo ${input} | ${self.command('artifact register')}` }));
+        assert.equal(output.error, undefined, JSON.stringify(output.error));
+        return;
+      }
       yield* self.create(`docs/${role}.md`, contents);
       yield* self.register(role);
     },
@@ -206,7 +221,7 @@ async function* deliver(self, actor, workspace, cli) {
 
   // R2, in the background: a reviewer without a verdict does not count.
   const testPlan = { scope: 'per-doc', role: 'test-plan' };
-  yield* self.write('test-plan', TEST_PLAN);
+  yield* self.write('test-plan', TEST_PLAN, { inShell: true });
   assert.equal((yield* self.review('doc-review', testPlan, { background: true })).status, undefined);
   assert.equal((yield* self.decide({ from: 'test-design', to: 'technical-design' })).error?.code, 'PROVENANCE');
   assert.deepEqual(yield* self.review('doc-review', testPlan, { background: true }),

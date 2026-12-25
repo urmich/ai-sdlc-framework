@@ -606,7 +606,8 @@ not merely satisfy a numeric test count.
   coverage links are maintained as documents evolve. A document of a member
   repository whose identifiers no test, coverage report or review could find is
   refused when it is registered and when it is approved, with its line and the
-  right form. Nothing is dropped silently.
+  right form. Nothing is dropped silently. Registering a Test Plan also names the
+  planned local tests that the framework will not run because of their Location.
 - AC-012.5: Planned assertions, agent-evaluated evidence, or user observations
   establish the expected behavior. A broad test does not count as coverage for
   conditions it does not actually validate.

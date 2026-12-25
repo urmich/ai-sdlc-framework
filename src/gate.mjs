@@ -267,10 +267,15 @@ function onlyUsesText(shell, { bare, writes }, words, { commits = true } = {}) {
     return false;
   }
 }
-// A document, a message or a search can mention a hook without calling ours.
+// A call has `hook` as the first word after our launcher and its options, also inside a text that another program runs.
+const HOOK_CALL = new RegExp(String.raw`(?:^|[^A-Za-z0-9_.-])sdlc(?:\.(?:mjs|exe|cmd|ps1))?` +
+  String.raw`(?:[\s,"'\x60)\]]+-[\w-]+(?:(?:=|[\s,"'\x60]+)(?!hook\b)[^\s,"'\x60-][^\s,"'\x60]*)?)*[\s,"'\x60)\]]+hook(?![\w.-])`, 'iu');
+// A document, a message or a search can mention a hook without calling ours: a call also names its event.
 async function onlyMentionsHook(hook, { text, runsText, commands }) {
-  if (!FRAMEWORK_NAME.test(text) && !INPUT_HOOK_EVENTS.some(event => text.includes(event)) &&
-      !commands.some(({ bare }) => /(?:^|[\s=(])hook(?=[\s)]|$)/u.test(bare))) return true;
+  const { command: code } = hook.toolArgs;
+  if (commands.length && !INPUT_HOOK_EVENTS.some(event => code.includes(event)) && !HOOK_CALL.test(text) &&
+      !((FRAMEWORK_NAME.test(text) || /[$%]/u.test(code)) &&
+        commands.some(({ bare }) => /(?:^|[\s=(])hook(?=[\s)]|$)/u.test(bare)))) return true;
   if (runsText) return false;
   // A command that we do not know may run the text it gets.
   for (const command of commands) {

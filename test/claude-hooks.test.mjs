@@ -323,7 +323,8 @@ test('T-246 a Claude Code reviewer gives the same record however it delivers its
     await f.tool('postToolUse', 'Bash', { command }, { tool_response: { stdout: '', stderr: '' } });
   };
   await t.test('a command of the same turn writes about a hook', passesWith(async attempt => {
-    await run(`cat > plan.md <<'EOF'\nRemove the folder in a teardown hook, also after a failure.\nEOF\n${cli} status`);
+    await run(`cat > plan.md <<'EOF'\nRun \`sdlc test run\`.\n\n| ID | Expected Outcome | Implementation | Status |\n|---|---|---|---|\n` +
+      `| T-01 | An \`after\` hook removes the folder, even if it's empty | test/a.test.mjs | NotRun |\nEOF\n${cli} status`);
     await f.tool('postToolUse', 'Agent', f.input(attempt), completed(PASSED));
   }));
   await t.test('a command of the same turn calls an input hook', async () => {

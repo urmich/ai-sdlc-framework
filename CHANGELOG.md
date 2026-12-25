@@ -28,8 +28,8 @@ in progress is kept and continues in its phase.
 - A passed review could be lost when two hooks changed the records at the same moment, and
   then had to be repeated. Hooks now wait longer for each other, and read again what another
   hook was just replacing.
-- A passed review was not recorded if the agent had called `sdlc` in one command with a text
-  that mentions a hook, for example a Test Plan with a teardown hook.
+- The result of a review was not recorded if the agent had written a text with the word "hook"
+  and `sdlc` in one command, for example a Test Plan with a teardown hook.
 - Two joined commands such as `sdlc resume; sdlc receipt latest` made the orientation token
   invalid that they had just returned, and reset results in DEV and STAGING.
 - An acceptance condition with another ID than, for example, `AC-001.1` was ignored without a
@@ -47,6 +47,8 @@ in progress is kept and continues in its phase.
   Publishing a pull request still needs a hosting service.
 - A command that was started without its input could wait for it forever. It now ends, except on
   Windows, where an open input can't be told from a slow one.
+- `sdlc artifact register` names planned tests that `sdlc test run` will not run because of
+  their Location. Before, you only heard about it after the commit.
 - `sdlc audit record` finds the repository by itself if the work item has only one.
 - `sdlc init` warns if another agent has unfinished work in the same checkout, and shows how to
   create a worktree of your own.
