@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { requireThat } from '../src/core.mjs';
+import { requireThat, SdlcError } from '../src/core.mjs';
 import { sha256 } from '../packaging/standalone/archive.mjs';
 import { verifyRetainedNpmAttestation } from './verify-npm-attestation.mjs';
 
@@ -20,20 +20,25 @@ export const prCryptoFixture = Object.freeze({
   certificateIssuer: 'https://github.com/login/oauth',
 });
 
+// The server can refuse a runner for minutes, for example after many downloads from its address.
+const DOWNLOAD_WAITS = [5_000, 20_000, 60_000, 120_000];
+
 async function download(url, fetcher) {
   const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
-  requireThat(response.ok, 'HOST', `Required public crypto fixture unavailable: ${url}`);
-  return Buffer.from(await response.arrayBuffer());
+  if (response.ok) return Buffer.from(await response.arrayBuffer());
+  throw Object.assign(new SdlcError('HOST', `Required public crypto fixture unavailable (HTTP ${response.status}): ${url}`),
+    { retryAfterMs: Number(response.headers?.get('retry-after')) * 1000 });
 }
 
-/** The server is sometimes busy, so a failed download is repeated. Wrong bytes are not. */
-export async function fetchPinnedFixture(pin, fetcher = fetch, { attempts = 4, sleep = delay } = {}) {
+/** Repeats a failed download, after the time that the server names or a growing one. Wrong bytes are never repeated. */
+export async function fetchPinnedFixture(pin, fetcher = fetch, { sleep = delay } = {}) {
   let bytes;
-  for (let attempt = 1; !bytes; attempt++) {
-    try { bytes = await download(pin.url, fetcher); }
+  for (const wait of [...DOWNLOAD_WAITS, null]) {
+    try { bytes = await download(pin.url, fetcher); break; }
     catch (error) {
-      if (attempt === attempts) throw error;
-      await sleep(2000 * attempt);
+      if (wait === null) throw error;
+      console.error(`${error.message}; trying again`);
+      await sleep(Math.min(Math.max(wait, error.retryAfterMs || 0), DOWNLOAD_WAITS.at(-1)));
     }
   }
   requireThat(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024 && sha256(bytes) === pin.sha256,
