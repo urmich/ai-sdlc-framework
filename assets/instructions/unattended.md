@@ -133,22 +133,25 @@ tests, mocks and CI status do not count for this. Choose the target and scenario
 repository instructions or the work item.
 
 **Find the environment yourself** before you write the Test Plan. Nobody has to name
-one in the launch prompt. Take the first of these that works:
+one in the launch prompt. Plan up to two cases at Level `runtime` for the same behavior:
 
-1. **A development or test environment that this computer reaches directly.** Look for
-   it in the prompt, the repository's documents, `.sdlc/config.json`, deployment
-   scripts, and pipeline and infrastructure files.
-2. **A local environment that the repository describes,** for example with Docker
-   Compose, a dev container or an emulator.
-3. **The program itself on this computer:** a local service, an installed CLI, or a
-   small program that uses a library.
-4. **None.** Many projects have nothing that can run here. Say so in the Test Plan and
-   go on.
+1. **A local `post-review` case,** if the repository describes a local environment, for
+   example with Docker Compose, a dev container or an emulator. Otherwise run the program
+   itself on this computer: a local service, an installed CLI, or a small program that uses
+   a library.
+2. **A `DEV` case,** if this computer directly reaches a development, test or staging
+   environment. Look for one in the prompt, the repository's documents,
+   `.sdlc/config.json`, deployment scripts, and pipeline and infrastructure files. The
+   case is called `DEV` whatever the repository calls the environment.
+
+Many projects have neither. Then plan no such case, say so in the Test Plan and go on.
 
 This test never stops the run. Do not wait or ask for an environment, and do not repair
 one. If it does not answer, or a deployment fails for a reason outside the candidate,
-try once more and then take the next entry of the list. If nothing works, report the
-attempt as `Blocked` with its reason and continue with the draft.
+try once more and go on with the other case. If a planned local environment does not
+start, run the program itself without a change to the Test Plan, and give the result in
+the reason of the attempt. If nothing works, report the attempt as `Blocked` with its
+reason and continue with the draft.
 
 Rules for an environment outside this computer:
 
@@ -164,35 +167,28 @@ Rules for an environment outside this computer:
 - Check the direct access with a read-only command and the sign-ins on this computer. Do
   not sign in, ask for credentials, or create accounts, paid resources or environments.
 
-In the Test Plan these cases have Level `runtime`. Plan a `DEV` case for an environment
-outside this computer, whatever the repository calls it, and a local `post-review` case
-for the same behavior if entry 2 or 3 is possible.
+Then test the reviewed candidate. Both cases are one attempt with one report at its end:
 
-Then test the reviewed candidate:
-
-1. Verify access and authority. If either is missing, do not start that case, and take
-   the next entry of the list. For a DEV case record `dev-authorization` with the launch
-   prompt.
+1. Verify access and authority. If either is missing, do not start that case.
 2. Before setup can create anything, run `sdlc pr runtime-report` with
    `attempt.status: "Preparing"` and `cleanup.status: "Unverified"`.
-3. Run a local case with `sdlc test run --test ID --artifact PATH`, where PATH is
-   the file under test. For a DEV case note what is deployed there, deploy the
+3. Run the local case first, with `sdlc test run --test ID --artifact PATH`, where PATH
+   is the file under test. If commits are authorized, commit the results that the
+   framework recorded in the Test Plan now, before a DEV deployment, so that nothing
+   stays uncommitted: DEV evidence belongs to the deployed commit.
+4. For the DEV case record `dev-authorization` with the launch prompt. Deploy the
    candidate directly, check that this version is running, and test it. Other people
    may use the environment: change nothing that the case does not need. Recording a
    pass in DEV needs a supported evidence adapter. Without one, give the result in the
    reason of the attempt.
-4. Always clean up what the test created, also after a blocked or partial setup,
-   and nothing else. Leave the candidate deployed only where the repository expects
-   that. Otherwise restore the earlier version, or say in the draft that it is still
-   deployed. Verify the cleanup and report it with `cleanup.settles` set to the
-   preparation's ID. If a report returns `unresolvedCleanupReportId`, carry it along;
-   clear it only with `cleanup.resolves`, `status: "Passed"` and no `attempt`, in the
-   member that owns it, after verifying the removal.
-
-If commits are authorized, commit the results that the framework recorded in the
-Test Plan after the last local test and before the draft, so that nothing stays
-uncommitted. Do it before a DEV deployment, not after it: DEV evidence belongs to
-the deployed commit, so report results in DEV in the draft instead.
+5. Always clean up what the test created, such as test data, also after a blocked or
+   partial setup, and nothing else. Do not restore an earlier version in a shared
+   environment, because it could replace the work of others. Say in the draft that the
+   candidate is still deployed there. Verify the cleanup.
+6. Report the attempt with `cleanup.settles` set to the preparation's ID. If a report
+   returns `unresolvedCleanupReportId`, carry it along; clear it only with
+   `cleanup.resolves`, `status: "Passed"` and no `attempt`, in the member that owns it,
+   after verifying the removal.
 
 After an interruption, query `sdlc pr runtime-report` with only `repositoryId`
 and settle the open cleanup first.

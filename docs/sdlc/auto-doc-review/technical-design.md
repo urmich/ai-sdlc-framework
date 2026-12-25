@@ -408,13 +408,13 @@ permission before it sets anything up.
 
 **Finding the environment** is a judgment about documents, scripts and pipelines, so it
 is the agent's work and stands in the installed guide, not in code. The Test Plan gets a
-`DEV` case for the environment and a local case as a fallback, or neither if nothing can
-run. Deployment is direct from the agent's computer, so its own access limits what a run
+local case and a `DEV` case, each only if it is possible. The local case runs first, so that
+its recorded result is committed before the deployment. Both are one attempt with one report. Deployment is direct from the agent's computer, so its own access limits what a run
 can reach. A pipeline would run with other rights.
 
 The code keeps the checks around it. `dev-authorization` needs the receipt of the launch
 prompt, passed local tests and a passed R5, and cannot be delegated. The next action asks
-for it unless the prompt forbids the deployment. After a completed or blocked attempt it
+for it unless the prompt forbids the deployment. After a completed or blocked attempt in every repository it
 goes on to the draft, until a new preparation starts another attempt.
 
 1. **Before setup,** `pr runtime-report` stores the attempt as `Preparing` with
@@ -458,8 +458,8 @@ candidate, code review, runtime test, cleanup and provider checks all match the 
 request. It approves and merges nothing.
 
 **Repeated permission.** After a fix in the same run, the launch prompt can
-authorize the push again, and cover the DEV test. The remote, branch, target and scope must
-be the same and the new candidate must have passed R5. Any other reuse of a receipt
+authorize the push again, and cover the DEV test, also in another environment if the first
+one did not answer. The remote, branch and scope must be the same and the new candidate must have passed R5. Any other reuse of a receipt
 is refused.
 
 ## 11. Recovery and guidance

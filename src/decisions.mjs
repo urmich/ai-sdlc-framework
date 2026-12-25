@@ -364,8 +364,9 @@ async function validateCycleDecision(kind, effect, tx, store) {
     'STAGING result includes a test outside the effective STAGING execution plan');
   }
 }
-// An unattended run may have only one user input: its launch prompt. After a fix, that prompt still covers the same DEV target or the
-// branch push it named, but only for the current automatic candidate and with every other term unchanged. Returns what
+// An unattended run may have only one user input: its launch prompt. After a fix, that prompt still covers the DEV test or the branch
+// push it named, but only for the current automatic candidate and with every other term unchanged. The agent finds the
+// environment itself, so the DEV target may differ, for example if the first one did not answer. Returns what
 // makes the new decision distinct; every other reuse of a receipt stays an ID conflict.
 function repeatedUnattendedGrant(existing, receipt, kind, effect, tx, clock) {
   if (existing?.kind !== kind || !effect || receipt.source !== 'userPromptSubmitted') return null;
@@ -375,8 +376,12 @@ function repeatedUnattendedGrant(existing, receipt, kind, effect, tx, clock) {
     const terms = value => digest(Object.fromEntries(Object.entries(value).filter(([key]) => !varying.includes(key))));
     return terms(existing.effect) === terms(effect);
   };
-  if (kind === 'dev-authorization') return effect.cycleId === cycle.id && existing.effect.cycleId !== cycle.id &&
-    sameTerms(['cycleId', 'candidateDigest', 'testSpecDigest']) ? { cycleId: cycle.id } : null;
+  if (kind === 'dev-authorization') {
+    const otherTarget = effect.target !== existing.effect.target;
+    return effect.cycleId === cycle.id && (otherTarget || existing.effect.cycleId !== cycle.id) &&
+      sameTerms(['cycleId', 'candidateDigest', 'testSpecDigest', 'target']) ?
+      { cycleId: cycle.id, ...(otherTarget ? { target: effect.target } : {}) } : null;
+  }
   if (kind === 'permission' && effect.grant === 'push') return effect.sourceRevision &&
     effect.sourceRevision !== existing.effect.sourceRevision && sameTerms(['sourceRevision']) &&
     cycle.sources.some(source => source.revision === effect.sourceRevision) &&

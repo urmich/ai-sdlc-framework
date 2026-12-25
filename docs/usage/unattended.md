@@ -152,7 +152,7 @@ Push the branch and open a draft pull request against main.
 
 | If you allow | The run ends with |
 | --- | --- |
-| A draft PR | A draft PR that says how the code behaved when it ran, in [a test environment](#how-the-running-code-is-tested) or locally |
+| A draft PR | A draft PR that says how the code behaved when it ran, locally and in [a test environment](#how-the-running-code-is-tested) if the agent can reach one |
 | A commit only | A tested and reviewed branch on your machine |
 | None of these | Tested and reviewed files that you commit yourself |
 
@@ -250,16 +250,17 @@ review and test.
 ### How the running code is tested
 
 After the code review the agent makes its best effort to run the actual program and test it.
-It looks for a place by itself and takes the first one that works:
+It finds out by itself what is possible:
 
-1. **A development, test or staging environment** that this computer reaches directly. The
+1. **On this computer:** in a local environment that the repository describes, for example with
+   Docker Compose, or else the program itself, for example as a service or an installed CLI.
+2. **Then in a development, test or staging environment** that this computer reaches directly. The
    agent looks in your task, the repository's documents, configuration and scripts, and the
    pipelines. It deploys the reviewed code there directly from this computer.
-2. **A local environment** that the repository describes, for example with Docker Compose.
-3. **The program itself** on this computer, for example as a service or an installed CLI.
 
-Then it removes what the test created. If none of these is possible, it skips the test and
-goes on. The draft PR says so.
+Then it removes the test data that it created. The new version stays deployed, and the draft PR
+says so. If neither place is possible, the agent skips the test and goes on. The draft PR
+says that too.
 
 - **It uses only the sign-ins that this computer has.** It does not sign in anywhere and
   creates no accounts or cloud resources.

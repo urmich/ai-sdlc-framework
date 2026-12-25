@@ -38,7 +38,8 @@ one cannot be recorded.
 In unattended mode, name every `Implementation` and `Command` now, before the
 code exists, because changing them during Coding requires new document reviews.
 Plan at least one case at Level `runtime` against the actual runnable candidate,
-with its target, prerequisites, expected behavior and cleanup.
+with its target, prerequisites, expected behavior and cleanup. In unattended mode the
+guide says how to find the target, and that a project where nothing can run needs no such case.
 Add necessary new scenarios whenever discovered, without writing their code yet.
 
 Read `sdlc/templates/pr-coverage.md`. Once the canonical Requirements and Test

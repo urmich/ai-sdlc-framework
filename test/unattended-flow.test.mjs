@@ -79,6 +79,7 @@ import { prepareOperation } from '../src/operations.mjs';
 import { preparePrDescription, requirePrDescriptionAtomicContract } from '../src/pr-description.mjs';
 import { preparePr } from '../src/pr.mjs';
 import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
+import { runtimeAttemptEnded } from '../src/runtime-validation.mjs';
 import { Store } from '../src/store.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
 import { startCycle } from '../src/validation.mjs';
@@ -570,7 +571,7 @@ test('T-238 an unattended run tests the candidate in the DEV environment that th
   await assert.rejects(() => fixtureBuild(f, cycle), { code: 'GATE' });
   await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'dev-authorization', effect: devAuthorization(),
     delegated: true }), { code: 'AUTHORITY' });
-  assert.match(await next(), /unless the captured request forbids it, record dev-authorization.*deploy directly from this computer without a pipeline.*If this computer cannot reach the environment, run a local case instead\. If nothing can run here, report the attempt as Blocked and continue\./u);
+  assert.match(await next(), /unless the captured request forbids it, record dev-authorization.*deploy directly from this computer without a pipeline.*Run and commit the planned local cases before it\. If nothing can run here, report the attempt as Blocked and continue\./u);
 
   const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
     { repositoryId: 'primary', attempt, cleanup });
@@ -581,7 +582,7 @@ test('T-238 an unattended run tests the candidate in the DEV environment that th
     await decide('dev-authorization', devAuthorization());
     const preparation = await report({ status: 'Preparing', reason: 'Deploying the candidate to dev-target.' },
       { status: 'Unverified', reason: 'The DEV deployment has not been cleaned up yet.' });
-    assert.match(await next(), /^Within the authorized DEV attempt/u);
+    assert.match(await next(), /^Within the authorized DEV attempt.*deploy it directly from this computer without a pipeline/u);
     f.clock.advance(1000);
     const built = await fixtureArtifact(f, cycle, await fixtureBuild(f, cycle, { correlationKey: `${name}-build` }),
       { artifactId: `${name}-package` });
@@ -598,10 +599,21 @@ test('T-238 an unattended run tests the candidate in the DEV environment that th
   const unreachable = await report({ status: 'Blocked', reason: 'This computer cannot reach dev-target.' }, { status: 'NotNeeded' });
   assert.equal(unreachable.testingStatus, 'Blocked');
   assert.match(await next(), /^Recover or attempt runtime testing.*create or update the authorized draft with the outcome and reason even if testing failed or was blocked/u);
+  // The attempt of another repository says nothing about this one.
+  const { records } = await f.store.load(f.workItemId);
+  assert.equal(runtimeAttemptEnded(cycle, records), true);
+  assert.equal(runtimeAttemptEnded({ ...cycle, sources: [...cycle.sources, { repositoryId: 'engine' }] }, records), false);
   const { body } = await run(f, ['pr', 'description-prepare'], { workItemId: f.workItemId, repositoryId: 'primary',
     sourceRevision: await f.runGit('rev-parse', 'HEAD'), class: 'pr-create', draft: true, body: 'Adds the core component.',
     runtimeReportId: unreachable.runtimeReport.id });
   assert.match(body, /Runtime testing: Blocked\*\* - This computer cannot reach dev-target\./u);
+
+  // If the first environment did not answer, the same prompt covers another one, once for each target.
+  await decide('dev-authorization', devAuthorization());
+  const other = { ...devAuthorization(), target: 'other-target' };
+  const second = await decide('dev-authorization', other);
+  assert.equal(second.event.effect.target, 'other-target');
+  assert.equal((await decide('dev-authorization', other)).event.id, second.event.id);
 
   const failed = await testInDev('first', { status: 'failed', expectedMet: false });
   assert.equal(failed.settled.testingStatus, 'Failed');
@@ -615,7 +627,7 @@ test('T-238 an unattended run tests the candidate in the DEV environment that th
   const push = await pushAction(f, command);
   await assert.rejects(() => decide('permission', pushPermission(push)), { code: 'ID_CONFLICT' });
   assert.equal((await review('candidate')).passKind, 'full');
-  await assert.rejects(() => decide('dev-authorization', { ...devAuthorization(), target: 'other-target' }), { code: 'ID_CONFLICT' });
+  await assert.rejects(() => decide('dev-authorization', { ...devAuthorization(), configDigest: digest('other configuration') }), { code: 'ID_CONFLICT' });
   await assert.rejects(() => decide('permission', { ...pushPermission(push), force: true }), { code: 'ID_CONFLICT' });
   const passed = await testInDev('second');
   await acknowledgeContext(f.store, { ...actor, cwd: f.repo, token: (await recover(f)).orientationToken });

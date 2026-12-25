@@ -10,8 +10,8 @@ in progress is kept and continues in its phase.
 - **An unattended run finds a test environment by itself.** It looks in the task and the
   repository for a development, test or staging environment that this computer can reach,
   deploys the reviewed code there directly, without a pipeline, and tests it. Until now you had to name the environment.
-  Without one it tests locally, for example with Docker Compose. If nothing can run, it goes on
-  and the draft says so. It never deploys to production. To prevent a deployment,
+  Before that it runs the code locally, for example with Docker Compose. If nothing can run, it goes on
+  and the draft says so. The new version stays deployed in the test environment. It never deploys to production. To prevent a deployment,
   write `Do not deploy anywhere.` See
   [How the running code is tested](docs/usage/unattended.md#how-the-running-code-is-tested).
 

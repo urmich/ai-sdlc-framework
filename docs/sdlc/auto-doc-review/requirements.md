@@ -197,11 +197,11 @@ run and an agent complete it.
   to go on, and the text of a skill. The record holds the message as the user typed it.
 - AC-225.5: An unattended run finds an environment for the test of the running
   candidate by itself, and tests there without a further question. This is an exception
-  to core FR-034. The guidance directs the agent to use the first that works:
-  a development, test or staging environment named in the launch prompt, the
-  repository's documents and configuration, its scripts or its pipelines; a local
-  environment that the repository describes, such as Docker Compose; the program itself
-  on this computer.
+  to core FR-034. The guidance directs the agent to run the candidate on this
+  computer, in a local environment that the repository describes, such as Docker Compose,
+  or as the program itself, and then in a development, test or staging environment
+  named in the launch prompt, the repository's documents and configuration, its scripts
+  or its pipelines. Each of the two is used only if it is possible.
   - **Direct access only.** The agent checks with a read-only command that this computer
     reaches the environment with its own sign-ins, and deploys directly from this
     computer. It starts no pipeline or workflow for it, because that can reach other
@@ -212,12 +212,15 @@ run and an agent complete it.
   - **Order and authority.** The deployment follows the local tests and a passing
     candidate review. It is bound to the launch prompt, and recorded as DEV whatever the
     name of the environment. A delegated decision does not authorize it.
+  - **Shared environments.** The agent removes only the test data that it created. It does
+    not restore an earlier version, and the draft says that the candidate is still deployed.
   - **Best effort.** If nothing can run, the agent records why and continues with the
     authorized draft. The next action does not send the run back to DEV.
 - AC-225.6: In an automatic validation cycle, the same captured prompt can
   authorize the push and the DEV test again after a fix, for the current
-  candidate only. The candidate must pass Review first, and the remote, refs, DEV
-  target, configuration, scope and lifetime must be those already granted. Any
+  candidate only. The candidate must pass Review first, and the remote, refs,
+  configuration, scope and lifetime must be those already granted. The DEV target may
+  differ, because the agent finds it itself (AC-225.5). Any
   other reuse of a receipt, and every reuse in an interactive session, is refused.
 - AC-225.7: The installed package is sufficient to reach the authorized draft. It
   prepares the exact PR description offline. Without a trusted host that verifies

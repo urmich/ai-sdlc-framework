@@ -228,6 +228,15 @@ export function latestRuntimeDraftReport(records, repositoryId) {
   return latest ? { ...latest, id: latest.runtimeReport.id } : null;
 }
 
+/** A finished or blocked attempt never sends an unattended run back to DEV, because without an adapter the DEV case itself
+ * cannot pass. Each repository reports its own attempt, and another attempt starts with a new preparation. */
+export function runtimeAttemptEnded(cycle, records) {
+  return cycle.sources.every(({ repositoryId }) => {
+    const report = latestRuntimeDraftReport(records, repositoryId);
+    return report?.cycleId === cycle.id && ['Completed', 'Blocked'].includes(report.runtimeReport.attempt.status);
+  });
+}
+
 export function runtimeDraftReviewMatches(report, review) {
   return Boolean(review && report?.runtimeReport.reviewId === review.id &&
     Date.parse(report.observedAt) >= Date.parse(review.finalizedAt));

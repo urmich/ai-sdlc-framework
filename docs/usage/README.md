@@ -10,7 +10,7 @@ Requirements, Test Plan, Technical Design, Coding, local tests and review.
 | How it starts | You describe the task in a session | The first message of the session starts with `/sdlc-unattended` |
 | Who approves each phase | You | An independent review of each document |
 | Who reviews the code | The built-in review of your agent CLI, and you confirm the result | An independent reviewer |
-| Who tests the running code | The agent, when you permit it | The agent: in a test environment that it can reach, or locally |
+| Who tests the running code | The agent, when you permit it | The agent: locally, and in a test environment if it can reach one |
 | Where it stops | Where you decide | At a draft PR, if you allowed one |
 | Who merges and deploys to production | You | You |
 
