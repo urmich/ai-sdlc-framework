@@ -220,7 +220,8 @@ passing evidence reference. `ChangesRequired` cannot become `Passed` on the same
 unchanged cycle without a scoped override. The passing result is Review
 completion, and the same response may authorize the next push, PR, or DEV action.
 {{REVIEW_NOTE}}
-Local success does not authorize DEV-specific builds, deployment or tests.
+Local success does not authorize DEV-specific builds, deployment or tests. In
+unattended mode its guide replaces this rule.
 After user completion/DEV authorization for this candidate, perform that attempt
 without per-job prompts: select/build a matching artifact, deploy, then test.
 Check implicit pipeline stages and push-triggered deployments. A test from the

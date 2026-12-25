@@ -364,7 +364,7 @@ async function validateCycleDecision(kind, effect, tx, store) {
     'STAGING result includes a test outside the effective STAGING execution plan');
   }
 }
-// An unattended run may have only one user input: its launch prompt. After a fix, that prompt still covers the DEV target or the
+// An unattended run may have only one user input: its launch prompt. After a fix, that prompt still covers the same DEV target or the
 // branch push it named, but only for the current automatic candidate and with every other term unchanged. Returns what
 // makes the new decision distinct; every other reuse of a receipt stays an ID conflict.
 function repeatedUnattendedGrant(existing, receipt, kind, effect, tx, clock) {

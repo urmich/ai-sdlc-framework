@@ -10,9 +10,9 @@ Requirements, Test Plan, Technical Design, Coding, local tests and review.
 | How it starts | You describe the task in a session | The first message of the session starts with `/sdlc-unattended` |
 | Who approves each phase | You | An independent review of each document |
 | Who reviews the code | The built-in review of your agent CLI, and you confirm the result | An independent reviewer |
-| Who tests the running code | The agent, when you permit it | The agent: locally, or in DEV if you allowed it |
+| Who tests the running code | The agent, when you permit it | The agent: in a test environment that it can reach, or locally |
 | Where it stops | Where you decide | At a draft PR, if you allowed one |
-| Who merges and deploys beyond DEV | You | You |
+| Who merges and deploys to production | You | You |
 
 Work attended when you want to shape the result as it develops. Work unattended when
 the task is small, clear and can wait for your review.
@@ -71,7 +71,7 @@ test failed or could not run. Before you merge, you can ask the agent for a sign
 checks the review, the tests, open cleanup and your provider's checks. A sign-off needs
 a [provider adapter](../integrations/README.md).
 
-DEV, STAGING and PROD are separate steps with separate permissions. STAGING is tested by
+In an attended session DEV, STAGING and PROD are separate steps with separate permissions. STAGING is tested by
 the owner and in the place that your repository configured, and needs your
 confirmation. For PROD the framework only gives a recommendation.
 

@@ -1293,7 +1293,8 @@ For work requiring remote DEV validation, the framework must treat artifact
 preparation, deployment, and testing as a separate user-authorized step after
 successful local testing and current candidate Review, and before Staging.
 Once authorized, the framework drives that attempt using the configured pipelines
-and Test Plan. A PR is not a prerequisite unless the configured
+and Test Plan. In [unattended mode](../auto-doc-review/requirements.md) AC-225.5
+takes the place of this separate authorization. A PR is not a prerequisite unless the configured
 environment/pipeline policy requires one.
 
 **Definition of Done**

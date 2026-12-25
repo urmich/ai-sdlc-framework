@@ -152,14 +152,13 @@ Push the branch and open a draft pull request against main.
 
 | If you allow | The run ends with |
 | --- | --- |
-| A draft PR | A draft PR that says how the code behaved when it ran locally |
-| A draft PR and a deployment to a named DEV environment | A draft PR that says how it behaved in DEV |
+| A draft PR | A draft PR that says how the code behaved when it ran, in [a test environment](#how-the-running-code-is-tested) or locally |
 | A commit only | A tested and reviewed branch on your machine |
 | None of these | Tested and reviewed files that you commit yourself |
 
 Only your own messages give permission, and the agent does not assume a missing one.
-Name a DEV environment exactly, for example `Deploy the reviewed code to reports-dev and
-test it there.` The permissions also cover the fixes that the agent makes and reviews in
+The only exception is a test environment: the agent looks for one and uses it without
+asking. To prevent that, write `Do not deploy anywhere.` The permissions also cover the fixes that the agent makes and reviews in
 this run.
 
 **When another agent starts the run,** the framework cannot tell. It treats the messages
@@ -250,18 +249,36 @@ review and test.
 
 ### How the running code is tested
 
-After the code review the agent runs the actual program: a local service, an installed
-CLI, or a deployment in DEV if you allowed one. Then it removes what the test
-created.
+After the code review the agent makes its best effort to run the actual program and test it.
+It looks for a place by itself and takes the first one that works:
 
-If the test cannot run, or fails for a reason outside the change, the draft PR still
-opens and says so. It also lists anything that could not be removed. Failed local tests
-are different: they never lead to a draft.
+1. **A development, test or staging environment** that this computer reaches directly. The
+   agent looks in your task, the repository's documents, configuration and scripts, and the
+   pipelines. It deploys the reviewed code there directly from this computer.
+2. **A local environment** that the repository describes, for example with Docker Compose.
+3. **The program itself** on this computer, for example as a service or an installed CLI.
 
-The framework can confirm a DEV deployment only through a
+Then it removes what the test created. If none of these is possible, it skips the test and
+goes on. The draft PR says so.
+
+- **It uses only the sign-ins that this computer has.** It does not sign in anywhere and
+  creates no accounts or cloud resources.
+- **It does not deploy through a pipeline,** because a pipeline can reach environments that
+  this computer cannot. The exception is a pipeline that you order in your task.
+- **It never deploys to production.** If the purpose of an environment is not clear, the agent
+  does not use it. Say in your repository which one is for tests.
+- **Others may use the same environment.** If a deployment would disturb them, say so in your
+  repository or in the task.
+- **STAGING in `.sdlc/config.json`** keeps [its own rules](../reference/cli.md#configuration):
+  a person promotes the code to it.
+
+A test that cannot run, or that fails for a reason outside the change, never stops the draft.
+The draft also lists anything that could not be removed. If the test finds an error in the new
+code, the agent fixes it first. Failed local tests never lead to a draft.
+
+The framework can confirm a deployment only through a
 [provider adapter](../integrations/provider-adapters.md). Without one, the draft gives
-the agent's own account and marks the test as `Unverified`. STAGING and PROD always wait
-for a person.
+the agent's own account and marks the test as `Unverified`.
 
 ### How the draft is opened
 

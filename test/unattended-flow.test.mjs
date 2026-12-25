@@ -24,7 +24,7 @@ export const validationDeclarations = {
       "parents": []
     }]},
     {"id": "T-238", "selectors": [{
-      "name": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
+      "name": "T-238 an unattended run tests the candidate in the DEV environment that the repository names",
       "parents": []
     }, {
       "name": "T-238 an interactive DEV or push decision does not carry over to a new candidate",
@@ -42,7 +42,7 @@ export const validationDeclarations = {
       "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
       "T-237 a commit that adds only recorded results keeps the code review",
       "T-237 the code review works with a local folder as origin",
-      "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
+      "T-238 an unattended run tests the candidate in the DEV environment that the repository names",
       "T-238 an interactive DEV or push decision does not carry over to a new candidate",
       "T-239 a specification changed during Coding is reviewed alone and with the others before the code review"
     ],
@@ -57,7 +57,7 @@ export const validationDeclarations = {
     {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-237 a commit that adds only recorded results keeps the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-237 the code review works with a local folder as origin", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-238 an unattended run tests the candidate in the DEV environment that the repository names", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-238 an interactive DEV or push decision does not carry over to a new candidate", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
@@ -529,10 +529,10 @@ test('T-237 the code review works with a local folder as origin', async t => {
   }
 });
 
-test('T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that', async t => {
+test('T-238 an unattended run tests the candidate in the DEV environment that the repository names', async t => {
   const f = await worktreeFixture(t);
   await start(f);
-  const input = 'Implement the core component. Commit your work, push feature/fixture to origin, deploy it to our DEV environment dev-target, test it there, then open a draft PR against main.';
+  const input = 'Implement the core component. Commit your work, push feature/fixture to origin, then open a draft PR against main.';
   const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input });
   await init(f);
   await recover(f);
@@ -561,7 +561,8 @@ test('T-238 an unattended run tests the candidate in DEV when its launch prompt 
   await commit('Fix the failing local test');
   let cycle = await validate('Fix the failing local test');
 
-  // Neither local success nor a delegated review opens DEV. The user's launch prompt does, after the code review passes.
+  // Only the repository's configuration names dev-target. Neither local success nor a delegated review opens it. The launch
+  // prompt of an unattended run does, after the code review passes.
   const devAuthorization = () => ({ cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
     testSpecDigest: cycle.testSpecDigest, configDigest, target: 'dev-target', completedStage: 'review' });
   await assert.rejects(() => decide('dev-authorization', devAuthorization()), { code: 'EVIDENCE' });
@@ -569,18 +570,18 @@ test('T-238 an unattended run tests the candidate in DEV when its launch prompt 
   await assert.rejects(() => fixtureBuild(f, cycle), { code: 'GATE' });
   await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'dev-authorization', effect: devAuthorization(),
     delegated: true }), { code: 'AUTHORITY' });
-  assert.match(await next(), /if the captured request authorizes that DEV target, record dev-authorization.*otherwise report it as Blocked/u);
+  assert.match(await next(), /unless the captured request forbids it, record dev-authorization.*deploy directly from this computer without a pipeline.*If this computer cannot reach the environment, run a local case instead\. If nothing can run here, report the attempt as Blocked and continue\./u);
 
   const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
     { repositoryId: 'primary', attempt, cleanup });
   const command = 'git push --no-follow-tags --no-recurse-submodules origin refs/heads/feature/fixture:refs/heads/feature/fixture';
   const testInDev = async (name, outcome) => {
-    // A DEV pipeline can build from the pushed branch, so the prompt must also cover a push of each reviewed candidate.
+    // The draft needs a push of each reviewed candidate, which the same prompt also covers.
     await decide('permission', pushPermission(await pushAction(f, command)));
     await decide('dev-authorization', devAuthorization());
-    assert.match(await next(), /^Within the authorized DEV attempt/u);
     const preparation = await report({ status: 'Preparing', reason: 'Deploying the candidate to dev-target.' },
       { status: 'Unverified', reason: 'The DEV deployment has not been cleaned up yet.' });
+    assert.match(await next(), /^Within the authorized DEV attempt/u);
     f.clock.advance(1000);
     const built = await fixtureArtifact(f, cycle, await fixtureBuild(f, cycle, { correlationKey: `${name}-build` }),
       { artifactId: `${name}-package` });
@@ -593,6 +594,15 @@ test('T-238 an unattended run tests the candidate in DEV when its launch prompt 
     return { deployment, settled: await report({ status: 'Completed' },
       { status: 'Passed', settles: preparation.runtimeReport.id }) };
   };
+  // An environment that cannot be reached does not hold the draft, and the run is not sent back to DEV.
+  const unreachable = await report({ status: 'Blocked', reason: 'This computer cannot reach dev-target.' }, { status: 'NotNeeded' });
+  assert.equal(unreachable.testingStatus, 'Blocked');
+  assert.match(await next(), /^Recover or attempt runtime testing.*create or update the authorized draft with the outcome and reason even if testing failed or was blocked/u);
+  const { body } = await run(f, ['pr', 'description-prepare'], { workItemId: f.workItemId, repositoryId: 'primary',
+    sourceRevision: await f.runGit('rev-parse', 'HEAD'), class: 'pr-create', draft: true, body: 'Adds the core component.',
+    runtimeReportId: unreachable.runtimeReport.id });
+  assert.match(body, /Runtime testing: Blocked\*\* - This computer cannot reach dev-target\./u);
+
   const failed = await testInDev('first', { status: 'failed', expectedMet: false });
   assert.equal(failed.settled.testingStatus, 'Failed');
   assert.match(await next(), /^Testing the running candidate failed\..*fix the affected code, design and Test Plan before the draft/u);

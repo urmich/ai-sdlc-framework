@@ -157,8 +157,8 @@ user input or widening any permission.
   based on it. This is checked when the decision is prepared and again when it is
   applied. Coding needs current passes of both the Technical Design and all three
   documents.
-- AC-224.4: The mode grants no push, pull request, merge, policy exception, deployment
-  or skipped test. A document review never counts as the code review.
+- AC-224.4: The mode grants no push, pull request, merge, policy exception or skipped
+  test, and no deployment except the test deployment of AC-225.5. A document review never counts as the code review.
 
 ## FR-225: Guidance and documentation
 
@@ -195,12 +195,25 @@ run and an agent complete it.
   launching agent passes on only what its operator permitted. Text that the agent CLI
   writes itself is not user input: an answer in place of an absent person, a reminder
   to go on, and the text of a skill. The record holds the message as the user typed it.
-- AC-225.5: The launch prompt can also authorize deploying and testing the
-  reviewed candidate at an exact DEV target. Local success, a passing review or a
-  delegated decision does not. Next actions, startup and installed guidance, the
-  guide and the diagram name DEV as a place to test the running candidate. Without
-  that permission the DEV test is reported as blocked and the authorized draft
-  still proceeds. An unattended run does not go beyond DEV.
+- AC-225.5: An unattended run finds an environment for the test of the running
+  candidate by itself, and tests there without a further question. This is an exception
+  to core FR-034. The guidance directs the agent to use the first that works:
+  a development, test or staging environment named in the launch prompt, the
+  repository's documents and configuration, its scripts or its pipelines; a local
+  environment that the repository describes, such as Docker Compose; the program itself
+  on this computer.
+  - **Direct access only.** The agent checks with a read-only command that this computer
+    reaches the environment with its own sign-ins, and deploys directly from this
+    computer. It starts no pipeline or workflow for it, because that can reach other
+    environments, unless the launch prompt itself orders that pipeline.
+  - **Never** production or an environment of unclear purpose, and no new accounts or
+    cloud resources. A prompt or repository that forbids the deployment is respected. A
+    STAGING environment in `.sdlc/config.json` keeps its own rules.
+  - **Order and authority.** The deployment follows the local tests and a passing
+    candidate review. It is bound to the launch prompt, and recorded as DEV whatever the
+    name of the environment. A delegated decision does not authorize it.
+  - **Best effort.** If nothing can run, the agent records why and continues with the
+    authorized draft. The next action does not send the run back to DEV.
 - AC-225.6: In an automatic validation cycle, the same captured prompt can
   authorize the push and the DEV test again after a fix, for the current
   candidate only. The candidate must pass Review first, and the remote, refs, DEV
@@ -270,7 +283,8 @@ available. The authorized draft follows even if that is not possible.
 **Definition of Done**
 
 - AC-228.1: The agent takes the runtime and scenario from the repository's instructions,
-  the task or another authoritative source. It verifies access and permission first
+  the task or another authoritative source. AC-225.5 says which environments an
+  unattended run may use. It verifies access and permission first
   and tests representative behavior of the running candidate. A local service, an
   installed CLI or an isolated runtime can qualify. Unit tests, mocks and CI status
   cannot.

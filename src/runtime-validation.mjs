@@ -103,7 +103,8 @@ export function evaluateRuntimeValidation(cycle, records, clock = Date, preparat
   const review = qualifyingRuntimeReview(cycle, records, clock);
   const outcomes = tests.map(test => runtimeOutcome(cycle, records, test, review, clock, preparation));
   const gaps = outcomes.filter(outcome => outcome.code);
-  return gaps.length ? { ready: false, gaps } : {
+  const passed = outcomes.filter(outcome => outcome.evidenceId).map(outcome => outcome.testId);
+  return gaps.length ? { ready: false, gaps, ...(passed.length ? { passed } : {}) } : {
     ready: true, gaps, evidenceDigest: digest({ review: review?.id ?? null, outcomes }),
   };
 }
@@ -407,8 +408,8 @@ export function renderRuntimeDraftReport(cycle, records, {
     testingStatus = validation?.ready ? 'Passed' :
       validation?.gaps.some(gap => gap.code === 'RUNTIME_FAILED') ? 'Failed' : 'Unverified';
     const proofDetail = validation?.ready ? 'Current runtime evidence passed for this candidate.' :
-      validation ? validation.gaps.slice(0, 3).map(gap =>
-        `${gap.testId ? `${gap.testId}: ` : ''}${gap.message}`).join('; ') :
+      validation ? [...(validation.passed ? [`Passed: ${validation.passed.slice(0, 3).join(', ')}`] : []),
+        ...validation.gaps.slice(0, 3).map(gap => `${gap.testId ? `${gap.testId}: ` : ''}${gap.message}`)].join('; ') :
         'No matching verified runtime evidence for this committed candidate.';
     testingReason = [proofDetail, reportedAttempt].filter(Boolean).join(' ');
   }

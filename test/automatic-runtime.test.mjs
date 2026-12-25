@@ -399,6 +399,14 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
         { ...record, passKind: 'focused' } : record);
     assert.equal(evaluateRuntimeValidation(reviewCycle, focused, f.clock).gaps[0].code,
       'RUNTIME_REVIEW_ORDER', 'Runtime execution after only a focused pass cannot qualify');
+    // Without a provider adapter a DEV case has no proof. The draft then still says which local case passed.
+    const withDev = { ...reviewCycle, tests: [...cycleTests(reviewCycle), { ...cycleTests(reviewCycle)
+      .find(test => test.id === 'T-runtime'), id: 'T-dev', environment: 'DEV', checkpoint: 'DEV', location: 'dev-host' }] };
+    const unconfirmed = renderRuntimeDraftReport(withDev, state.records, { repositoryId: 'primary', sourceRevision,
+      candidateCurrent: true, attempt: { status: 'Completed', reason: 'The candidate also answered in reports-dev.' },
+      cleanup: { status: 'Passed' } }, f.clock);
+    assert.equal(unconfirmed.runtimeReady, false);
+    assert.match(unconfirmed.section, /^\*\*Runtime testing: Unverified\*\* - Passed: T-runtime; T-dev: .*The candidate also answered in reports-dev\.$/mu);
     const passed = await persistReport(completed, successCleanup);
     assert.equal(passed.sourceRevision, sourceRevision);
     assert.equal(passed.testingStatus, 'Passed');

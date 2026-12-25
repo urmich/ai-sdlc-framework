@@ -374,9 +374,13 @@ export function nextAction(state, clock = Date, {
   if (cycle.automaticReview) {
     if (failedRuntimeAttempt(cycle, records, clock))
       return 'Testing the running candidate failed. Verify cleanup and diagnose the failure. If the candidate is at fault, fix the affected code, design and Test Plan before the draft, commit if authorized, then repeat unit-first local tests, candidate Review and this test. If it cannot be fixed in this run or the candidate is not at fault, create or update the authorized draft with the failure and its reason, then stop.';
-    const dev = !hasDev || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
+    // A finished or blocked attempt never sends the run back to DEV, because without an adapter the DEV case itself cannot
+    // pass. Another attempt starts with a new preparation.
+    const attempted = records.some(record => record.type === 'runtime-draft-report' && record.cycleId === cycle.id &&
+      ['Completed', 'Blocked'].includes(record.runtimeReport.attempt.status));
+    const dev = !hasDev || attempted || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
       'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests. ' :
-      'The Test Plan has a DEV test: if the captured request authorizes that DEV target, record dev-authorization for this candidate and run it, otherwise report it as Blocked. ';
+      'The Test Plan has a DEV test: unless the captured request forbids it, record dev-authorization for this candidate with that request, deploy directly from this computer without a pipeline, and run the test. If this computer cannot reach the environment, run a local case instead. If nothing can run here, report the attempt as Blocked and continue. ';
     return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --test ID --artifact PATH\` for a local case), commit recorded local results if commits are authorized (this keeps the Review), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
   }
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');

@@ -401,10 +401,21 @@ starts a new, interactive cycle.
 
 ## 9. Runtime test and cleanup
 
-After R5 the agent tests the running candidate: a local service, an installed CLI
-or, if the launch prompt allows it, an exact DEV target. It chooses target and
+After R5 the agent tests the running candidate: in a development, test or staging
+environment, or locally as a service or an installed CLI. It chooses target and
 scenario from the repository's instructions or the task, and checks access and
 permission before it sets anything up.
+
+**Finding the environment** is a judgment about documents, scripts and pipelines, so it
+is the agent's work and stands in the installed guide, not in code. The Test Plan gets a
+`DEV` case for the environment and a local case as a fallback, or neither if nothing can
+run. Deployment is direct from the agent's computer, so its own access limits what a run
+can reach. A pipeline would run with other rights.
+
+The code keeps the checks around it. `dev-authorization` needs the receipt of the launch
+prompt, passed local tests and a passed R5, and cannot be delegated. The next action asks
+for it unless the prompt forbids the deployment. After a completed or blocked attempt it
+goes on to the draft, until a new preparation starts another attempt.
 
 1. **Before setup,** `pr runtime-report` stores the attempt as `Preparing` with
    cleanup `Unverified`. An interrupted run therefore leaves a record of what may
@@ -447,7 +458,7 @@ candidate, code review, runtime test, cleanup and provider checks all match the 
 request. It approves and merges nothing.
 
 **Repeated permission.** After a fix in the same run, the launch prompt can
-authorize the push and the DEV test again. The remote, branch, target and scope must
+authorize the push again, and cover the DEV test. The remote, branch, target and scope must
 be the same and the new candidate must have passed R5. Any other reuse of a receipt
 is refused.
 

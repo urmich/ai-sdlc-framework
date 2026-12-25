@@ -18,7 +18,7 @@ Use `pre-review` for tests required before `{{REVIEW_COMMAND}}`, `review` for th
 checkpoint itself, `post-review` for later local workflow observations, and
 `DEV`/`STAGING` for environment-bound tests. After every fix: full required
 pre-Review local unit suite, then all other required pre-Review local tests.
-DEV work waits for separate current-candidate user authorization.
+DEV work waits for separate current-candidate user authorization, except in unattended mode.
 STAGING owner and authorized location come from the environment contract,
 independent of test mode.
 

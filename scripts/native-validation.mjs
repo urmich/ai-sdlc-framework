@@ -86,7 +86,7 @@ const slowTestSeconds = new Map([
   ['test/auto-doc-review.test.mjs',
     'T-223 final 3-document cross-review loop and transition to coding', 19],
   ['test/unattended-flow.test.mjs',
-    'T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that', 18],
+    'T-238 an unattended run tests the candidate in the DEV environment that the repository names', 18],
   ['test/public-readiness-ci.test.mjs',
     'T-PRD015 actual pinned Go, Python schema and static validators execute valid and invalid owned inputs', 18],
   ['test/github-host-authority.test.mjs',

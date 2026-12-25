@@ -36,12 +36,12 @@ In [unattended mode](../usage/unattended.md), independent reviews take the place
 your approvals and of the built-in review, and the run ends at a draft pull request:
 
 ```text
-/sdlc-unattended + the task, with permission to push, open a draft PR and perhaps deploy to DEV
+/sdlc-unattended + the task, with permission to push and open a draft PR
   -> Requirements -- independent review --> Test Plan
   -- independent review --> Technical Design
   -- independent review, then review of all three documents --> Coding
   -> local tests, unit tests first -> independent code review
-  -> test the running code locally, or in DEV if you allowed it -> clean up
+  -> test the running code in a test environment it can reach, or locally -> clean up
   -> push and draft PR, if you allowed them -> STOP
 
 A finding:                      fix -> focused review -> full review.
