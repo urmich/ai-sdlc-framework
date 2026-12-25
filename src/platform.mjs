@@ -167,6 +167,104 @@ export function commandWords(shell, command) {
   return null;
 }
 
+const shellSyntax = ({ comment = '(?!)', document = '(?!)', quoted, escape = '(?!)', join, plain }) => new RegExp(
+  `(?<comment>${comment})|(?<document>${document})|` +
+  `(?<redirect><<<|&>>?|>\\||>>|[<>]&?)[ \\t]*(?<target>(?:${quoted}|${escape}|${plain})+)|` +
+  `(?<join>${join})|(?<quoted>${quoted})|(?<escape>${escape})|(?<plain>[^\\S\\r\\n]+|${plain})`, 'uy');
+const COMMENT = String.raw`(?<![^\s;|&(])#[^\r\n]*`;
+const SHELL_SYNTAX = {
+  bash: shellSyntax({ comment: COMMENT,
+    document: String.raw`<<(?<tabs>-?)[ \t]*(?:'(?<literal>[^'\r\n]+)'|"(?<alsoLiteral>[^"\r\n]+)"|(?<expanded>[\w-]+))`,
+    quoted: String.raw`"(?:\\[\s\S]|[^"\\])*"|'[^']*'`, escape: String.raw`\\(?:\r\n|[\s\S])`,
+    join: String.raw`\|\||&&|\|&?|[;&]|\r?\n`, plain: String.raw`[^\s"'\\;|&<>]+` }),
+  powershell: shellSyntax({ comment: COMMENT,
+    quoted: "@'\\r?\\n[\\s\\S]*?\\r?\\n'@|@\"\\r?\\n[\\s\\S]*?\\r?\\n\"@|\"(?:`[\\s\\S]|\"\"|[^\"`\u2018-\u201f])*\"|'(?:''|[^'\u2018-\u201f])*'",
+    escape: '`(?:\\r\\n|[\\s\\S])',
+    // A single "&" calls the command after it, and curly quotes are quotes too.
+    join: String.raw`\|\||&&|[|;]|\r?\n`, plain: "(?:(?!&&)[^\\s\"'`;|<>\u2018-\u201f])+" }),
+  cmd: shellSyntax({ quoted: '"[^"]*"', join: String.raw`\|\||&&|[|&]|\r?\n`, plain: String.raw`[^\s"|&<>]+` }),
+};
+
+// Whether the shell runs a command inside this text.
+const runsCommand = (shell, text) => shell === 'powershell' ? /\$\(/u.test(text.replace(/`[\s\S]/gu, '')) :
+  shell === 'bash' && /`|[$<>]\(/u.test(text.replace(/\\[\s\S]/gu, ''));
+
+function hereDocument(command, start, { tabs, delimiter }) {
+  for (let at = start; at < command.length;) {
+    const next = command.indexOf('\n', at);
+    const end = next < 0 ? command.length : next;
+    const line = command.slice(at, end).replace(/\r$/u, '');
+    if ((tabs ? line.replace(/^\t+/u, '') : line) === delimiter) return { text: command.slice(start, at), end: end + 1 };
+    at = end + 1;
+  }
+  return null;
+}
+
+/**
+ * Splits a shell command into its pipelines, or returns null if it cannot be read. Of each pipeline: its `text`
+ * without comments, whether the shell `runsText` that it quotes, and its commands. A command has its `code` without
+ * redirections and with neutral text in quotes, its `bare` code without that text, and `writes` if its output
+ * goes to a file.
+ */
+export function shellPipelines(shell, command) {
+  const syntax = SHELL_SYNTAX[shell];
+  if (!syntax || typeof command !== 'string') return null;
+  const pipelines = [];
+  let pipeline;
+  let current;
+  let documents = [];
+  const startCommand = () => pipeline.commands.push(current = { code: '', bare: '', writes: false });
+  const startPipeline = () => {
+    pipelines.push(pipeline = { text: '', runsText: false, commands: [] });
+    startCommand();
+  };
+  startPipeline();
+  for (let at = 0; at < command.length;) {
+    syntax.lastIndex = at;
+    const match = syntax.exec(command);
+    if (!match) return null;
+    at = syntax.lastIndex;
+    const { comment, document, redirect, target, join, quoted, escape, plain } = match.groups;
+    if (comment !== undefined) continue;
+    if (join !== undefined) {
+      for (const { owner, ...rest } of /\n/u.test(join) ? documents.splice(0) : []) {
+        const body = hereDocument(command, at, rest);
+        if (!body) return null;
+        owner.text += `\n${body.text}`;
+        owner.runsText ||= !rest.literal && runsCommand(shell, body.text);
+        at = body.end;
+      }
+      if (/^\|&?$/u.test(join)) {
+        pipeline.text += join;
+        startCommand();
+      } else if (current.code.trim() || pipeline.commands.length === 1) startPipeline();
+      continue;
+    }
+    pipeline.text += match[0];
+    if (document !== undefined) {
+      const { tabs, literal, alsoLiteral, expanded } = match.groups;
+      documents.push({ owner: pipeline, tabs: Boolean(tabs), literal: expanded === undefined,
+        delimiter: literal ?? alsoLiteral ?? expanded });
+    } else if (redirect !== undefined) {
+      // The number of a stream belongs to the redirection.
+      for (const key of ['code', 'bare']) current[key] = current[key].replace(/(^|\s)(?:\d|\*)$/u, '$1');
+      current.writes ||= redirect.includes('>') && !(redirect.endsWith('&') && /^[\d-]$/u.test(target)) &&
+        !/^(?:\/dev\/null|\$null|nul)$/iu.test(target);
+      pipeline.runsText ||= runsCommand(shell, match[0]);
+    } else if (quoted !== undefined) {
+      const mark = quoted.startsWith('@') ? quoted[1] : quoted[0];
+      const text = quoted.startsWith('@') ? quoted.slice(2, -2).replaceAll(mark, ' ') : quoted.slice(1, -1);
+      current.code += mark + text.replace(mark === "'" ? /[;|&<>`$\r\n]/gu : /[;|&<>\r\n]/gu, ' ') + mark;
+      current.bare += text === 'hook' ? text : '""';
+      pipeline.runsText ||= mark === '"' && runsCommand(shell, text);
+    } else if (!escape?.endsWith('\n')) {
+      current.code += escape ?? plain;
+      current.bare += escape ?? plain;
+    }
+  }
+  return documents.length ? null : pipelines.filter(({ text }) => text.trim());
+}
+
 export function isWindowsDevicePath(value) {
   if (typeof value !== 'string') return false;
   return /^\\\\[?.]\\/u.test(value.replaceAll('/', '\\'));

@@ -221,9 +221,9 @@ async function reviewFixture(t, command = '/sdlc-unattended') {
   f.input = (attempt, extra) => ({ description: 'Independent review', subagent_type: 'code-reviewer',
     prompt: attempt.dispatchPlan.prompt, ...extra });
   f.finalize = (attempt, { status: outcome = 'Passed', findingsCount = 0, model = 'session-default', effort = 'session-default',
-    modelConfirmed = false, fallbackUsed = false, ...extra } = {}) =>
+    modelConfirmed = false, fallbackUsed = false, ...extra } = {}, options) =>
     finalizeDocReview(f.store, { ...actor, attemptId: attempt.attemptId, status: outcome, findingsCount, summary: 'Verdict',
-      effectiveModel: model, effectiveReasoningEffort: effort, modelConfirmed, fallbackUsed, ...extra });
+      effectiveModel: model, effectiveReasoningEffort: effort, modelConfirmed, fallbackUsed, ...extra }, options);
   return f;
 }
 const PASSED = JSON.stringify({ verdict: 'Passed', findingsCount: 0, findings: [] });
@@ -316,6 +316,24 @@ test('T-246 a Claude Code reviewer gives the same record however it delivers its
     await whileReplaced(() => f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('r1')));
     await whileReplaced(() => f.submit(notification('r1', { result: PASSED })));
   }));
+
+  const cli = `node "${path.join(f.home, 'sdlc', 'bin', 'sdlc.mjs')}"`;
+  const run = async command => {
+    await f.tool('gate', 'Bash', { command });
+    await f.tool('postToolUse', 'Bash', { command }, { tool_response: { stdout: '', stderr: '' } });
+  };
+  await t.test('a command of the same turn writes about a hook', passesWith(async attempt => {
+    await run(`cat > plan.md <<'EOF'\nRemove the folder in a teardown hook, also after a failure.\nEOF\n${cli} status`);
+    await f.tool('postToolUse', 'Agent', f.input(attempt), completed(PASSED));
+  }));
+  await t.test('a command of the same turn calls an input hook', async () => {
+    const attempt = await f.prepare();
+    await run(`echo '{}' | ${cli} hook postToolUse`);
+    await f.tool('postToolUse', 'Agent', f.input(attempt), completed(PASSED));
+    await assert.rejects(() => f.finalize(attempt, {}, { requireObservedVerdict: true }),
+      { code: 'PROVENANCE', message: /calls the input hooks .* until the turn ends/u });
+    await f.call('agentStop', { hook_event_name: 'Stop' });
+  });
 
   await t.test('a reviewer without a verdict is blocked', async () => {
     for (const [id, end] of [['e1', { result: 'I had a look and it is fine.' }], ['e2', { status: 'killed', summary: 'Agent was stopped' }]]) {

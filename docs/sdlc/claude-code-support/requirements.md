@@ -60,7 +60,7 @@ no person wrote. Only the first kind may approve anything.
   user approves in plan mode. The instructions tell the agent to ask in an ordinary
   message, and to use an approved plan as input for the Requirements.
 - AC-234.3: While the agent itself calls the framework's input hook through a shell, a
-  receipt gets no credit.
+  receipt gets no credit. A document or message that only mentions a hook is no such call.
 - AC-234.4: A receipt belongs to one home. An approval given in one host does not count
   in the other.
 

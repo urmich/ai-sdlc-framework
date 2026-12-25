@@ -1008,7 +1008,7 @@ originating phase or during any later phase.
   directs a session to look for other unfinished work or changes before it creates
   or switches a branch, and to use its own linked worktree if it finds any or
   cannot tell. Starting a work item in such a checkout returns a warning that
-  names the other work, whichever agent CLI started it. It refuses nothing,
+  names the other work, committed or not, whichever agent CLI started it. It refuses nothing,
   because the other work can be the user's own.
 
 **Source:** S-07, S-11, S-22, S-25, S-44.

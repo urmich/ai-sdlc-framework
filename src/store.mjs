@@ -253,9 +253,9 @@ async function otherWork(store, metadata, member, workItemId) {
   if (!names.length) return [];
   const { loadConfig } = await import('./artifacts.mjs');
   const { defaultBranch, remote = 'origin' } = await loadConfig(metadata, member.repositoryId);
-  // What the default branch holds is history. Without a known one, that is what is committed here.
+  // What the default branch holds is history. A commit here is none, so without a known branch its usual names count.
   const history = [...defaultBranch ? [defaultBranch.replace('refs/heads/', `refs/remotes/${remote}/`), defaultBranch] : [],
-    `refs/remotes/${remote}/HEAD`, 'HEAD'];
+    ...['HEAD', 'main', 'master'].map(name => `refs/remotes/${remote}/${name}`), 'refs/heads/main', 'refs/heads/master'];
   let known = [];
   for (const ref of history) {
     if (!await git(member.root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], { optional: true })) continue;

@@ -34,6 +34,7 @@ export const validationDeclarations = {
         "T-41 F06 inert output and search arguments release captures after host completion",
         "T-41 F06 output and search stages cannot hide executable callbacks",
         "T-41 F06 separated callback markers and public launchers retain capture guards",
+        "T-41 joined framework commands keep the orientation and results of other environments",
         "T-42 F06 maintenance selection requires supported capture provenance"
       ],
       "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
@@ -76,7 +77,7 @@ import { evaluateGate, gate, recordStageAdvisory } from '../src/gate.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { doctor, install, selectMaintenanceSource } from '../src/install.mjs';
 import { markDispatching, nextDeploymentSequence, prepareOperation, recordOperation } from '../src/operations.mjs';
-import { resume } from '../src/recovery.mjs';
+import { acknowledgeContext, resume } from '../src/recovery.mjs';
 import { recordArtifact, startCycle } from '../src/validation.mjs';
 import { recordFixtureTest as recordTest } from './helpers.mjs';
 import { readTarGzip } from '../packaging/standalone/archive.mjs';
@@ -394,6 +395,15 @@ test('T-41 F06 inert output and search arguments release captures after host com
       ['cmd', 'echo sdlc hook'],
       ['cmd', 'type src\\gate.mjs | findstr "sdlc hook"'],
       ['cmd', 'echo sdlc.cmd hook postToolUse | find "sdlc hook"'],
+      ['cmd', 'git commit -m "Add a teardown hook" & sdlc.cmd status'],
+      ['bash', `cat > docs/sdlc/plan.md <<'EOF'\nRemove the folder in a teardown hook, also\nif the test's "body" fails.\nEOF\n` +
+        `node "${entry}" artifact register --input-file input.json`],
+      ['bash', `node "${entry}" audit record > result.json <<EOF\n{"summary":"adds a teardown hook"}\nEOF`],
+      ['bash', `echo '{"summary":"adds a teardown hook; it\'\\\'\'s new"}' | node "${entry}" audit record > result.json`],
+      ['bash', `git add -A && git commit -m "$(cat <<'EOF'\nAdd a teardown hook, too\nEOF\n)" && node "${entry}" status`],
+      ['bash', `node --test --test-name-pattern "teardown hook" 2>&1 | tail -5; node "${entry}" status`],
+      ['bash', `# Don't forget the teardown hook\ngit add plan.md && node "${entry}" status`],
+      ['powershell', "@'\nRemove the folder in the test\u2019s teardown hook, too.\n'@ | Set-Content plan.md; sdlc.exe status"],
     ]) {
       const request = { sessionId: f.sessionId, cwd: f.repo,
         toolName, toolArgs: { command } };
@@ -437,6 +447,17 @@ test('T-41 F06 output and search stages cannot hide executable callbacks', async
       ['cmd', `echo plain | sdlc.cmd hook ${event} | findstr "sdlc hook"`],
       ['powershell', 'Write-Output "sdlc hook" | unknown-wrapper'],
       ['bash', `echo "$(sdlc hook ${event})"`],
+      ['bash', `cat > run.sh <<'EOF'\nsdlc hook ${event}\nEOF\nbash run.sh`],
+      ['bash', `bash <<'EOF'\nsdlc hook ${event}\nEOF`],
+      ['bash', `cat <<EOF\n$(sdlc hook ${event})\nEOF`],
+      ['bash', `cat <(sdlc hook ${event})`],
+      ['bash', `CLI="node sdlc.mjs"; $CLI hook ${event}`],
+      ['bash', `echo hook | xargs -I% sdlc % ${event}`],
+      ['bash', `echo it # it's\nsdlc hook ${event} # it's`],
+      ['bash', `echo \\" ; sdlc hook ${event} ; echo \\"`],
+      ['bash', `echo $'\\'' ; sdlc hook ${event} #'`],
+      ['powershell', `@'\nsdlc.exe hook ${event}\n'@ | Invoke-Expression`],
+      ['powershell', `Write-Output '\u2019; sdlc.exe hook ${event}; Write-Output \u2018'`],
     ]) {
       const f = await fixture(t);
       const request = { sessionId: f.sessionId, cwd: f.repo,
@@ -493,6 +514,54 @@ test('T-41 F06 separated callback markers and public launchers retain capture gu
       }), { code: 'PROVENANCE' });
     }
   }
+});
+
+test('T-41 joined framework commands keep the orientation and results of other environments', async t => {
+  const f = await coding(await fixture(t));
+  await startCycle(f.store, { workItemId: f.workItemId, cause: 'Test joined commands' });
+  const sdlc = `node "${entry}"`;
+  const run = async (toolName, command) => {
+    const { orientationToken } = await resume(f.store, { cwd: f.repo, sessionId: f.sessionId });
+    const request = { sessionId: f.sessionId, cwd: f.repo, toolName, toolArgs: { command } };
+    const decision = await gate(f.store, request);
+    await handleHook(f.store, 'postToolUse', { ...request, toolResult: { resultType: 'success', textResultForLlm: '' } });
+    const { records, checkpoint } = await f.store.load(f.workItemId);
+    const kept = currentCycle(records, checkpoint).step !== 'environment-unmanaged-uncertain';
+    if (kept) await acknowledgeContext(f.store, { cwd: f.repo, sessionId: f.sessionId, token: orientationToken });
+    else await assert.rejects(acknowledgeContext(f.store, { cwd: f.repo, sessionId: f.sessionId, token: orientationToken }),
+      { code: 'STALE' }, command);
+    return { kept, decision };
+  };
+  for (const [toolName, command] of [
+    ['bash', `${sdlc} resume; ${sdlc} receipt latest`],
+    ['bash', `cd "${f.repo}" && ${sdlc} status --human && echo --- && git status --short`],
+    ['bash', `${sdlc} status 2>/dev/null | grep -E '"(phase|step)"' | sort`],
+    ['bash', `${sdlc} artifact register <<'EOF'\n{"role":"requirements"}\nEOF`],
+    ['bash', `echo '{"summary":"done"}' | ${sdlc} audit record`],
+    ['bash', `# Where are we?\ngit status --short\ngit log -3 --oneline`],
+    ['powershell', `& ${sdlc} resume; & ${sdlc} receipt latest`],
+    ['powershell', `@'\n{"summary":"done"}\n'@ | ${sdlc} audit record | Select-Object -First 5`],
+    ['cmd', `${sdlc} status & git status --short`],
+  ]) {
+    const { kept, decision } = await run(toolName, command);
+    assert.equal(kept, true, command);
+    if (toolName === 'bash' && command.includes(sdlc)) assert.deepEqual(decision, {}, command);
+  }
+  // Every other part makes the whole command unknown, as it is alone.
+  for (const [toolName, command] of [
+    ['bash', `${sdlc} status; node deploy.mjs`],
+    ['bash', `${sdlc} status | bash`],
+    ['bash', `${sdlc} status > status.json`],
+    ['bash', `${sdlc} status "$(node deploy.mjs)"`],
+    ['bash', `${sdlc} status --session "$SESSION"; ls`],
+    ['bash', `${sdlc} status <<EOF\n$(node deploy.mjs)\nEOF`],
+    ['bash', `${sdlc} receipt capture; ${sdlc} status`],
+    ['bash', `cd elsewhere && node bin/sdlc.mjs status`],
+    ['bash', `git status; git push`],
+    ['bash', `${sdlc} status | sort -o status.txt`],
+    ['powershell', `${sdlc} status; Invoke-Expression 'deploy'`],
+    ['cmd', `${sdlc} status & deploy.cmd`],
+  ]) assert.equal((await run(toolName, command)).kept, false, command);
 });
 
 test('T-41 F06 advisory receipt capture cannot acquire managed authority', async t => {

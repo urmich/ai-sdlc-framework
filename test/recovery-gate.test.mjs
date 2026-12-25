@@ -503,6 +503,11 @@ test('T-19 initialization names unfinished work of another home that shares the 
   await f.runGit('commit', '-qm', 'Finish the second task');
   const third = await fixture(t, { initialize: false });
   assert.match((await init('third', third)).warning, /unfinished work: second\. /u);
+  // Without a known default branch its usual names count, and a commit elsewhere is no history.
+  await f.runGit('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+  assert.match((await init('third', third)).warning, /unfinished work: second\. /u);
+  for (const ref of ['refs/remotes/origin/main', 'refs/heads/main']) await f.runGit('update-ref', '-d', ref);
+  assert.match((await init('third', third)).warning, /unfinished work: second\. /u);
   await f.runGit('update-ref', 'refs/remotes/origin/main', 'HEAD');
   assert.equal((await init('third', third)).warning, undefined);
 

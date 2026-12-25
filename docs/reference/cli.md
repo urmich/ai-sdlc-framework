@@ -359,9 +359,9 @@ sdlc test run --work-item wi-example
 takes no result from its caller. The commands come from the `Command` column of the
 registered Test Plan:
 
-| ID | Level | Checkpoint | Mode | Owner | Location | Implementation | Command |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| T-01 | unit | pre-review | automated | agent | local | test/csv.test.mjs | `node --test test/csv.test.mjs` |
+| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected Outcome | Implementation | Command | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| T-01 | FR-001 | AC-001.1 | local | unit | pre-review | automated | agent | local | Every row has a comma between its values | test/csv.test.mjs | `node --test test/csv.test.mjs` | NotRun |
 
 | Option | Meaning |
 | --- | --- |

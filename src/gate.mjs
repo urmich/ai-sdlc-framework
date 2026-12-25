@@ -28,6 +28,7 @@ import {
   powerShellWords,
   repositoryRelativePath,
   sameNativePath,
+  shellPipelines,
   shellWords,
   withinNativePath,
   cmdWords,
@@ -43,10 +44,11 @@ export function isReadOnlyReviewTask(hook) {
 }
 const EDIT_TOOLS = new Set(['edit', 'create', 'apply_patch', 'str_replace_editor']);
 const SHELL_TOOLS = new Set(SHELL_FAMILIES);
-const INERT_LITERAL_SHELL_COMMANDS = {
-  bash: new Set(['echo', 'printf', 'cat', 'grep']),
+// They only read, print or filter text.
+const TEXT_COMMANDS = {
+  bash: new Set(['echo', 'printf', 'cat', 'grep', 'rg', 'head', 'tail', 'wc', 'cut', 'tr', 'sort', 'jq']),
   powershell: new Set(['write-output', 'write-host', 'get-content', 'select-string',
-    'echo', 'write', 'cat', 'gc', 'type', 'sls']),
+    'echo', 'write', 'cat', 'gc', 'type', 'sls', 'select-object', 'measure-object', 'convertfrom-json', 'out-string']),
   cmd: new Set(['echo', 'type', 'find', 'find.exe', 'findstr', 'findstr.exe']),
 };
 const FRAMEWORK_ENTRY = fileURLToPath(new URL('../bin/sdlc.mjs', import.meta.url));
@@ -243,43 +245,40 @@ async function inputHookInvocationEvent(hook, words) {
     return undefined;
   }
 }
-function inertLiteralShellCommand(shell, fragment, quoted) {
-  if (/[(){}]/u.test(fragment.replace(quoted, ''))) return false;
-  // Project quoted separators only to parse literal argv, never shell authority.
-  const literal = fragment.replace(quoted, value => value.replace(/[;|&<>\r\n]/gu, ' '));
-  const words = commandWords(shell, literal);
-  if (!words?.length) return false;
-  const executable = shell === 'bash' ? words[0] : words[0].toLowerCase();
-  if (INERT_LITERAL_SHELL_COMMANDS[shell].has(executable)) return true;
+const FRAMEWORK_NAME = /(?:^|[^A-Za-z0-9_.-])sdlc(?:\.(?:mjs|exe|cmd|ps1))?(?=[^A-Za-z0-9_.-]|$)(?![\\/]\S)/iu;
+async function joinedWords(hook, { code, bare }) {
+  // PowerShell prints a text that stands alone.
+  if (hook.toolName === 'powershell' && bare.trim() === '""') return ['write-output', code.trim()];
+  return commandWords(hook.toolName, code.trim()) ?? await powershellCanonicalFrameworkWords(hook, code);
+}
+const isTextCommand = (shell, words) => TEXT_COMMANDS[shell].has(shell === 'bash' ? words[0] : words[0].toLowerCase()) &&
+  !(['rg', 'sort'].includes(words[0]) && words.some(word => /^(?:-[A-Za-z]*o|--(?:o|pre|compress))/u.test(word)));
+function onlyUsesText(shell, { bare, writes }, words, { commits = true } = {}) {
+  if (!words?.length || writes || /[(){}]/u.test(bare)) return false;
+  if (isTextCommand(shell, words)) return true;
   try {
     const invocation = gitInvocation(words);
-    if (invocation?.operation === 'commit') {
+    if (commits && invocation?.operation === 'commit') {
       requireIndexOnlyCommit(invocation.args);
       return true;
     }
-    return Boolean(invocation?.operation && unboundReadOnlyShell(words));
+    return unboundReadOnlyShell(words);
   } catch {
     return false;
   }
 }
-function onlyInertLiteralShellCommands(shell, command) {
-  const quoted = shell === 'cmd' ? /"[^"]*"/gu :
-    shell === 'powershell' ? /"(?:`[\s\S]|""|[^"`])*"|'(?:''|[^'])*'/gu :
-      /"(?:\\[\s\S]|[^"\\])*"|'[^']*'/gu;
-  const separators = shell === 'cmd' ? /[|&<>\r\n]/u : /[;|&<>\r\n]/u;
-  const tokens = command.match(new RegExp(
-    `${quoted.source}|[^"'${shell === 'cmd' ? '' : ';'}|&<>\\r\\n]+|[${shell === 'cmd' ? '' : ';'}|&<>\\r\\n]`,
-    'gu'));
-  if (!tokens || tokens.join('') !== command) return false;
-  let fragment = '';
-  for (const token of tokens) {
-    if (token.length === 1 && separators.test(token)) {
-      if (/[<>]/u.test(token) || !inertLiteralShellCommand(shell, fragment, quoted)) return false;
-      fragment = '';
-    } else fragment += token;
+// A document, a message or a search can mention a hook without calling ours.
+async function onlyMentionsHook(hook, { text, runsText, commands }) {
+  if (!FRAMEWORK_NAME.test(text) && !INPUT_HOOK_EVENTS.some(event => text.includes(event)) &&
+      !commands.some(({ bare }) => /(?:^|[\s=(])hook(?=[\s)]|$)/u.test(bare))) return true;
+  if (runsText) return false;
+  // A command that we do not know may run the text it gets.
+  for (const command of commands) {
+    const words = await joinedWords(hook, command);
+    if (!onlyUsesText(hook.toolName, command, words) &&
+        (!words || await inputHookInvocationEvent(hook, words) !== null)) return false;
   }
-  // An opaque pipeline consumer may evaluate upstream literal output as code.
-  return inertLiteralShellCommand(shell, fragment, quoted);
+  return true;
 }
 export async function publicHookInvocationEvents(hook) {
   if (!SHELL_TOOLS.has(hook.toolName)) return [];
@@ -289,20 +288,48 @@ export async function publicHookInvocationEvents(hook) {
     const event = await inputHookInvocationEvent(hook, words);
     if (event !== undefined) return event ? [event] : [];
   }
-  if (typeof command !== 'string' ||
-      !/(?:^|[^A-Za-z0-9_.-])sdlc(?:\.(?:mjs|exe|cmd|ps1))?(?=[^A-Za-z0-9_.-]|$)/iu
-        .test(command) || onlyInertLiteralShellCommands(hook.toolName, command)) return [];
+  if (typeof command !== 'string' || !FRAMEWORK_NAME.test(command)) return [];
+  const mentionsHook = text => /(?:^|[^A-Za-z0-9_.-])hook(?=[^A-Za-z0-9_.-]|$)/u.test(text);
   const events = [];
-  // Literal fragments identify callbacks, never authorize an opaque shell command.
-  for (const fragment of command.split(/[;|&<>\r\n]/u)) {
-    if (!/(?:^|[^A-Za-z0-9_.-])hook(?=[^A-Za-z0-9_.-]|$)/u.test(fragment)) continue;
-    const fragmentWords = commandWords(hook.toolName, `sdlc ${fragment.trim()}`)?.slice(1);
-    const event = await inputHookInvocationEvent(hook, fragmentWords);
-    // Unknown wrappers cannot establish which completion event is genuine.
-    if (event === undefined) events.push(...INPUT_HOOK_EVENTS);
-    else if (event) events.push(event);
+  for (const pipeline of shellPipelines(hook.toolName, command) ??
+      [{ text: command, runsText: true, commands: [] }]) {
+    if (!mentionsHook(pipeline.text) || await onlyMentionsHook(hook, pipeline)) continue;
+    // Literal fragments identify callbacks, never authorize an opaque shell command.
+    for (const fragment of pipeline.text.split(/[;|&<>\r\n]/u)) {
+      if (!mentionsHook(fragment)) continue;
+      const fragmentWords = commandWords(hook.toolName, `sdlc ${fragment.trim()}`)?.slice(1);
+      const event = await inputHookInvocationEvent(hook, fragmentWords);
+      // Unknown wrappers cannot establish which completion event is genuine.
+      if (event === undefined) events.push(...INPUT_HOOK_EVENTS);
+      else if (event) events.push(event);
+    }
   }
   return [...new Set(events)];
+}
+/** The class of joined commands of which each is our bookkeeping or only reads; undefined for any other command. */
+async function joinedCommandsClass(hook) {
+  let bookkeeping = false;
+  let text = false;
+  let { cwd } = hook;
+  for (const { runsText, commands } of shellPipelines(hook.toolName, hook.toolArgs?.command) ?? [{ runsText: true }]) {
+    if (runsText) return undefined;
+    for (const command of commands) {
+      const words = await joinedWords({ ...hook, cwd }, command);
+      if (!words?.length || command.writes || /[(){}*?[\]@]/u.test(command.bare)) return undefined;
+      const framework = await parseFrameworkInvocation({ ...hook, cwd }, words);
+      if (framework) {
+        // JSON in an argument has rules of its own.
+        if (framework.flags['input-json'] !== undefined ||
+            !await isFrameworkBookkeepingInvocation({ ...hook, cwd }, words)) return undefined;
+        bookkeeping = true;
+      } else if (['cd', 'set-location'].includes(words[0].toLowerCase())) {
+        if (words.length !== 2 || !literalPathSyntax(words[1])) return undefined;
+        cwd = path.resolve(cwd, words[1]);
+      } else if (!onlyUsesText(hook.toolName, command, words, { commits: false })) return undefined;
+      else text ||= isTextCommand(hook.toolName, words);
+    }
+  }
+  return bookkeeping ? 'bookkeeping' : text ? undefined : 'read';
 }
 export function normalizeHook(payload) {
   requireThat(payload && typeof payload === 'object', 'HOOK', 'Expected a hook input object');
@@ -601,10 +628,12 @@ export async function classifyTool(store, hook, state, member, config) {
       requireThat(!configured || configured.action.class === 'bookkeeping', 'CONFLICT', 'Configured command cannot relabel framework bookkeeping');
       return [{ class: 'bookkeeping' }];
     }
-    if (hook.toolName === 'powershell' && /[(){}@]/u.test(command ?? '')) return [{ class: 'unknown', ...base }];
-    const words = commandWords(hook.toolName, command) ??
-      await powershellCanonicalFrameworkWords(hook, command);
-    if (!words?.length) return [{ class: 'unknown', ...base }];
+    const words = hook.toolName === 'powershell' && /[(){}@]/u.test(command ?? '') ? null :
+      commandWords(hook.toolName, command) ?? await powershellCanonicalFrameworkWords(hook, command);
+    if (!words?.length) {
+      const joined = config?.commands?.some(item => item.command === command) ? undefined : await joinedCommandsClass(hook);
+      return [joined ? { class: joined } : { class: 'unknown', ...base }];
+    }
     const configured = configuredCommand(config, command, hook.toolName);
     const invocation = gitInvocation(words);
     if (invocation?.unsupported) return [{ class: 'unknown', ...base }];
@@ -866,7 +895,8 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
     if (await inputHookInvocationEvent(hook, words)) {
       return { permissionDecision: 'deny', permissionDecisionReason: 'An agent-authored input-hook invocation cannot grant managed capture provenance. Use the actual supported user input event.' };
     }
-    if (await isFrameworkBookkeepingInvocation(hook, words)) {
+    if (await isFrameworkBookkeepingInvocation(hook, words) ||
+        (!words && SHELL_TOOLS.has(hook.toolName) && await joinedCommandsClass(hook) === 'bookkeeping')) {
       return PASS_THROUGH;
     }
     if (await trustedMaintenanceInvocation(store, hook, words)) return PASS_THROUGH;

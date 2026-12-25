@@ -1974,8 +1974,11 @@ export async function finalizeDocReview(store, input, { requireObservedVerdict =
       requireThat(attempt.state === 'prepared', 'STALE',
         `Document review attempt ${attempt.id} is already ${attempt.state} and cannot be finalized`);
       const observed = await readObservedReviewVerdict(store, input.workItemId, attempt.id);
+      const callsInputHook = session.unmanagedInputHookRequests?.some(request => request.publicHookEvents?.length);
       requireThat(!requireObservedVerdict || input.status === 'Blocked' || observed, 'PROVENANCE',
-        'No correlated reviewer verdict was observed for this attempt');
+        `No correlated reviewer verdict was observed for this attempt${callsInputHook ? '. A shell command of this turn calls ' +
+          'the input hooks of the framework, or looks like it, so no result of a reviewer counts until the turn ends. ' +
+          'Prepare the review again after that' : ''}`);
       requireThat(!observed || (observed.status === input.status &&
         observed.findingsCount === input.findingsCount), 'PROVENANCE',
       'Finalization must match the observed reviewer verdict and findings count');

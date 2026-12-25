@@ -32,5 +32,6 @@ export function validateCommandOptions({ flags, words: [command, subcommand] }) 
   requireThat(flags['input-json'] === undefined || (flags['input-file'] === undefined &&
     ((['doc-review', 'candidate-review'].includes(command) && ['prepare', 'finalize'].includes(subcommand)) ||
       (command === 'decision' && flags.delegated && ['prepare', 'apply'].includes(subcommand)))),
-  'INPUT', '--input-json is exclusive to automatic review and delegated decision inputs and cannot be combined with --input-file');
+  'INPUT', '--input-json works only for the reviews and decisions of unattended mode, and not together with --input-file. ' +
+    'Every other command reads its JSON from standard input or from --input-file FILE');
 }

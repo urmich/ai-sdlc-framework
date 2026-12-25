@@ -28,6 +28,10 @@ in progress is kept and continues in its phase.
 - A passed review could be lost when two hooks changed the records at the same moment, and
   then had to be repeated. Hooks now wait longer for each other, and read again what another
   hook was just replacing.
+- A passed review was not recorded if the agent had called `sdlc` in one command with a text
+  that mentions a hook, for example a Test Plan with a teardown hook.
+- Two joined commands such as `sdlc resume; sdlc receipt latest` made the orientation token
+  invalid that they had just returned, and reset results in DEV and STAGING.
 - An acceptance condition with another ID than, for example, `AC-001.1` was ignored without a
   word, and the work stopped much later. `sdlc artifact register` and the approval now refuse
   such a document. The message names the line and the right form. A document from an earlier

@@ -358,6 +358,20 @@ Each shell family has a distinct conservative tokenizer:
 | PowerShell | Literal words beginning with an executable name and supported later single/double-quoted tokens whose native argument conversion is unambiguous | Quoted executable paths requiring call syntax, empty native arguments that Windows PowerShell 5.1 may discard, parameter-colon forms that PowerShell can split into hidden arguments, expressions, subexpressions, script blocks, stop-parsing, environment interpolation, typographic quotes, ambiguous quote adjacency, redirection/chaining, and Legacy/Standard argument differences not proven compatible |
 | `cmd.exe` | ASCII literal words and whole-token double quoting, including ordinary drive and UNC path tokens | `%VAR%`, delayed `!VAR!`, caret escapes, metacharacters, grouping, chaining/redirection, embedded/adjacent quotes, newlines, and wrapper forms such as nested `cmd /c` |
 
+Joined commands stay outside the managed subset, with one exception. A command of several
+pipelines is bookkeeping if each part is a bookkeeping command of the framework or only
+reads, prints or filters text, and at least one is a framework command. It is a read if each
+part is a read by itself. Its input may come from a pipe, a file or a literal here document.
+Output to a file, a substitution, an expansion, grouping and every other program make the
+whole command unknown. Otherwise an agent that joins `sdlc resume` and `sdlc receipt latest`
+would invalidate the orientation token that it just received, and results in DEV and STAGING.
+
+The same reader finds the shell commands that call the framework's input hooks. A document,
+message or search that only mentions a hook is not such a call: its text goes to a file, to
+a command that only handles text, or to the framework. A command that may run its text counts
+as a call if it passes `hook` as an argument, or names the framework or an input event beside
+that word. So does a command with that word that cannot be read.
+
 The tokenizer output is used only to derive and compare a managed action. It is
 not later executed by the framework. Framework-owned subprocesses use
 `execFile` with an executable and argument array. Node entry paths are invoked

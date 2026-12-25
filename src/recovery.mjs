@@ -356,7 +356,7 @@ export function nextAction(state, clock = Date, {
     const loop = candidateReviewLoop(docReviewSequences);
     if (hasReviewFindingObligation(reviewed) || candidateFindingsOnInputs(loop, cycle))
       return 'Resolve the current candidate findings, then restart unit-first validation and prepare a focused independent review.';
-    if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. Check sdlc candidate-review status and prepare a fresh impacted-scope review.';
+    if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. If a commit was just made, run this command again by itself, because the framework notes a commit only after its command has ended. Otherwise check sdlc candidate-review status and prepare a fresh impacted-scope review.';
     if (reviewed?.state === 'prepared') return 'Recover the existing candidate review dispatch and finalize its correlated verdict before starting another.';
     if (reviewed?.status === 'Blocked') return 'Resolve the blocked code-review capability or evidence before preparing another candidate review.';
     if (reviewed?.passKind === 'focused') return 'Run sdlc candidate-review prepare for a fresh impacted-scope review on the same frozen inputs, or repeat focus if the inputs changed.';
