@@ -19,7 +19,7 @@ import { sessionMode } from './unattended.mjs';
 // A CLI can run the session-start and first-prompt hooks together, and both update
 // the session record. If either gave up, the session would silently start without
 // unattended mode or without the user's instruction. A busy disk can hold the lock for
-// a while. The time limits in assets/hooks/sdlc.json leave room for every wait.
+// a while. The time limits of the hooks leave room for every wait.
 const SESSION_LOCK = { waitMs: 3000 };
 
 async function persistReceipt(store, input, captureProvenance) {

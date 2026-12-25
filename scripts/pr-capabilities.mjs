@@ -1,5 +1,6 @@
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { requireThat } from '../src/core.mjs';
 import { sha256 } from '../packaging/standalone/archive.mjs';
 import { verifyRetainedNpmAttestation } from './verify-npm-attestation.mjs';
@@ -19,10 +20,22 @@ export const prCryptoFixture = Object.freeze({
   certificateIssuer: 'https://github.com/login/oauth',
 });
 
-export async function fetchPinnedFixture(pin, fetcher = fetch) {
-  const response = await fetcher(pin.url, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
-  requireThat(response.ok, 'HOST', `Required public crypto fixture unavailable: ${pin.url}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
+async function download(url, fetcher) {
+  const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  requireThat(response.ok, 'HOST', `Required public crypto fixture unavailable: ${url}`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+/** The server is sometimes busy, so a failed download is repeated. Wrong bytes are not. */
+export async function fetchPinnedFixture(pin, fetcher = fetch, { attempts = 4, sleep = delay } = {}) {
+  let bytes;
+  for (let attempt = 1; !bytes; attempt++) {
+    try { bytes = await download(pin.url, fetcher); }
+    catch (error) {
+      if (attempt === attempts) throw error;
+      await sleep(2000 * attempt);
+    }
+  }
   requireThat(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024 && sha256(bytes) === pin.sha256,
     'HOST', `Required public crypto fixture integrity mismatch: ${pin.url}`);
   return bytes;

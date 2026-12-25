@@ -503,11 +503,12 @@ guidance stays short.
 - Every state change runs under the store's file locks. A lock conflict, invalid
   input or stale state returns a named error and changes nothing.
 - A command gives up on a busy lock after a quarter of a second, because it can be
-  repeated. A hook waits up to two seconds, for the session file three: it sees its event
-  only once, and a sub-agent's hooks run at the same time as those of the agent that
-  started it. The time limit of the hooks after a tool, 15 seconds, leaves room for these
-  waits. Without the wait, the verdict of a background reviewer could be lost, and
-  the review would have to be repeated.
+  repeated. A hook waits longer, because it sees its event only once, and a sub-agent's
+  hooks run at the same time as those of the agent that started it: up to two seconds,
+  for the session file three. A hook after a tool waits up to 20 seconds for the records.
+  Another hook holds them while it calls Git many times, which takes seconds on a slow
+  computer. The time limit of these hooks, 60 seconds, leaves room for the waits. Without
+  them, the verdict of a reviewer would be lost, and the review would have to be repeated.
 - Reading needs no lock. If another process replaces a file at that moment, the records
   are read again, up to four times. Otherwise a hook would take this for a changed
   candidate, start a new validation cycle and lose the verdict in the same way.

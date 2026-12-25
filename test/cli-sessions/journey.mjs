@@ -168,6 +168,18 @@ export function agent(conversation, workspace, cli) {
   return self;
 }
 
+// Why each validation cycle began or ended. A lost review shows its reason only here.
+async function assuranceCauses({ cliHome }) {
+  const work = path.join(cliHome, 'sdlc', 'runtime', 'work-items');
+  const files = await fs.readdir(work, { recursive: true }).catch(() => []);
+  const records = await Promise.all(files.filter(file => /(?:assurance|cycle)[^\\/]*\.json$/u.test(file)).map(async file => {
+    const record = JSON.parse(await fs.readFile(path.join(work, file), 'utf8').catch(() => '{}'));
+    return record.obligations ? `Pending: ${JSON.stringify(record.obligations)}` : record.type === 'cycle' ?
+      `${record.createdAt} ${record.id}: ${record.cause}${record.assuranceInvalidated ? ' (invalidated)' : ''}` : '';
+  }));
+  return records.filter(Boolean).sort();
+}
+
 /** Runs one session and reports a failure with the last steps it took. */
 export async function session(t, { cli, tools, prompt, main, reviewer }) {
   const workspace = await cli.createWorkspace(tools);
@@ -183,7 +195,7 @@ export async function session(t, { cli, tools, prompt, main, reviewer }) {
     const steps = model.transcript.slice(-6).map(({ agent: who, step, last, messages }) =>
       `${who} received message ${messages}: ${last.slice(0, 1500)}\n${who} replied: ${JSON.stringify(step)?.slice(0, 1500)}`);
     t.diagnostic([`${cli.name} exit ${result.code}`, result.output.slice(-3000), ...steps,
-      ...(await workspace.hookLog()).slice(0, 20)].join('\n'));
+      ...await assuranceCauses(workspace), ...(await workspace.hookLog()).slice(0, 20)].join('\n'));
   }
   if (model.failure) throw model.failure;
   assert.equal(result.code, 0, `${cli.name} must finish successfully`);

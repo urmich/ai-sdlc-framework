@@ -290,7 +290,7 @@ test('T-246 a Claude Code reviewer gives the same record however it delivers its
       path.join(f.store.workPath(f.workItemId), '.lock')];
     const whileLocked = async report => {
       const released = await Promise.all(locks.map(lock => new Promise((resolve, reject) => {
-        const done = withLock(lock, () => { resolve(() => done); return pause(500); });
+        const done = withLock(lock, () => { resolve(() => done); return pause(2500); });
         done.catch(reject);
       })));
       await report();

@@ -76,6 +76,10 @@ const advisoryText = result => result.advisory && result.advisoryReason ?
 // once: if it gives up, the result of a reviewer is lost. Hooks run at the same time,
 // for example those of a sub-agent and of the agent that started it.
 const HOOK_LOCK = { waitMs: 2000 };
+// A hook after a tool compares the candidate again. If it gave up, a review that has just
+// passed would count for nothing. With a slow disk or Git, another hook can hold the
+// records for many seconds. The time limits of these hooks leave room for every wait.
+const TOOL_HOOK_LOCK = { waitMs: 20_000, retryMs: 50 };
 const packageMetadata = await readJson(new URL('../package.json', import.meta.url));
 export const HELP = `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]
@@ -149,7 +153,6 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     sameNativePath(await canonicalPath(store.home), selectedHome),
   'ADAPTER', 'Trusted CLI Store must use the selected framework home');
   store.host = host;
-  if (command === 'hook') store.lockOptions = HOOK_LOCK;
   if (command === 'doctor') return { result: await doctor(store), exitCode: 0, human: flags.human };
   if (['install', 'update'].includes(command)) {
     const options = flags['source-root'] ?
@@ -195,6 +198,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   if (command === 'gate' || command === 'hook') {
     const event = command === 'gate' ? 'gate' : subcommand;
     const call = host.readHook(event, body);
+    if (command === 'hook') store.lockOptions = ['postToolUse', 'postToolUseFailure'].includes(call?.event) ? TOOL_HOOK_LOCK : HOOK_LOCK;
     const result = !call ? {} : command === 'gate' ? await gate(store, call.payload) :
       await handleHook(store, call.event, call.payload, call.options);
     return { result, output: host.writeHook(event, result, advisoryText(result)), exitCode: 0 };

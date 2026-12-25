@@ -10,10 +10,10 @@ export const SETTINGS_FILE = 'settings.json';
 // Claude Code event, the framework's command for it, and its time limit in seconds.
 export const CLAUDE_HOOKS = [
   ['SessionStart', 'sessionStart', 15],
-  ['UserPromptSubmit', 'userPromptSubmitted', 15],
+  ['UserPromptSubmit', 'userPromptSubmitted', 60],
   ['PreToolUse', 'gate', 5],
-  ['PostToolUse', 'postToolUse', 15],
-  ['PostToolUseFailure', 'postToolUseFailure', 15],
+  ['PostToolUse', 'postToolUse', 60],
+  ['PostToolUseFailure', 'postToolUseFailure', 60],
   ['PreCompact', 'preCompact', 5],
   ['Stop', 'agentStop', 5],
   ['SessionEnd', 'sessionEnd', 5],

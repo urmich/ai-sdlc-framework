@@ -102,12 +102,14 @@ test('T-243 the installation for Claude Code changes only what it owns', async t
   assert.match(health.adapter.contract, /Claude Code \d/u);
   await assert.rejects(fs.lstat(path.join(home, 'hooks')), { code: 'ENOENT' });
 
-  // Each hook after a tool may wait 2 seconds for the work item and 3 for the session, more than once.
+  // Each hook after a tool may wait 20 seconds for the records and 3 for the session, more than once.
+  // Claude Code reports a background reviewer through its hook for a message.
   const { hooks: copilotHooks } = JSON.parse(await fs.readFile(new URL('../assets/hooks/sdlc.json', import.meta.url), 'utf8'));
   for (const name of ['postToolUse', 'postToolUseFailure']) {
-    assert.equal(CLAUDE_HOOKS.find(([, event]) => event === name)[2], 15);
-    assert.equal(copilotHooks[name][0].timeoutSec, 15);
+    assert.equal(CLAUDE_HOOKS.find(([, event]) => event === name)[2], 60);
+    assert.equal(copilotHooks[name][0].timeoutSec, 60);
   }
+  assert.equal(CLAUDE_HOOKS.find(([, event]) => event === 'userPromptSubmitted')[2], 60);
 
   // Claude Code starts these commands without a shell. Broken input never stops it.
   const { hooks } = JSON.parse(await fs.readFile(settings, 'utf8'));

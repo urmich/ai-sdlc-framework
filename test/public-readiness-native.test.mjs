@@ -2143,8 +2143,28 @@ test('T-PRD015 required public crypto fixture provisioning rejects missing CI ca
   };
   assert.deepEqual(await fetchPinnedFixture(pin, fetcher), bytes);
   assert.equal(options.redirect, 'error');
-  await assert.rejects(fetchPinnedFixture({ ...pin, sha256: '0'.repeat(64) }, fetcher), /integrity mismatch/u);
-  await assert.rejects(fetchPinnedFixture(pin, async () => ({ ok: false })), /unavailable/u);
+  // A failed download is repeated a few times, wrong bytes never.
+  const answers = (...failures) => {
+    const waits = [];
+    const calls = { waits, count: 0, sleep: async ms => { waits.push(ms); } };
+    calls.fetcher = async (...args) => {
+      calls.count++;
+      const failure = failures.length > 1 ? failures.shift() : failures[0];
+      return failure ? failure() : fetcher(...args);
+    };
+    return calls;
+  };
+  const busy = () => ({ ok: false });
+  const broken = () => { throw new TypeError('fetch failed'); };
+  const later = answers(busy, broken, undefined);
+  assert.deepEqual(await fetchPinnedFixture(pin, later.fetcher, later), bytes);
+  assert.deepEqual(later.waits, [2000, 4000]);
+  const never = answers(busy);
+  await assert.rejects(fetchPinnedFixture(pin, never.fetcher, never), /unavailable/u);
+  assert.equal(never.count, 4);
+  const wrong = answers(undefined);
+  await assert.rejects(fetchPinnedFixture({ ...pin, sha256: '0'.repeat(64) }, wrong.fetcher, wrong), /integrity mismatch/u);
+  assert.equal(wrong.count, 1);
   await assert.rejects(provisionPrCryptoFixture({ root: 'never-created', environment: {} }), /only in CI/u);
   const root = path.join(repositoryRoot, '.test-data', `crypto-missing-input-${randomUUID()}`);
   await fs.mkdir(root, { recursive: true });

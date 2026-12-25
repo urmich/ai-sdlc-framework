@@ -37,8 +37,8 @@ in progress is kept and continues in its phase.
   agent ran its commands, so approvals could be missing there. The installed copy now always
   uses the folder in which it is installed.
 - A passed review could be lost when two hooks changed the records at the same moment, and
-  then had to be repeated. Hooks now wait longer for each other, and read again what another
-  hook was just replacing.
+  then had to be repeated. Hooks now wait longer for each other, also on a slow computer,
+  and read again what another hook was just replacing.
 - The result of a review was not recorded if the agent had written a text with the word "hook"
   and `sdlc` in one command, for example a Test Plan with a teardown hook.
 - Two joined commands such as `sdlc resume; sdlc receipt latest` made the orientation token
