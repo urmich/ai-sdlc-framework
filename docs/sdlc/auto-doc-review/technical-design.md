@@ -492,5 +492,8 @@ guidance stays short.
   started it. The time limit of the hooks after a tool, 15 seconds, leaves room for these
   waits. Without the wait, the verdict of a background reviewer could be lost, and
   the review would have to be repeated.
+- Reading needs no lock. If another process replaces a file at that moment, the records
+  are read again, up to four times. Otherwise a hook would take this for a changed
+  candidate, start a new validation cycle and lose the verdict in the same way.
 - Prompts, document text and logs are not copied into session state or audit
   events. They hold digests, short summaries and redacted findings.

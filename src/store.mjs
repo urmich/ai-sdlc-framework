@@ -1,6 +1,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import * as fs from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { LIMITS, PHASES, SdlcError, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
 import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, safePath, updateJson, withLock, writeJson } from './files.mjs';
 import { DEFAULT_HOST, hostHome, HOSTS, installedHost } from './hosts.mjs';
@@ -25,6 +26,9 @@ import { readValidationObject } from './validation-catalog.mjs';
 
 const emptyRegistry = () => ({ schemaVersion: 1, revision: 0, bindings: {} });
 const registryLockOptions = { waitMs: 15_000, retryMs: 50 };
+// How a read fails when another process replaces or removes the file at that moment.
+const REPLACED_FILE = ['STALE', 'ENOENT', ...(process.platform === 'win32' ? ['EPERM', 'EACCES', 'EBUSY'] : [])];
+const LOAD_ATTEMPTS = 5;
 const checkoutKey = member => digest(member.root);
 const featureBranchKey = member => digest({ commonDir: member.commonDir, branch: member.branch });
 const rootsOverlap = (left, right) => withinNativePath(left, right) || withinNativePath(right, left);
@@ -762,7 +766,18 @@ export class Store {
     requireThat(manifest.workItemId === workItemId && manifest.coordinatorId === metadata.coordinatorId, 'BINDING', 'Manifest identity disagrees with runtime binding');
     return { manifest, file, metadata, coordinator };
   }
-  async load(workItemId, { recoverCheckpoint = false, terminalTestOperationId } = {}) {
+  // Hooks read the records without the lock, and next to the hooks of a sub-agent. Without
+  // another attempt, one replaced file would count as a changed candidate and end its review.
+  async load(workItemId, options) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await this._load(workItemId, options); }
+      catch (error) {
+        if (attempt === LOAD_ATTEMPTS || !REPLACED_FILE.includes(error.code)) throw error;
+        await delay(20 * attempt);
+      }
+    }
+  }
+  async _load(workItemId, { recoverCheckpoint = false, terminalTestOperationId } = {}) {
     const { manifest, metadata, coordinator } = await this.manifest(workItemId);
     const records = await this.records(workItemId);
     const historical = await prepareValidationHistory(this, workItemId, records);

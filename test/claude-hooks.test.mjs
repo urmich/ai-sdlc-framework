@@ -45,7 +45,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as pause } from 'node:timers/promises';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { runCli } from '../src/cli.mjs';
-import { digest } from '../src/core.mjs';
+import { digest, SdlcError } from '../src/core.mjs';
 import { applyDecision } from '../src/decisions.mjs';
 import { activeStartupGeneration, prepareDocReview, finalizeDocReview } from '../src/doc-review.mjs';
 import { readJson, withLock } from '../src/files.mjs';
@@ -298,6 +298,23 @@ test('T-246 a Claude Code reviewer gives the same record however it delivers its
     };
     await whileLocked(() => f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('g1')));
     await whileLocked(() => f.submit(notification('g1', { result: PASSED })));
+  }));
+
+  await t.test('another hook replaces a file while this one reads the records', passesWith(async attempt => {
+    const { records } = f.store;
+    // What reading a file reports that another process replaces or removes at that moment.
+    const whileReplaced = async report => {
+      const failures = [new SdlcError('STALE', 'File identity changed while opening'),
+        Object.assign(new Error('no such file'), { code: 'ENOENT' })];
+      f.store.records = async (...args) => {
+        if (failures.length) throw failures.shift();
+        return records.apply(f.store, args);
+      };
+      try { await report(); } finally { delete f.store.records; }
+      assert.equal(failures.length, 0, 'The hook must have read the records');
+    };
+    await whileReplaced(() => f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('r1')));
+    await whileReplaced(() => f.submit(notification('r1', { result: PASSED })));
   }));
 
   await t.test('a reviewer without a verdict is blocked', async () => {

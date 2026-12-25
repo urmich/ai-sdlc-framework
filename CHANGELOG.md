@@ -26,7 +26,8 @@ in progress is kept and continues in its phase.
   agent ran its commands, so approvals could be missing there. The installed copy now always
   uses the folder in which it is installed.
 - A passed review could be lost when two hooks changed the records at the same moment, and
-  then had to be repeated. Hooks now wait longer for each other.
+  then had to be repeated. Hooks now wait longer for each other, and read again what another
+  hook was just replacing.
 - An acceptance condition with another ID than, for example, `AC-001.1` was ignored without a
   word, and the work stopped much later. `sdlc artifact register` and the approval now refuse
   such a document. The message names the line and the right form. A document from an earlier
