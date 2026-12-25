@@ -8,7 +8,7 @@ not installed framework instructions or a policy for framework consumers.
   changing source or tests. Honor explicit user lifecycle overrides without
   inventing approvals, passing evidence or external permissions.
 - Preserve existing changes and immutable execution/release history. Use owned
-  repository-local fixtures; never test against a live Copilot home, shared
+  repository-local fixtures; never test against the live home of an agent CLI, a shared
   package-manager prefix, provider setting or published release.
   Native Mac prerequisite jobs may use the verified, job-bound short prefix
   allocated by `scripts/native-homebrew-prefix.mjs`: fixed-cellar bottles cannot
@@ -28,7 +28,8 @@ not installed framework instructions or a policy for framework consumers.
   callback concurrency across mutable environment/module state.
 - Report exact commands and missing prerequisites truthfully. A narrow local
   pass does not satisfy the full PR matrix, native or release acceptance.
-  Freeze the candidate before final validation and built-in Copilot `/review`.
+  Freeze the candidate before final validation and the built-in review of
+  your agent CLI.
 - On protected hosts where npm is blocked, follow the
   [Node-only local gate](docs/contributing/README.md#protected-hosts-without-npm).
   Keep npm-dependent integration work on capable GitHub PR runners; never

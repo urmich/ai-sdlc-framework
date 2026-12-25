@@ -57,8 +57,8 @@ node scripts/test-runner.mjs targeted --name "^T-PRD048 " test/public-readiness-
 - **A new test runs on pull requests.** Do not add it to the critical profile because it is
   fast or a unit test. `AGENTS.md` and `.github/testing-policy.md` in the repository explain the
   choice.
-- **Use a folder of your own** under `.test-data`. Never use your real Copilot home, a global npm
-  folder, a provider setting or a published release.
+- **Use a folder of your own** under `.test-data`. Never use the real home of
+  your agent CLI, a global npm folder, a provider setting or a published release.
 - **Do not share state.** Test files run in parallel in separate processes. Tests in one file run
   one after the other, because they may share environment variables.
 - **Skip honestly.** If a tool or system is missing, report `NotRun` with the reason. Never turn
@@ -73,39 +73,83 @@ npm run package:artifact
 npm run verify:package
 ```
 
-### Copilot CLI sessions
+### Sessions in the real agent CLI
 
-`test/copilot-cli` runs the packaged framework inside the real GitHub Copilot CLI:
+These tests run the packaged framework inside a real agent CLI.
+
+<!-- for copilot -->
+GitHub Copilot CLI:
 
 ```sh
 cd test/copilot-cli
 node --test session.test.mjs
 ```
+<!-- end -->
 
-It takes about two minutes and needs Git and access to the npm registry. The first
-run downloads the Copilot CLI version pinned in that folder. Everything is
-installed under `.test-data/copilot-cli`, never in your own Copilot home.
+<!-- for claude -->
+Claude Code CLI:
 
-No Copilot subscription, sign-in or AI model is involved. A script plays the
-model: it answers Copilot over a local connection and says which tool to use
-next. Copilot itself loads the installed instructions and skills, runs the hooks
-and starts the reviewer sub-agents. Git pushes to a local repository, and a
-stand-in for `gh` writes down the pull request that it was asked to open.
+```sh
+cd test/claude-cli
+node --test session.test.mjs
+```
+<!-- end -->
+
+Each folder has only its own agent CLI, so it also shows that no other one is needed. The
+sessions take about two minutes, and need Git and access to the npm registry. The first run
+downloads the version pinned in that folder. Everything is installed under `.test-data`,
+never in your own home folder. The steps are the same for every agent CLI and come from
+`test/cli-sessions/journey.mjs`.
+
+No subscription, sign-in or AI model is involved. A script plays the model: it answers
+the CLI over a local connection and says which tool to use next. The CLI itself loads
+the installed instructions and skills, runs the hooks and starts the reviewer
+sub-agents. Git pushes to a local repository, and a stand-in for `gh` writes down the
+pull request that it was asked to open.
 
 | The sessions show | They do not show |
 | --- | --- |
-| The hooks, instructions, skills and commands work in this Copilot version, on Linux, Windows and both Macs | Whether a real model follows the instructions |
-| Each review runs as a Copilot sub-agent, and its verdict is recorded correctly | Whether a real reviewer finds a defect |
-| Only a session that starts with `/sdlc-unattended` runs unattended, with `copilot -p` and, except on Windows, in Copilot's window | Whether a deployment to DEV works |
-| The mode survives a compaction, and Copilot's own reminder to go on is not taken for a user message | Whether a real model remembers its task after a compaction |
+| The hooks, instructions, skills and commands work in this version, on Linux, Windows and both Macs | Whether a real model follows the instructions |
+| Each review runs as a sub-agent, and its verdict is recorded correctly | Whether a real reviewer finds a defect |
+| Only a session that starts with `/sdlc-unattended` runs unattended, with `-p` and, except on Windows, in the window | Whether a deployment to DEV works |
+| The mode survives a compaction, and what the CLI itself tells the agent is not taken for a user message | Whether a real model remembers its task after a compaction |
 | The installed package is enough to go from a task to a draft pull request, including a failed test and its fix | Whether a Git host accepts the push and the pull request |
 
-CI runs them for every pull request, with the same Copilot CLI version on every
-system. To move to a newer version, change it in
-`test/copilot-cli/package.json`, run `npm install --package-lock-only` in that
-folder and commit both files. First check that
+CI runs them for every pull request, with the same versions on every system. To move to
+a newer version, change it in the `package.json` of that folder, run
+`npm install --package-lock-only` there and commit both files.
+
+<!-- for copilot -->
+For Copilot, first check that
 [Copilot CLI starts on Intel Macs again](https://github.com/github/copilot-cli/issues/5782):
 versions 1.0.128 and 1.0.129 do not.
+<!-- end -->
+
+<!-- for claude -->
+For the Claude Code CLI, also change `CLAUDE_TESTED_VERSION` in `src/host-claude.mjs`.
+<!-- end -->
+
+## Support each agent CLI
+
+The workflow has one implementation. Each supported agent CLI adds only what is special about
+it, and an installation never mentions or needs another one.
+
+| What you change | Where |
+| --- | --- |
+| Hooks, home folder, tool names, the wording for one CLI | Its adapter in `src/`, a file with `host-` in its name |
+| Instructions, skills and templates for the agent | `assets/`. Where the CLIs differ, use a placeholder in double braces, and define it under `words` in every adapter. |
+| Guides | Neutral text, with a [part for each CLI](documentation.md#text-for-one-agent-cli) where they differ. The installation guides have the same chapters. |
+
+A test checks this. Run it after such a change, and then the
+[sessions](#sessions-in-the-real-agent-cli) of every agent CLI that the change reaches:
+
+```sh
+npm run test:targeted -- test/host-independence.test.mjs
+```
+
+To support a further agent CLI, add its adapter, its guide and its sessions. The
+[development records](https://github.com/urmich/ai-sdlc-framework/blob/main/docs/sdlc/README.md)
+explain how the parts fit together.
 
 ## Complete hosted PR gate
 
@@ -125,7 +169,7 @@ The jobs behind `All tests passed`:
 | `Freeze source candidate` | Checks the source, builds the package once and divides the tests into parts |
 | `Linux x64 units`, then `Linux x64 tests`, and the same for Windows, Apple silicon and Intel Mac | Run all tests that apply to the system, with that package |
 | `Minimum supported Node compatibility` | Checks that the framework works on the oldest supported Node |
-| `Copilot CLI` | Runs the [sessions above](#copilot-cli-sessions) |
+| One job for each agent CLI, with its name | Runs the [sessions above](#sessions-in-the-real-agent-cli) |
 
 - A missing tool, a missing job, an unexpected skip or a cancelled run fails the check.
 - A new push cancels the run of the previous one.

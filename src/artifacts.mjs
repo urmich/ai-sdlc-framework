@@ -43,6 +43,33 @@ export async function artifactPath(store, workItemId, locator, metadata) {
   requireThat(member, 'BINDING', `No local mapping for repository ${locator.repositoryId}`);
   return safePath(member.root, locator.path);
 }
+// A document outside the repository can belong to somebody else, who chose its IDs.
+async function requireReadableDocument(locator, bytes) {
+  if (locator.kind !== 'git') return;
+  // Loaded here because the coverage module builds on this one.
+  const { requireReadableIds } = await import('./coverage.mjs');
+  requireReadableIds(locator.role, bytes.toString('utf8'), locator.path);
+}
+/** Refuses a document that changed after its registration and now has IDs that no test could find. */
+export async function requireReadableDocuments(store, workItemId, role) {
+  const { manifest, metadata } = await store.manifest(workItemId);
+  for (const locator of manifest.artifacts.filter(item => item.role === role && item.kind === 'git' && !item.planned)) {
+    await requireReadableDocument(locator, await readBytes(await artifactPath(store, workItemId, locator, metadata), LIMITS.artifact));
+  }
+}
+// This is only advice: another place is allowed, and its result then comes from there.
+function locationWarning(contents) {
+  let planned;
+  try { planned = parseTestPlan(contents); } catch { return undefined; }
+  const tests = planned.filter(test => {
+    const { environment, mode, owner, location } = canonicalTest(test);
+    return test.command && !test.outOfScope && environment === 'local' && mode === 'automated' && owner === 'agent' &&
+      !/^local$/iu.test(location);
+  });
+  return tests.length ? `\`sdlc test run\` runs only tests at Location "local". It will not run ${
+    tests.slice(0, 5).map(test => `${test.id} ("${test.location ?? ''}")`).join(', ')}${
+    tests.length > 5 ? ` and ${tests.length - 5} more` : ''}. Correct the Location if they run on this computer.` : undefined;
+}
 export async function registerArtifact(store, input, { fault = async () => {}, sessionId } = {}) {
   object(input, ['workItemId', 'role', 'repositoryId', 'artifactId', 'path', 'externalPath', 'authorizationId', 'planned'], ['workItemId', 'role']);
   choice(input.role, ROLES, 'artifact role');
@@ -55,6 +82,7 @@ export async function registerArtifact(store, input, { fault = async () => {}, s
     await store.assertAutomaticWorktrees(metadata, undefined, { sessionId });
     let locator;
     let resolved;
+    let warning;
     const repositoryId = input.repositoryId ?? metadata.coordinatorId;
     const identity = `${input.role}\0${repositoryId}\0${artifactId}`;
     if (input.externalPath) {
@@ -109,8 +137,11 @@ export async function registerArtifact(store, input, { fault = async () => {}, s
       requireThat(!(await exists(resolved)), 'ARTIFACT', 'The planned artifact already exists; register its actual content instead');
       locator.digest = 'pending';
     } else {
-      locator.digest = digest(await readBytes(resolved, LIMITS.artifact));
+      const bytes = await readBytes(resolved, LIMITS.artifact);
+      await requireReadableDocument(locator, bytes);
       if (locator.kind === 'git') locator.planned = false;
+      locator.digest = digest(bytes);
+      if (input.role === 'test-plan') warning = locationWarning(bytes.toString('utf8'));
     }
     let externalMapping;
     if (input.externalPath) {
@@ -200,7 +231,7 @@ export async function registerArtifact(store, input, { fault = async () => {}, s
       const record = await readJson(recordFile, { optional: true });
       if (record?.type === 'locator') await fs.rm(recordFile, { force: true });
     }
-    return locator;
+    return warning ? { ...locator, warning } : locator;
   });
 }
 export async function snapshots(store, workItemId, roles, { persist = false } = {}) {

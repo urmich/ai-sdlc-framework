@@ -47,7 +47,7 @@ import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { fixture, artifact, coding, cli, grant, orient } from './helpers.mjs';
@@ -58,6 +58,7 @@ import { readJson, writeJson } from '../src/files.mjs';
 import { digest, LIMITS, safeRecord } from '../src/core.mjs';
 import { evaluateGate as gate } from '../src/gate.mjs';
 import { runCli } from '../src/cli.mjs';
+import { DEFAULT_HOST } from '../src/hosts.mjs';
 const execute = promisify(execFile);
 const packageVersion = JSON.parse(await fs.readFile(
   new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -87,8 +88,9 @@ test('T-23 installation read batches drain failures before writes and stop furth
   for (const phase of ['source', 'destination']) {
     const f = await fixture(t);
     const prepared = await distribution(f.home);
-    const targets = new Set([...prepared.files.keys()].map(relative =>
-      path.join(f.home, relative)));
+    // Read once before the batches, to learn which agent CLI the home belongs to.
+    const targets = new Set([...prepared.files.keys()].filter(relative => relative !== 'sdlc/package.json')
+      .map(relative => path.join(f.home, relative)));
     const source = path.resolve('src') + path.sep;
     const method = phase === 'source' ? 'open' : 'lstat';
     const original = fsPromises[method];
@@ -186,9 +188,10 @@ test('T-23 install/update/uninstall preserve user files, paths with spaces, modi
     const installedPath = path.join(f.home, `sdlc/instructions/${name}.md`);
     assert.ok(installedGlobal.includes(JSON.stringify(installedPath)));
     assert.ok(installedCodingSkill.includes(JSON.stringify(installedPath)));
-    assert.deepEqual(await fs.readFile(installedPath), canonicalInstalledText(
-      await fs.readFile(path.join('assets', 'instructions', `${name}.md`))),
-    'Installed focused guidance must preserve the current source instructions');
+    const source = canonicalInstalledText(await fs.readFile(path.join('assets', 'instructions', `${name}.md`)));
+    assert.equal(await fs.readFile(installedPath, 'utf8'),
+      source.toString('utf8').replaceAll('{{PROJECT_INSTRUCTIONS}}', DEFAULT_HOST.words.PROJECT_INSTRUCTIONS),
+      'Installed focused guidance must preserve the current source instructions');
   }
   assert.ok(installedGlobal.includes(JSON.stringify(lifecycleIntent)));
   for (const skill of ['sdlc', 'sdlc-requirements', 'sdlc-test-design',
@@ -1032,6 +1035,40 @@ test('T-14/T-21 invalid test statuses fail instead of being silently normalized;
   assert.equal(deviation.exitCode, 0);
   assert.ok(deviation.findings.some(f => f.verdict === 'authorized-deviation'));
   assert.equal((await check(f.store, f.workItemId, 'evidence')).exitCode, 3);
+});
+test('T-21 a command does not wait for input that never comes', async t => {
+  const f = await fixture(t);
+  const entry = path.resolve('bin/sdlc.mjs');
+  // `write` gets the open input of the command. Nothing closes it before the command ends.
+  const start = async (args, write = () => {}) => {
+    const child = spawn(process.execPath, [entry, ...args, '--home', f.home, '--cwd', f.repo], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const stop = setTimeout(() => child.kill(), 30_000);
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stdin.on('error', () => {});
+    write(child.stdin);
+    try {
+      const code = await new Promise((resolve, reject) => child.on('error', reject).on('exit', resolve));
+      assert.notEqual(code, null, `The command was still waiting: ${args.join(' ')}`);
+      return output;
+    } finally {
+      clearTimeout(stop);
+      child.stdin.destroy();
+    }
+  };
+  const input = JSON.stringify({ sessionId: f.sessionId });
+  // The input is complete although its writer leaves the stream open.
+  assert.equal(JSON.parse(await start(['receipt', 'latest'], stdin => stdin.write(input))).sessionId, f.sessionId);
+  assert.equal(JSON.parse(await start(['receipt', 'latest'], async stdin => {
+    stdin.write(input.slice(0, 5));
+    await delay(1500);
+    stdin.write(input.slice(5));
+  })).sessionId, f.sessionId);
+  // On Windows an open input without a writer looks like a pipeline whose input comes late.
+  if (process.platform === 'win32') return;
+  assert.equal(JSON.parse(await start(['receipt', 'latest', '--session', f.sessionId])).sessionId, f.sessionId);
+  const late = `{ sleep 3; echo '${input}'; } | "${process.execPath}" "${entry}" receipt latest --home "${f.home}"`;
+  assert.equal(JSON.parse((await execute('/bin/sh', ['-c', late])).stdout).sessionId, f.sessionId, 'A pipeline may take its time');
 });
 test('T-23 malformed, unknown, unsafe and oversized state input is explicit; strict evaluator findings remain visible', async t => {
   const f = await fixture(t);

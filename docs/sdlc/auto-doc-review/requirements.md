@@ -50,8 +50,11 @@ is affected.
   a new session with it.
 - AC-220.5: The mode does not depend on one agent CLI. The command and the rule are the
   same everywhere. A program that calls the framework's hooks itself passes the first
-  message in the `sessionStart` payload. Supporting another agent CLI needs only a way
-  to read the first message there.
+  message in the `sessionStart` payload. An agent CLI whose start hook does not know the
+  message decides with the first message that the user types, as
+  [Claude Code](../claude-code-support/requirements.md) does. The instructions and the
+  guide of an installation describe the start for its own agent CLI only
+  ([FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own)).
 
 ## FR-221: Review each specification document
 
@@ -154,8 +157,8 @@ user input or widening any permission.
   based on it. This is checked when the decision is prepared and again when it is
   applied. Coding needs current passes of both the Technical Design and all three
   documents.
-- AC-224.4: The mode grants no push, pull request, merge, policy exception, deployment
-  or skipped test. A document review never counts as the code review.
+- AC-224.4: The mode grants no push, pull request, merge, policy exception or skipped
+  test, and no deployment except the test deployment of AC-225.5. A document review never counts as the code review.
 
 ## FR-225: Guidance and documentation
 
@@ -192,16 +195,42 @@ run and an agent complete it.
   launching agent passes on only what its operator permitted. Text that the agent CLI
   writes itself is not user input: an answer in place of an absent person, a reminder
   to go on, and the text of a skill. The record holds the message as the user typed it.
-- AC-225.5: The launch prompt can also authorize deploying and testing the
-  reviewed candidate at an exact DEV target. Local success, a passing review or a
-  delegated decision does not. Next actions, startup and installed guidance, the
-  guide and the diagram name DEV as a place to test the running candidate. Without
-  that permission the DEV test is reported as blocked and the authorized draft
-  still proceeds. An unattended run does not go beyond DEV.
+- AC-225.5: An unattended run finds an environment for the test of the running
+  candidate by itself, and tests there without a further question. This is an exception
+  to core FR-034. It looks in the launch prompt, the repository's documents and
+  configuration, its scripts and its pipelines.
+  - **Local first.** The guidance directs the agent to take the first way that gives an
+    equal test. "Equal" means the same kind and version of middleware as in the remote
+    environment, such as the application server and the database.
+    1. Local: everything runs on this computer, for example with Docker Compose, or the
+       program alone if it needs no middleware. An equal local test is enough, and nothing is
+       tested remotely. This also applies if the repository names no remote environment.
+    2. Hybrid: the candidate runs on this computer and uses only the missing part, such as
+       the database, from a development, test or staging environment.
+    3. Remote: the candidate is deployed to such an environment.
+
+    If none is possible, the agent uses the closest local test and says what differs.
+  - **Direct access only.** The agent checks with a read-only command that this computer
+    reaches the environment with its own sign-ins, and deploys directly from this
+    computer. It starts no pipeline or workflow for it, because that can reach other
+    environments, unless the launch prompt itself orders that pipeline.
+  - **Never** production or an environment of unclear purpose, and no new accounts or
+    cloud resources. A prompt or repository that forbids the deployment is respected. A
+    STAGING environment in `.sdlc/config.json` keeps its own rules.
+  - **Order and authority.** The deployment follows the local tests and a passing
+    candidate review. It is bound to the launch prompt, and recorded as DEV whatever the
+    name of the environment. A delegated decision does not authorize it.
+  - **Shared environments.** The agent changes no data of others and no structure of a
+    shared database. It removes only the test data that it created. It does not
+    restore an earlier version, and the draft says that the candidate is still
+    deployed.
+  - **Best effort.** If nothing can run, the agent records why and continues with the
+    authorized draft. The next action does not send the run back to DEV.
 - AC-225.6: In an automatic validation cycle, the same captured prompt can
   authorize the push and the DEV test again after a fix, for the current
-  candidate only. The candidate must pass Review first, and the remote, refs, DEV
-  target, configuration, scope and lifetime must be those already granted. Any
+  candidate only. The candidate must pass Review first, and the remote, refs,
+  configuration, scope and lifetime must be those already granted. The DEV target may
+  differ, because the agent finds it itself (AC-225.5). Any
   other reuse of a receipt, and every reuse in an interactive session, is refused.
 - AC-225.7: The installed package is sufficient to reach the authorized draft. It
   prepares the exact PR description offline. Without a trusted host that verifies
@@ -235,7 +264,8 @@ After the local checks pass, a reviewer other than the author reviews each candi
   tests that they can affect. It does not cover the whole repository. The target comes
   from the bound pull request if there is one, otherwise from the known default
   branch. Both are verified locally. An unknown, contradictory or merely cached target
-  blocks the review. A fork may use the same branch name as its target. After findings
+  blocks the review. A remote that is a folder, or any other address at which no hosting
+  service can be verified, does not. A fork may use the same branch name as its target. After findings
   the agent fixes the code, repeats the local tests, unit tests first, and follows
   FR-229. In an ordinary session, Review stays the user's step.
 - AC-227.2: The review completes without a user. Only a result counts that the hook saw
@@ -251,6 +281,12 @@ After the local checks pass, a reviewer other than the author reviews each candi
   Recorded test results are not a change of
   definition. A corrected specification can resolve a candidate finding without
   a code change; registering identical content again cannot.
+- AC-227.4: A later commit keeps the pass if it changes no code, no test and no definition
+  of a registered document, for example a commit of the test results that the framework
+  wrote into the Test Plan. The runtime report that was prepared for the earlier commit
+  still counts, and the next report names the new commit. Any other commit needs a new
+  review, even if the working copy still holds the reviewed content. Results from DEV and
+  STAGING belong to the deployed commit.
 
 ## FR-228: Test the running candidate before the draft
 
@@ -260,7 +296,8 @@ available. The authorized draft follows even if that is not possible.
 **Definition of Done**
 
 - AC-228.1: The agent takes the runtime and scenario from the repository's instructions,
-  the task or another authoritative source. It verifies access and permission first
+  the task or another authoritative source. AC-225.5 says which environments an
+  unattended run may use. It verifies access and permission first
   and tests representative behavior of the running candidate. A local service, an
   installed CLI or an isolated runtime can qualify. Unit tests, mocks and CI status
   cannot.

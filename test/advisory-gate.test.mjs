@@ -34,6 +34,8 @@ export const validationDeclarations = {
         "T-41 F06 inert output and search arguments release captures after host completion",
         "T-41 F06 output and search stages cannot hide executable callbacks",
         "T-41 F06 separated callback markers and public launchers retain capture guards",
+        "T-41 F06 a text with the word hook is told from a call, however the agent writes it",
+        "T-41 joined framework commands keep the orientation and results of other environments",
         "T-42 F06 maintenance selection requires supported capture provenance"
       ],
       "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
@@ -72,11 +74,11 @@ import { currentCycle, stagePassed } from '../src/authority.mjs';
 import { digest, fingerprint } from '../src/core.mjs';
 import { applyDecision, captureReceipt } from '../src/decisions.mjs';
 import { canonicalPath } from '../src/files.mjs';
-import { evaluateGate, gate, recordStageAdvisory } from '../src/gate.mjs';
+import { evaluateGate, gate, publicHookInvocationEvents, recordStageAdvisory } from '../src/gate.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { doctor, install, selectMaintenanceSource } from '../src/install.mjs';
 import { markDispatching, nextDeploymentSequence, prepareOperation, recordOperation } from '../src/operations.mjs';
-import { resume } from '../src/recovery.mjs';
+import { acknowledgeContext, resume } from '../src/recovery.mjs';
 import { recordArtifact, startCycle } from '../src/validation.mjs';
 import { recordFixtureTest as recordTest } from './helpers.mjs';
 import { readTarGzip } from '../packaging/standalone/archive.mjs';
@@ -394,6 +396,15 @@ test('T-41 F06 inert output and search arguments release captures after host com
       ['cmd', 'echo sdlc hook'],
       ['cmd', 'type src\\gate.mjs | findstr "sdlc hook"'],
       ['cmd', 'echo sdlc.cmd hook postToolUse | find "sdlc hook"'],
+      ['cmd', 'git commit -m "Add a teardown hook" & sdlc.cmd status'],
+      ['bash', `cat > docs/sdlc/plan.md <<'EOF'\nRemove the folder in a teardown hook, also\nif the test's "body" fails.\nEOF\n` +
+        `node "${entry}" artifact register --input-file input.json`],
+      ['bash', `node "${entry}" audit record > result.json <<EOF\n{"summary":"adds a teardown hook"}\nEOF`],
+      ['bash', `echo '{"summary":"adds a teardown hook; it\'\\\'\'s new"}' | node "${entry}" audit record > result.json`],
+      ['bash', `git add -A && git commit -m "$(cat <<'EOF'\nAdd a teardown hook, too\nEOF\n)" && node "${entry}" status`],
+      ['bash', `node --test --test-name-pattern "teardown hook" 2>&1 | tail -5; node "${entry}" status`],
+      ['bash', `# Don't forget the teardown hook\ngit add plan.md && node "${entry}" status`],
+      ['powershell', "@'\nRemove the folder in the test\u2019s teardown hook, too.\n'@ | Set-Content plan.md; sdlc.exe status"],
     ]) {
       const request = { sessionId: f.sessionId, cwd: f.repo,
         toolName, toolArgs: { command } };
@@ -437,6 +448,17 @@ test('T-41 F06 output and search stages cannot hide executable callbacks', async
       ['cmd', `echo plain | sdlc.cmd hook ${event} | findstr "sdlc hook"`],
       ['powershell', 'Write-Output "sdlc hook" | unknown-wrapper'],
       ['bash', `echo "$(sdlc hook ${event})"`],
+      ['bash', `cat > run.sh <<'EOF'\nsdlc hook ${event}\nEOF\nbash run.sh`],
+      ['bash', `bash <<'EOF'\nsdlc hook ${event}\nEOF`],
+      ['bash', `cat <<EOF\n$(sdlc hook ${event})\nEOF`],
+      ['bash', `cat <(sdlc hook ${event})`],
+      ['bash', `CLI="node sdlc.mjs"; $CLI hook ${event}`],
+      ['bash', `echo hook | xargs -I% sdlc % ${event}`],
+      ['bash', `echo it # it's\nsdlc hook ${event} # it's`],
+      ['bash', `echo \\" ; sdlc hook ${event} ; echo \\"`],
+      ['bash', `echo $'\\'' ; sdlc hook ${event} #'`],
+      ['powershell', `@'\nsdlc.exe hook ${event}\n'@ | Invoke-Expression`],
+      ['powershell', `Write-Output '\u2019; sdlc.exe hook ${event}; Write-Output \u2018'`],
     ]) {
       const f = await fixture(t);
       const request = { sessionId: f.sessionId, cwd: f.repo,
@@ -493,6 +515,99 @@ test('T-41 F06 separated callback markers and public launchers retain capture gu
       }), { code: 'PROVENANCE' });
     }
   }
+});
+
+test('T-41 F06 a text with the word hook is told from a call, however the agent writes it', async () => {
+  const events = (toolName, command) => publicHookInvocationEvents({ toolName, cwd: process.cwd(), toolArgs: { command } });
+  const run = 'Run `sdlc test run`.';
+  const quoted = (text, escaped = "'\\''") => `'${text.replaceAll("'", escaped)}'`;
+  for (const line of [
+    'Remove it in a teardown hook.',
+    'An `after` hook removes it.',
+    "Remove it in a teardown hook, even if it's empty.",
+    'Remove it in a teardown hook (always).',
+    '| T-01 | FR-001; AC-001.1 | Removed by a teardown hook | `node --test test/a.test.mjs` | NotRun |',
+    '| `sdlc test run` | runs it; the hook only cleans up |',
+    '- [ ] The "after" hook: removes $TMPDIR & <name>, 100% of {both}',
+    '`sdlc status` shows the hook',
+  ]) for (const [toolName, command] of [
+    ['bash', `cat > docs/plan.md <<'EOF'\n${run}\n${line}\nEOF\nsdlc artifact register --input-file plan.json`],
+    ['bash', `mkdir -p docs && cat >> docs/plan.md <<'EOF'\n${line}\nEOF\nnpm test 2>&1 | tail -3; sdlc test run`],
+    ['bash', `tee docs/plan.md <<'EOF' >/dev/null\n${line} ${run}\nEOF`],
+    ['bash', `python3 - <<'EOF'\nopen('plan.md', 'a').write("""${line} ${run}""")\nEOF\nsdlc status`],
+    ['bash', `printf '%s\\n' ${quoted(line)} ${quoted(run)} > plan.md && sdlc status`],
+    ['bash', `git add -A && git commit -q -m ${quoted(line)} && sdlc status`],
+    ['bash', `git commit -m "$(cat <<'EOF'\n${line}\n\n${run}\nEOF\n)" && sdlc status`],
+    ['bash', `sdlc audit record <<'EOF'\n${JSON.stringify({ summary: line, next: run })}\nEOF`],
+    ['bash', `sdlc doc-review finalize --input-json ${quoted(JSON.stringify({ summary: line }))}`],
+    ['powershell', `@'\n${line}\n${run}\n'@ | Set-Content docs/plan.md; sdlc.exe status`],
+    ['powershell', `Set-Content -Path plan.md -Value @'\n${line}\n${run}\n'@\nsdlc status`],
+    ['powershell', `git commit -m ${quoted(line, "''")}; sdlc status`],
+    ['cmd', `git commit -m "${line.replaceAll('"', "'").replaceAll('%', '')}" & sdlc.cmd status`],
+  ]) assert.deepEqual(await events(toolName, command), [], command);
+
+  // A call does not have to name its event in the open.
+  for (const [toolName, command] of [
+    ['bash', 'sdlc hook "$EVENT"'],
+    ['bash', 'NAME=hook; sdlc $NAME $EVENT'],
+    ['bash', 'CLI=sdlc; $CLI hook $EVENT'],
+    ['bash', 'sdlc --home "$HOME/x" hook $EVENT < input.json'],
+    ['bash', "bash -c 'sdlc hook $EVENT'"],
+    ['bash', `cat > run.sh <<'EOF'\nsdlc --home /tmp/x 'hook' "$1"\nEOF\nbash run.sh "$EVENT"`],
+    ['bash', `python3 - <<'EOF'\nimport os, subprocess\nsubprocess.run(["sdlc", "hook", os.environ["EVENT"]])\nEOF`],
+    ['bash', `cat > plan.md <<'EOF'\nThe postToolUse callback runs in a hook, too (sdlc).\nEOF\nnode run.mjs`],
+    ['powershell', '& sdlc.exe hook $env:EVENT'],
+    ['powershell', "@'\nsdlc.exe hook $env:EVENT\n'@ | Invoke-Expression"],
+    ['cmd', 'sdlc.cmd hook %EVENT%'],
+  ]) assert.notEqual((await events(toolName, command)).length, 0, command);
+});
+
+test('T-41 joined framework commands keep the orientation and results of other environments', async t => {
+  const f = await coding(await fixture(t));
+  await startCycle(f.store, { workItemId: f.workItemId, cause: 'Test joined commands' });
+  const sdlc = `node "${entry}"`;
+  const run = async (toolName, command) => {
+    const { orientationToken } = await resume(f.store, { cwd: f.repo, sessionId: f.sessionId });
+    const request = { sessionId: f.sessionId, cwd: f.repo, toolName, toolArgs: { command } };
+    const decision = await gate(f.store, request);
+    await handleHook(f.store, 'postToolUse', { ...request, toolResult: { resultType: 'success', textResultForLlm: '' } });
+    const { records, checkpoint } = await f.store.load(f.workItemId);
+    const kept = currentCycle(records, checkpoint).step !== 'environment-unmanaged-uncertain';
+    if (kept) await acknowledgeContext(f.store, { cwd: f.repo, sessionId: f.sessionId, token: orientationToken });
+    else await assert.rejects(acknowledgeContext(f.store, { cwd: f.repo, sessionId: f.sessionId, token: orientationToken }),
+      { code: 'STALE' }, command);
+    return { kept, decision };
+  };
+  for (const [toolName, command] of [
+    ['bash', `${sdlc} resume; ${sdlc} receipt latest`],
+    ['bash', `cd "${f.repo}" && ${sdlc} status --human && echo --- && git status --short`],
+    ['bash', `${sdlc} status 2>/dev/null | grep -E '"(phase|step)"' | sort`],
+    ['bash', `${sdlc} artifact register <<'EOF'\n{"role":"requirements"}\nEOF`],
+    ['bash', `echo '{"summary":"done"}' | ${sdlc} audit record`],
+    ['bash', `# Where are we?\ngit status --short\ngit log -3 --oneline`],
+    ['powershell', `& ${sdlc} resume; & ${sdlc} receipt latest`],
+    ['powershell', `@'\n{"summary":"done"}\n'@ | ${sdlc} audit record | Select-Object -First 5`],
+    ['cmd', `${sdlc} status & git status --short`],
+  ]) {
+    const { kept, decision } = await run(toolName, command);
+    assert.equal(kept, true, command);
+    if (toolName === 'bash' && command.includes(sdlc)) assert.deepEqual(decision, {}, command);
+  }
+  // Every other part makes the whole command unknown, as it is alone.
+  for (const [toolName, command] of [
+    ['bash', `${sdlc} status; node deploy.mjs`],
+    ['bash', `${sdlc} status | bash`],
+    ['bash', `${sdlc} status > status.json`],
+    ['bash', `${sdlc} status "$(node deploy.mjs)"`],
+    ['bash', `${sdlc} status --session "$SESSION"; ls`],
+    ['bash', `${sdlc} status <<EOF\n$(node deploy.mjs)\nEOF`],
+    ['bash', `${sdlc} receipt capture; ${sdlc} status`],
+    ['bash', `cd elsewhere && node bin/sdlc.mjs status`],
+    ['bash', `git status; git push`],
+    ['bash', `${sdlc} status | sort -o status.txt`],
+    ['powershell', `${sdlc} status; Invoke-Expression 'deploy'`],
+    ['cmd', `${sdlc} status & deploy.cmd`],
+  ]) assert.equal((await run(toolName, command)).kept, false, command);
 });
 
 test('T-41 F06 advisory receipt capture cannot acquire managed authority', async t => {
@@ -1567,7 +1682,7 @@ test('T-42 README documents cross-platform npm migration and complete maintenanc
   const readme = await fs.readFile('README.md', 'utf8');
   assert.ok(markdownLinks(readme).links.includes('docs/installation/README.md'),
     'README must link to the installation guide regardless of link wording');
-  const installation = await fs.readFile('docs/installation/README.md', 'utf8');
+  const installation = await fs.readFile('docs/installation/copilot-cli.md', 'utf8');
   const platforms = ['Windows', 'macOS', 'Linux'];
   const heading = text => installation.indexOf(`\n${text}\n`);
   const next = installation.indexOf('\n## ', heading('## Linux') + 1);

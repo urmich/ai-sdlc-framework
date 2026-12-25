@@ -6,7 +6,7 @@ publishing build outputs, or running tests that require a build.
 ## 1. Discover the build contract
 
 - Read repository build instructions and files linked from `AGENTS.md`,
-  `.github/copilot-instructions.md`, contributor documentation, and CI.
+  `{{PROJECT_INSTRUCTIONS}}`, contributor documentation, and CI.
 - Identify the canonical build unit: workspace, solution, project, package,
   module, service, or image. Do not assume the repository root is canonical.
 - Verify exact SDK/runtime/tool versions, architecture, platform, environment

@@ -6,5 +6,5 @@
 - [Provider adapters](../integrations/provider-adapters.md) and
   [GitHub](../integrations/github-adapters.md): the modules for integrations
 
-An installed copy of the CLI reference is in `sdlc/cli.md` in Copilot's home folder. It
-describes the version that you installed.
+An installed copy of the CLI reference is in `sdlc/cli.md` in the home folder of your
+agent CLI. It describes the version that you installed.

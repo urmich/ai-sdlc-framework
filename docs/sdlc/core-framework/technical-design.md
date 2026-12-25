@@ -13,6 +13,12 @@ Everything here is implemented, except [section 17](#17-third-party-oss-trust-an
 [repository evidence](../repository-evidence/technical-design.md) and
 [tests and release](../public-readiness/technical-design.md).
 
+This document names the commands and files of GitHub Copilot CLI, for which the framework
+was first built. Everything that belongs to one agent CLI is in an adapter of its own, and
+no other part of the framework knows it. The
+[design for more than one agent CLI](../claude-code-support/technical-design.md#1-one-adapter-for-each-host)
+describes the adapters and how an installation gets only the text for its own CLI.
+
 ## 1. Design intent
 
 Design for every requirement, with the simplest mechanism that satisfies it.
@@ -352,6 +358,27 @@ Each shell family has a distinct conservative tokenizer:
 | PowerShell | Literal words beginning with an executable name and supported later single/double-quoted tokens whose native argument conversion is unambiguous | Quoted executable paths requiring call syntax, empty native arguments that Windows PowerShell 5.1 may discard, parameter-colon forms that PowerShell can split into hidden arguments, expressions, subexpressions, script blocks, stop-parsing, environment interpolation, typographic quotes, ambiguous quote adjacency, redirection/chaining, and Legacy/Standard argument differences not proven compatible |
 | `cmd.exe` | ASCII literal words and whole-token double quoting, including ordinary drive and UNC path tokens | `%VAR%`, delayed `!VAR!`, caret escapes, metacharacters, grouping, chaining/redirection, embedded/adjacent quotes, newlines, and wrapper forms such as nested `cmd /c` |
 
+Joined commands stay outside the managed subset, with one exception. A command of several
+pipelines is bookkeeping if each part is a bookkeeping command of the framework or only
+reads, prints or filters text, and at least one is a framework command. It is a read if each
+part is a read by itself. Its input may come from a pipe, a file or a literal here document.
+Output to a file, a substitution, an expansion, grouping and every other program make the
+whole command unknown. Otherwise an agent that joins `sdlc resume` and `sdlc receipt latest`
+would invalidate the orientation token that it just received, and results in DEV and STAGING.
+
+The same reader finds the shell commands that call the framework's input hooks. The word
+`hook` in a document, message, search or script is not enough, because ordinary documents
+use it, for example a Test Plan with a teardown hook and `sdlc test run`. A command can be a
+call only in one of these cases:
+
+- The shell command names one of the four input events.
+- A text has `hook` directly after the framework's launcher and its options, in any quotes.
+- `hook` is an argument outside every quoted text, beside the launcher or an expansion.
+- The command has the word `hook` and cannot be read.
+
+It is still no call if the text goes only to a command that handles text, to a commit message
+or to the framework. Every other command may run its text and counts as a call.
+
 The tokenizer output is used only to derive and compare a managed action. It is
 not later executed by the framework. Framework-owned subprocesses use
 `execFile` with an executable and argument array. Node entry paths are invoked
@@ -561,6 +588,10 @@ resolution applies and no fallback can transfer authority between repositories.
 Multiple agents may share a work item. Independent mutating work on different
 work items in the same checkout is not silently combined; use separate worktrees
 or explicitly switch the active binding after outstanding operations are settled.
+One home refuses a second active work item in a checkout. Another home, for example
+that of another agent CLI, cannot know its state. `init` therefore also reads the
+manifests in `.sdlc/work-items/` and returns a warning for every one that is not on
+the default branch, unless this home completed it. It refuses nothing.
 
 ## 5. Thin state, concurrency, and retention
 
@@ -704,8 +735,10 @@ A free-form `--evidence "approved"` supplied by the agent is not sufficient.
 The runtime adapter creates an input receipt from `userPromptSubmitted`, or from
 an observed `ask_user` result supported by the installed CLI adapter. The receipt
 contains its source kind, session ID, local receipt ID, timestamp, pending
-decision ID when applicable, and a digest of the actual input. Capture occurs as
-a hook side effect; it does not depend on the CLI consuming hook stdout.
+decision ID when applicable, and a digest of the actual input. Words that the CLI
+puts in front of an answer are not part of it, and a dismissed question creates no
+receipt. Capture occurs as a hook side effect; it does not depend on the CLI
+consuming hook stdout.
 
 For prompted approvals, `sdlc decision prepare` binds the pending decision to the
 transition, work item, and exact artifact snapshots before the agent asks. For
@@ -812,7 +845,9 @@ silently shortened. Source text is not copied into Git.
 
 After a successful commit, `sdlc audit record` reads it and verifies the exact
 event IDs, digests, work-item identity, and applied references before recording
-the commit location. The post-tool adapter may invoke the same idempotent check.
+the commit location. The repository defaults to the only member; with several
+members the command names them and asks for one. The post-tool adapter may invoke
+the same idempotent check.
 Git commit execution itself remains the agent's responsibility.
 
 Authorization can be effective before a commit that both audits it and contains
@@ -1947,6 +1982,13 @@ followed by one concise notification per logical batch.
 The Test Plan template has a visible Status field for each test. Implementation
 references, blocker/activity details, and result evidence are separate metadata.
 
+`requireReadableIds()` reads a Requirements document or Test Plan line by line and
+names the first line whose heading, condition or reference has an ID that the
+coverage report could not find. `artifact register` calls it before it stores
+anything, the approval that completes the phase calls it again, and `sdlc check
+artifacts` reports it. External documents are left out: others may have chosen
+their IDs.
+
 Out-of-scope items enter these documents only on an explicit documentation or
 scope-inclusion instruction. Execution-only permission does not authorize
 documentation; documentation-only permission does not authorize execution.
@@ -1957,6 +1999,12 @@ current candidate still restarts local revalidation and invalidates previous
 remote proof, but does not automatically start remote pipelines, regardless of label.
 
 ## 11. Conformance and exit-code contract
+
+Every command that takes input reads one JSON object from standard input. It stops
+reading as soon as the object is complete. Without any input it goes on after one
+second if standard input is an open socket, which some shells leave open although
+nobody writes to it. It keeps waiting on a pipe, because a pipeline can be slow, and
+hooks always wait for their event. Windows shows a pipe in both cases.
 
 `sdlc check artifacts|state|history|evidence` emits structured per-check results
 and a concise human summary. Conformance verdicts are separate from test statuses

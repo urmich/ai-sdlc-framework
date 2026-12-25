@@ -33,7 +33,7 @@ framework flow. Examples include:
 - Go directly to Coding instead of following the framework stages.
 
 Explain the identified stage's value and consequence once, then honor the
-instruction through normal Copilot and host permissions. Keep skipped work
+instruction through normal {{HOST}} and host permissions. Keep skipped work
 truthfully incomplete or unmanaged. Do not repeat the warning or require
 framework-specific vocabulary.
 

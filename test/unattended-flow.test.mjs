@@ -16,9 +16,15 @@ export const validationDeclarations = {
     {"id": "T-237", "selectors": [{
       "name": "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
       "parents": []
+    }, {
+      "name": "T-237 a commit that adds only recorded results keeps the code review",
+      "parents": []
+    }, {
+      "name": "T-237 the code review works with a local folder as origin",
+      "parents": []
     }]},
     {"id": "T-238", "selectors": [{
-      "name": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
+      "name": "T-238 an unattended run tests the candidate in the DEV environment that the repository names",
       "parents": []
     }, {
       "name": "T-238 an interactive DEV or push decision does not carry over to a new candidate",
@@ -34,7 +40,9 @@ export const validationDeclarations = {
       "T-235 a reservation survives a renamed host and a person can list, release or abandon it",
       "T-236 unattended admission checks its prerequisites before any work starts",
       "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
-      "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
+      "T-237 a commit that adds only recorded results keeps the code review",
+      "T-237 the code review works with a local folder as origin",
+      "T-238 an unattended run tests the candidate in the DEV environment that the repository names",
       "T-238 an interactive DEV or push decision does not carry over to a new candidate",
       "T-239 a specification changed during Coding is reviewed alone and with the others before the code review"
     ],
@@ -47,7 +55,9 @@ export const validationDeclarations = {
     {"root": "T-235 a reservation survives a renamed host and a person can list, release or abandon it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-237 a commit that adds only recorded results keeps the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-237 the code review works with a local folder as origin", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-238 an unattended run tests the candidate in the DEV environment that the repository names", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-238 an interactive DEV or push decision does not carry over to a new candidate", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
@@ -69,6 +79,7 @@ import { prepareOperation } from '../src/operations.mjs';
 import { preparePrDescription, requirePrDescriptionAtomicContract } from '../src/pr-description.mjs';
 import { preparePr } from '../src/pr.mjs';
 import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
+import { runtimeAttemptEnded } from '../src/runtime-validation.mjs';
 import { Store } from '../src/store.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
 import { startCycle } from '../src/validation.mjs';
@@ -281,7 +292,7 @@ function steps(f, receipt, input, { configDigest = digest('fixture'), provider }
   const validate = async (cause, statuses) => {
     await observeFixtureRepository(f, provider ? { provider } : undefined);
     const { cycle } = await startCycle(f.store, { ...actor, configDigest, cause });
-    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'), statuses);
+    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local' && item.checkpoint !== 'post-review'), statuses);
     return cycle;
   };
   // A specification that changes during Coding: its own review, then all three together.
@@ -407,10 +418,122 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   }
 });
 
-test('T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that', async t => {
+// From the launch prompt to a committed candidate that passed its local tests.
+async function reachCandidate(f, testPlan = TEST_PLAN) {
+  await start(f);
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+  await init(f);
+  await recover(f);
+  const run = steps(f, receipt, LAUNCH);
+  for (const [role, contents, from, to] of [['requirements', REQUIREMENTS, 'requirements', 'test-design'],
+    ['test-plan', testPlan, 'test-design', 'technical-design']]) {
+    await run.register(role, contents);
+    await run.review('per-doc', role);
+    await run.advance(from, to);
+  }
+  await run.register('technical-design', DESIGN);
+  await run.review('per-doc', 'technical-design');
+  await run.review('final-3doc');
+  await run.advance('technical-design', 'coding');
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await run.commit('Add the core component');
+  return run;
+}
+
+test('T-237 a commit that adds only recorded results keeps the code review', async t => {
+  const f = await worktreeFixture(t);
+  const runtime = '| T-02 | local | runtime | post-review | automated | agent | local | FR-01; AC-01.1 | Prints ready | node ready.mjs | node -e 0 | NotRun |\n';
+  const { actor, review, validate, commit, reviewSpecification } = await reachCandidate(f, TEST_PLAN
+    .replace('Implementation |', 'Implementation | Command |').replace('---|---|\n', '---|---|---|\n')
+    .replace('core.test.mjs |', 'core.test.mjs | node -e 0 |') + runtime);
+  const plan = path.join(f.repo, 'docs', 'test-plan.md');
+  const reviewed = async () => (await candidateReviewStatus(f.store, f.workItemId)).review?.status;
+  // The hook that sees the commit checks the candidate again.
+  const observed = message => commit(message).then(() => handleHook(f.store, 'postToolUse', { sessionId: f.sessionId, cwd: f.repo,
+    toolName: 'bash', toolArgs: { command: 'git commit' }, toolResult: { resultType: 'success', textResultForLlm: '' } }));
+  const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
+    { repositoryId: 'primary', attempt, cleanup });
+  const cycle = await validate('First candidate');
+  await review('candidate');
+  const candidate = await f.runGit('rev-parse', 'HEAD');
+  const prepared = await report({ status: 'Preparing', reason: 'Run the program once' },
+    { status: 'Unverified', reason: 'The run has not ended' });
+  f.clock.advance(1000);
+  assert.equal((await run(f, ['test', 'run', '--test', 'T-02', '--artifact', 'core.txt', '--work-item', f.workItemId])).status, 'Passed');
+  assert.match(await fs.readFile(plan, 'utf8'), /\| Passed \|/u);
+  assert.match(await f.runGit('show', `${candidate}:docs/test-plan.md`), /\| NotRun \|/u);
+
+  // The run may also be reported before the commit. The same report then has to name the new commit.
+  const settled = [{ status: 'Completed' }, { status: 'Passed', settles: prepared.runtimeReport.id }];
+  assert.equal((await report(...settled)).sourceRevision, candidate);
+  await observed('Record the test results');
+  assert.equal(await reviewed(), 'Passed');
+  assert.equal(await f.runGit('status', '--porcelain'), '', 'Checking the candidate again changes no file');
+  const revision = await f.runGit('rev-parse', 'HEAD');
+  assert.notEqual(revision, candidate);
+  // The run was prepared on the earlier commit and still counts for this one.
+  const finished = await report(...settled);
+  assert.equal(finished.runtimeReady, true, JSON.stringify(finished));
+  assert.equal(finished.sourceRevision, revision);
+  assert.doesNotMatch(finished.section, /Diagnostic only/u);
+  assert.equal((await report(...settled)).runtimeReport.id, finished.runtimeReport.id, 'Nothing is new now');
+  await preparePrDescription(f.store, { workItemId: f.workItemId, repositoryId: 'primary', sourceRevision: revision,
+    class: 'pr-create', draft: true, body: 'Adds the core component.', runtimeReportId: finished.runtimeReport.id });
+  // A second such commit still counts as the reviewed candidate.
+  await fs.writeFile(path.join(f.repo, '.sdlc', 'note.txt'), 'A file of the framework\n');
+  await observed('Add a framework file');
+  assert.equal(await reviewed(), 'Passed');
+
+  // A committed specification that nobody reviewed ends it, even if the working copy is the reviewed one.
+  const requirements = path.join(f.repo, 'docs', 'requirements.md');
+  const before = await fs.readFile(requirements);
+  await fs.writeFile(requirements, REQUIREMENTS.replace(' and rejects empty input', ''));
+  await f.runGit('commit', '-qam', 'Weaken the requirement');
+  await fs.writeFile(requirements, before);
+  assert.equal((await startCycle(f.store, { ...actor, configDigest: digest('fixture'), cause: 'Weaker commit' })).cycle.id, cycle.id);
+  assert.equal(await reviewed(), undefined);
+  await observed('Restore the requirement');
+  await validate('Restored requirement');
+  await review('candidate');
+  assert.equal(await reviewed(), 'Passed');
+
+  // So does changed code, and a specification whose definition changed.
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'other core\n');
+  await observed('Change the code');
+  assert.equal(await reviewed(), undefined);
+  await validate('Changed code');
+  await review('candidate');
+  await reviewSpecification('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
+  await observed('Clarify the requirement');
+  assert.equal(await reviewed(), undefined);
+});
+
+test('T-237 the code review works with a local folder as origin', async t => {
+  const f = await worktreeFixture(t);
+  const main = await f.runGit('rev-parse', 'refs/remotes/origin/main');
+  await fs.mkdir(path.join(f.repo, '.sdlc'));
+  await fs.writeFile(path.join(f.repo, '.sdlc', 'config.json'), '{"schemaVersion":1,"defaultBranch":"refs/heads/main"}\n');
+  // Neither is an address at which a hosting service can be verified. The second one holds a name that no record may keep.
+  for (const [index, url] of [path.join(f.root, 'origin.git'), 'https://private-user@example.invalid/core.git'].entries()) {
+    await f.runGit('remote', 'set-url', 'origin', url);
+    let review;
+    if (index === 0) {
+      ({ review } = await reachCandidate(f));
+      const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
+        configDigest: digest('fixture'), cause: 'Candidate' });
+      await recordFixtureTests(f.store, cycle, cycleTests(cycle));
+      await review('candidate');
+    }
+    const { review: current, comparisonBases, reason } = await candidateReviewStatus(f.store, f.workItemId);
+    assert.equal(current?.status, 'Passed', reason);
+    assert.deepEqual(comparisonBases, [{ repositoryId: 'primary', targetRef: 'refs/heads/main', baseRevision: main, targetRevision: main }]);
+  }
+});
+
+test('T-238 an unattended run tests the candidate in the DEV environment that the repository names', async t => {
   const f = await worktreeFixture(t);
   await start(f);
-  const input = 'Implement the core component. Commit your work, push feature/fixture to origin, deploy it to our DEV environment dev-target, test it there, then open a draft PR against main.';
+  const input = 'Implement the core component. Commit your work, push feature/fixture to origin, then open a draft PR against main.';
   const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input });
   await init(f);
   await recover(f);
@@ -439,7 +562,8 @@ test('T-238 an unattended run tests the candidate in DEV when its launch prompt 
   await commit('Fix the failing local test');
   let cycle = await validate('Fix the failing local test');
 
-  // Neither local success nor a delegated review opens DEV. The user's launch prompt does, after the code review passes.
+  // Only the repository's configuration names dev-target. Neither local success nor a delegated review opens it. The launch
+  // prompt of an unattended run does, after the code review passes.
   const devAuthorization = () => ({ cycleId: cycle.id, candidateDigest: cycle.candidateDigest,
     testSpecDigest: cycle.testSpecDigest, configDigest, target: 'dev-target', completedStage: 'review' });
   await assert.rejects(() => decide('dev-authorization', devAuthorization()), { code: 'EVIDENCE' });
@@ -447,18 +571,18 @@ test('T-238 an unattended run tests the candidate in DEV when its launch prompt 
   await assert.rejects(() => fixtureBuild(f, cycle), { code: 'GATE' });
   await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'dev-authorization', effect: devAuthorization(),
     delegated: true }), { code: 'AUTHORITY' });
-  assert.match(await next(), /if the captured request authorizes that DEV target, record dev-authorization.*otherwise report it as Blocked/u);
+  assert.match(await next(), /unless the captured request forbids it, record dev-authorization.*deploy directly from this computer without a pipeline.*Run and commit the planned local cases before it\. If nothing can run here, report the attempt as Blocked and continue\./u);
 
   const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
     { repositoryId: 'primary', attempt, cleanup });
   const command = 'git push --no-follow-tags --no-recurse-submodules origin refs/heads/feature/fixture:refs/heads/feature/fixture';
   const testInDev = async (name, outcome) => {
-    // A DEV pipeline can build from the pushed branch, so the prompt must also cover a push of each reviewed candidate.
+    // The draft needs a push of each reviewed candidate, which the same prompt also covers.
     await decide('permission', pushPermission(await pushAction(f, command)));
     await decide('dev-authorization', devAuthorization());
-    assert.match(await next(), /^Within the authorized DEV attempt/u);
     const preparation = await report({ status: 'Preparing', reason: 'Deploying the candidate to dev-target.' },
       { status: 'Unverified', reason: 'The DEV deployment has not been cleaned up yet.' });
+    assert.match(await next(), /^Within the authorized DEV attempt.*deploy it directly from this computer without a pipeline/u);
     f.clock.advance(1000);
     const built = await fixtureArtifact(f, cycle, await fixtureBuild(f, cycle, { correlationKey: `${name}-build` }),
       { artifactId: `${name}-package` });
@@ -471,6 +595,26 @@ test('T-238 an unattended run tests the candidate in DEV when its launch prompt 
     return { deployment, settled: await report({ status: 'Completed' },
       { status: 'Passed', settles: preparation.runtimeReport.id }) };
   };
+  // An environment that cannot be reached does not hold the draft, and the run is not sent back to DEV.
+  const unreachable = await report({ status: 'Blocked', reason: 'This computer cannot reach dev-target.' }, { status: 'NotNeeded' });
+  assert.equal(unreachable.testingStatus, 'Blocked');
+  assert.match(await next(), /^Recover or attempt runtime testing.*create or update the authorized draft with the outcome and reason even if testing failed or was blocked/u);
+  // The attempt of another repository says nothing about this one.
+  const { records } = await f.store.load(f.workItemId);
+  assert.equal(runtimeAttemptEnded(cycle, records), true);
+  assert.equal(runtimeAttemptEnded({ ...cycle, sources: [...cycle.sources, { repositoryId: 'engine' }] }, records), false);
+  const { body } = await run(f, ['pr', 'description-prepare'], { workItemId: f.workItemId, repositoryId: 'primary',
+    sourceRevision: await f.runGit('rev-parse', 'HEAD'), class: 'pr-create', draft: true, body: 'Adds the core component.',
+    runtimeReportId: unreachable.runtimeReport.id });
+  assert.match(body, /Runtime testing: Blocked\*\* - This computer cannot reach dev-target\./u);
+
+  // If the first environment did not answer, the same prompt covers another one, once for each target.
+  await decide('dev-authorization', devAuthorization());
+  const other = { ...devAuthorization(), target: 'other-target' };
+  const second = await decide('dev-authorization', other);
+  assert.equal(second.event.effect.target, 'other-target');
+  assert.equal((await decide('dev-authorization', other)).event.id, second.event.id);
+
   const failed = await testInDev('first', { status: 'failed', expectedMet: false });
   assert.equal(failed.settled.testingStatus, 'Failed');
   assert.match(await next(), /^Testing the running candidate failed\..*fix the affected code, design and Test Plan before the draft/u);
@@ -483,7 +627,7 @@ test('T-238 an unattended run tests the candidate in DEV when its launch prompt 
   const push = await pushAction(f, command);
   await assert.rejects(() => decide('permission', pushPermission(push)), { code: 'ID_CONFLICT' });
   assert.equal((await review('candidate')).passKind, 'full');
-  await assert.rejects(() => decide('dev-authorization', { ...devAuthorization(), target: 'other-target' }), { code: 'ID_CONFLICT' });
+  await assert.rejects(() => decide('dev-authorization', { ...devAuthorization(), configDigest: digest('other configuration') }), { code: 'ID_CONFLICT' });
   await assert.rejects(() => decide('permission', { ...pushPermission(push), force: true }), { code: 'ID_CONFLICT' });
   const passed = await testInDev('second');
   await acknowledgeContext(f.store, { ...actor, cwd: f.repo, token: (await recover(f)).orientationToken });

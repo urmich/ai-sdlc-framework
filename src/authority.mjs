@@ -2,13 +2,15 @@ import { PHASES, choice, digest, id, object, requireThat, strings, text, timesta
 import { currentDeployment, hasCurrentExecutionProof, operationMatchesCurrentSource,
   publicationDestination } from './current-evidence.mjs';
 import { cycleTests } from './validation-catalog.mjs';
+import { HOSTS } from './hosts.mjs';
 import { executionSourceEligible, retainedExecutionProofEligible, lookupOperation, observationAfterReset,
   reduceTestHistory, testHistory } from './validation-evidence.mjs';
 
 export const KINDS = ['approval', 'stage-completion', 'override', 'out-of-scope-execution',
   'out-of-scope-documentation', 'scope-inclusion', 'pr-publication', 'dev-authorization',
   'review-result', 'staging-promotion', 'staging-result', 'revocation', 'permission', 'work-completion'];
-export function validateEffect(kind, effect, { strict = false } = {}) {
+// A new decision names the `host` that made it. A stored one can come from any.
+export function validateEffect(kind, effect, { strict = false, host } = {}) {
   choice(kind, KINDS, 'decision kind');
   object(effect, ['transition', 'completedStage', 'cycleId', 'candidateDigest', 'testSpecDigest', 'target',
     'configDigest', 'deploymentId', 'artifactId', 'outcome', 'rules', 'scope', 'lifetime', 'grant', 'repositoryId',
@@ -138,8 +140,9 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
   if (kind === 'review-result') {
     choice(effect.status, ['Passed', 'ChangesRequired', 'Blocked'], 'review outcome');
     text(effect.evidenceRef, 'review evidence reference');
-    requireThat(/^copilot-cli:\/review(?::|\/|$)/u.test(effect.evidenceRef),
-      'PROVENANCE', 'Review evidence must reference GitHub Copilot CLI /review');
+    requireThat((host ? [host] : Object.values(HOSTS)).some(({ reviewReference }) =>
+      effect.evidenceRef.startsWith(reviewReference) && /^(?:$|[:/])/u.test(effect.evidenceRef.slice(reviewReference.length))),
+    'PROVENANCE', `Review evidence must reference the built-in review${host ? `: ${host.reviewReference}` : ''}`);
     text(effect.summary, 'review summary', 600);
     strings(effect.blockingFindings, 'blocking review findings', 20);
     requireThat(effect.status !== 'Passed' || (effect.blockingFindings.length === 0 && effect.completedStage === 'review'),
@@ -310,7 +313,7 @@ export function testCheckpoint(test) {
   return test.level === 'review' ? 'review' : 'pre-review';
 }
 export function isInteractiveReviewTest(test) {
-  return testCheckpoint(test) === 'review' && /(?:^|[\s/])\/review(?:$|[\s/:])/u.test(test.implementation);
+  return testCheckpoint(test) === 'review' && /(?:^|[\s/])\/(?:code-)?review(?:$|[\s/:])/u.test(test.implementation);
 }
 function unexpiredTestEvidence(evidence, clock) {
   if (evidence?.sourceObservedAt !== undefined &&
@@ -552,13 +555,22 @@ export function assurancePending(cycle, records) {
     records.some(record => record.type === 'assurance-marker' &&
       record.workItemId === cycle?.workItemId));
 }
+/** Whether both commits hold this candidate: the commits between them added only records. */
+export function sameCandidateRevision(cycle, repositoryId, left, right) {
+  if (left === right) return true;
+  const revisions = [...cycle?.earlierRevisions?.[repositoryId] ?? [],
+    cycle?.sources.find(source => source.repositoryId === repositoryId)?.revision];
+  return [left, right].every(revision => typeof revision === 'string' && revisions.includes(revision));
+}
 export function candidateReviewIdentity(cycle, records, comparisonBasesDigest, clock = Date) {
   if (!cycle?.automaticReview || !cycle.reviewSpecDigest ||
       !/^[a-f0-9]{64}$/u.test(comparisonBasesDigest) ||
       !stagePassed(cycle, records, 'local', clock)) return null;
   return digest({
     cycleId: cycle.id, candidate: cycle.candidateDigest, specification: cycle.reviewSpecDigest,
-    sources: cycle.sources, comparisonBasesDigest,
+    // A review stays valid while the commits after it add only records.
+    sources: cycle.sources.map(source =>
+      ({ ...source, revision: cycle.earlierRevisions?.[source.repositoryId]?.[0] ?? source.revision })), comparisonBasesDigest,
     tests: cycle.testSpecDigest, configuration: cycle.configDigest,
     localResults: cycleTests(cycle).filter(test => testCheckpoint(test) === 'pre-review')
       .map(test => [test.id, currentTestEvidence(cycle, records, test, clock)?.id]).sort(),

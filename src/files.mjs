@@ -8,10 +8,6 @@ import { canonical, digest, newId, parseJson, LIMITS, requireThat } from './core
 import { isWindowsDevicePath, sameNativePath, withinNativePath } from './platform.mjs';
 import { beginInstallActivity, finishInstallActivity } from './install-progress.mjs';
 
-export function resolveCopilotHome(home = process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot')) {
-  return path.resolve(home);
-}
-
 export async function exists(file) {
   try { await fs.lstat(file); return true; }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
@@ -130,8 +126,15 @@ export async function readBytes(file, limit = LIMITS.input) {
   } finally { await handle.close(); }
 }
 export async function readJson(file, { optional = false, limit = LIMITS.input } = {}) {
-  try { return parseJson((await readBytes(file, limit)).toString('utf8'), limit); }
-  catch (error) { if (optional && error.code === 'ENOENT') return null; throw error; }
+  for (let attempt = 1; ; attempt++) {
+    try { return parseJson((await readBytes(file, limit)).toString('utf8'), limit); }
+    catch (error) {
+      if (optional && error.code === 'ENOENT') return null;
+      // Another process always replaces a whole file, so the next read finds a complete one.
+      if (error.code !== 'STALE' || attempt === 5) throw error;
+      await delay(10 * attempt);
+    }
+  }
 }
 async function syncDirectory(directory) {
   const activity = beginInstallActivity('directory-flush');

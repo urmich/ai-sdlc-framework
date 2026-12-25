@@ -1,8 +1,10 @@
 import path from 'node:path';
 import os from 'node:os';
 import * as fs from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { LIMITS, PHASES, SdlcError, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
-import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, resolveCopilotHome, safePath, updateJson, withLock, writeJson } from './files.mjs';
+import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, safePath, updateJson, withLock, writeJson } from './files.mjs';
+import { DEFAULT_HOST, hostHome, HOSTS, installedHost } from './hosts.mjs';
 import { bindingKey, checkoutIdentity, git, identity, repositoryPaths, requireCompleteHistory, sameBinding, validateAutomaticWorktree, validateBinding, validateWorktreeBinding } from './git.mjs';
 import { validateManifest, validateRecord } from './schemas.mjs';
 import { sameNativePath, withinNativePath } from './platform.mjs';
@@ -24,6 +26,9 @@ import { readValidationObject } from './validation-catalog.mjs';
 
 const emptyRegistry = () => ({ schemaVersion: 1, revision: 0, bindings: {} });
 const registryLockOptions = { waitMs: 15_000, retryMs: 50 };
+// How a read fails when another process replaces or removes the file at that moment.
+const REPLACED_FILE = ['STALE', 'ENOENT', ...(process.platform === 'win32' ? ['EPERM', 'EACCES', 'EBUSY'] : [])];
+const LOAD_ATTEMPTS = 5;
 const checkoutKey = member => digest(member.root);
 const featureBranchKey = member => digest({ commonDir: member.commonDir, branch: member.branch });
 const rootsOverlap = (left, right) => withinNativePath(left, right) || withinNativePath(right, left);
@@ -240,6 +245,42 @@ async function defaultBranchWarning(metadata, member, records) {
   return 'The default branch of this repository is not recorded, so the code review could not find its base. ' +
     'Before you write anything else, read it with "git ls-remote --symref origin HEAD" and set "defaultBranch" ' +
     `in ${path.join(member.root, '.sdlc', 'config.json')}, for example {"schemaVersion":1,"defaultBranch":"refs/heads/main"}`;
+}
+
+/** Unfinished work of others in this checkout. Its home can be that of another agent CLI, so only the repository tells. */
+async function otherWork(store, metadata, member, workItemId) {
+  const names = (await listJson(path.join(member.root, '.sdlc', 'work-items'))).filter(name => name !== `${workItemId}.json`);
+  if (!names.length) return [];
+  const { loadConfig } = await import('./artifacts.mjs');
+  const { defaultBranch, remote = 'origin' } = await loadConfig(metadata, member.repositoryId);
+  // What the default branch holds is history. A commit here is none, so without a known branch its usual names count.
+  const history = [...defaultBranch ? [defaultBranch.replace('refs/heads/', `refs/remotes/${remote}/`), defaultBranch] : [],
+    ...['HEAD', 'main', 'master'].map(name => `refs/remotes/${remote}/${name}`), 'refs/heads/main', 'refs/heads/master'];
+  let known = [];
+  for (const ref of history) {
+    if (!await git(member.root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], { optional: true })) continue;
+    known = (await git(member.root, ['ls-tree', '--name-only', '-z', ref, '--', '.sdlc/work-items/'])).split('\0');
+    break;
+  }
+  const unfinished = [];
+  for (const name of names.filter(item => !known.includes(`.sdlc/work-items/${item}`))) {
+    const other = name.slice(0, -'.json'.length);
+    const checkpoint = await readJson(path.join(store.workPath(other), 'checkpoint.json'), { optional: true });
+    if (checkpoint?.lifecycleStatus !== 'completed') unfinished.push(other);
+  }
+  return unfinished;
+}
+async function sharedCheckoutWarning(...input) {
+  // This is only advice: an unreadable neighbor must not stop the user's own work.
+  const others = await otherWork(...input).catch(error => {
+    if (!(error instanceof SdlcError) && !error.syscall) throw error;
+    return [];
+  });
+  if (!others.length) return undefined;
+  const [, , member] = input;
+  return `This checkout also holds unfinished work: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ' and more' : ''}. ` +
+    'Another session may be using it. Unless this is your own earlier work, leave its files and its branch as they were ' +
+    `and work in a worktree of your own: git -C "${member.root}" worktree add -b <branch> <new-path> <base>`;
 }
 
 async function saveRegistry(file, registry) {
@@ -563,8 +604,12 @@ export async function isNonRepositoryWorkspace(cwd, error) {
 }
 export class Store {
   constructor(home = undefined, options = {}) {
-    this.home = resolveCopilotHome(home);
+    this.host = options.host ?? DEFAULT_HOST;
+    this.hostIsKnown = options.host !== undefined;
+    this.home = hostHome(this.host, home);
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
+    // How long a change of a work item waits for another process that changes it.
+    this.lockOptions = {};
     this.clock = options.clock ?? Date;
     this.fault = options.fault ?? (async () => {});
     this.verifyRepository = options.verifyRepository ?? verifyAdapterRepository;
@@ -587,6 +632,10 @@ export class Store {
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
     requireThat(sameNativePath(await canonicalPath(this.runtime), this.runtime), 'PATH', 'Runtime storage must not traverse symlinks');
     await privateDirectory(this.runtime);
+    if (!this.hostIsKnown) {
+      this.host = HOSTS[await installedHost(this.home)] ?? this.host;
+      this.hostIsKnown = true;
+    }
     return this;
   }
   async runtimeInstance({ create = false } = {}) {
@@ -643,7 +692,7 @@ export class Store {
         obligations,
       });
       return token;
-    });
+    }, this.lockOptions);
   }
   async clearAssurancePending(workItemId, expectedToken) {
     const file = this.assurancePath(workItemId);
@@ -669,7 +718,7 @@ export class Store {
         obligations: remaining,
       });
       return true;
-    });
+    }, this.lockOptions);
   }
   async beginRecovery(workItemId) {
     const token = newId('recovery');
@@ -717,7 +766,18 @@ export class Store {
     requireThat(manifest.workItemId === workItemId && manifest.coordinatorId === metadata.coordinatorId, 'BINDING', 'Manifest identity disagrees with runtime binding');
     return { manifest, file, metadata, coordinator };
   }
-  async load(workItemId, { recoverCheckpoint = false, terminalTestOperationId } = {}) {
+  // Hooks read the records without the lock, and next to the hooks of a sub-agent. Without
+  // another attempt, one replaced file would count as a changed candidate and end its review.
+  async load(workItemId, options) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await this._load(workItemId, options); }
+      catch (error) {
+        if (attempt === LOAD_ATTEMPTS || !REPLACED_FILE.includes(error.code)) throw error;
+        await delay(20 * attempt);
+      }
+    }
+  }
+  async _load(workItemId, { recoverCheckpoint = false, terminalTestOperationId } = {}) {
     const { manifest, metadata, coordinator } = await this.manifest(workItemId);
     const records = await this.records(workItemId);
     const historical = await prepareValidationHistory(this, workItemId, records);
@@ -815,7 +875,7 @@ export class Store {
         allowRecoveryRequired,
         skipUnchanged,
         terminalTestOperationId,
-      }));
+      }), this.lockOptions);
   }
   async withWorkItemLocks(workItemIds, action) {
     const ids = [...new Set(workItemIds.map(workItemId => id(workItemId)))]
@@ -934,7 +994,7 @@ export class Store {
     const sessionId = id(input.sessionId);
     const session = await readJson(this.sessionPath(sessionId), { optional: true });
     const receiptId = input.receiptId ?? session?.lastReceiptId;
-    requireThat(receiptId, 'PROVENANCE', 'Initialization requires a captured development request in this session');
+    requireThat(receiptId, 'PROVENANCE', 'Initialization requires a captured development request in this session. Ask the user to state or confirm the task in a message');
     const receipt = await readJson(path.join(this.runtime, 'sessions', sessionId, 'receipts', `${id(receiptId)}.json`));
     requireThat(receipt.sessionId === sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source), 'PROVENANCE', 'Initialization request provenance is unavailable');
     const registryFile = path.join(this.runtime, 'registry.json');
@@ -984,9 +1044,13 @@ export class Store {
         if (automatic) await persistBinding(await resolveManifest());
         else await this.#withInteractiveManifestReservations(metadata, resolveManifest, persistBinding);
         await this.bindSession(sessionId, workItemId, member);
+        const warnings = [
+          input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' : undefined,
+          automatic ? input.adopt ? undefined : await defaultBranchWarning(metadata, member, await this.records(workItemId)) :
+            await sharedCheckoutWarning(this, metadata, member, workItemId),
+        ].filter(Boolean);
         return { workItemId, phase: 'requirements', adopted: Boolean(input.adopt), binding: member,
-          warning: input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' :
-            automatic ? await defaultBranchWarning(metadata, member, await this.records(workItemId)) : undefined };
+          warning: warnings.length ? warnings.join(' ') : undefined };
       });
     }, registryLockOptions);
   }
@@ -1103,6 +1167,10 @@ export class Store {
     }
     requireThat(candidates.size === 1, 'BINDING', candidates.size ? 'Multiple plausible work items; select explicitly and resolve conflicting bindings' : 'No recoverable work-item binding; initialize or explicitly map the coordinator');
     const workItemId = [...candidates][0];
+    // The repository names the work item, but its records stay in the home that made them.
+    requireThat(await exists(path.join(this.workPath(workItemId), 'binding.json')), 'BINDING',
+      `${this.home} has no records of work item ${workItemId}. It was started with another agent CLI, home or computer. ` +
+      'Continue it there, or start it again here with `sdlc init`: approvals and reviews do not carry over');
     const metadata = await this.metadata(workItemId);
     const member = metadata.members.find(m => bindingKey(m) === bindingKey(observed));
     requireThat(member, 'BINDING', 'Current branch/worktree has no matching member binding; old phase is not authority');
@@ -1449,7 +1517,7 @@ export class Store {
     if (claim.host === automaticHost && !await exists(new Store(path.dirname(path.dirname(claim.runtime)))
       .workPath(claim.workItemId))) return summary('owner-missing', true, `${release}.`);
     return summary('active', false, await exists(claim.root) ?
-      'Resume and finish the work item from its own Copilot home. To give it up, remove its linked worktree with `git worktree remove`, then release this branch.' :
+      'Resume and finish the work item from its own framework home. To give it up, remove its linked worktree with `git worktree remove`, then release this branch.' :
       'The worktree directory is missing. Run `git worktree repair` if it moved, or `git worktree prune` if it is gone, then list again.');
   }
   // `status` needs the session that ran unattended to report that mode's next action.

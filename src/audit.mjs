@@ -54,9 +54,12 @@ export async function formatAudit(store, workItemId, eventIds = []) {
   return { trailers: formatEvents(events), eventIds: events.map(event => event.id), note: 'Review the sanitized trailers and write a meaningful commit subject/body. This command does not commit.' };
 }
 export async function recordAudit(store, input) {
-  object(input, ['workItemId', 'repositoryId', 'commit'], ['workItemId', 'repositoryId', 'commit']);
+  object(input, ['workItemId', 'repositoryId', 'commit'], ['workItemId', 'commit']);
   return store.transaction(input.workItemId, async tx => {
-    const member = tx.metadata.members.find(m => m.repositoryId === input.repositoryId);
+    const { members } = tx.metadata;
+    requireThat(input.repositoryId !== undefined || members.length === 1, 'INPUT',
+      `This work item has several repositories. Name the one with the commit: --repository ${members.map(m => m.repositoryId).join('|')}`);
+    const member = input.repositoryId === undefined ? members[0] : members.find(m => m.repositoryId === input.repositoryId);
     requireThat(member, 'BINDING', 'Audit repository is not a member');
     const message = await commitMessage(member, input.commit);
     const events = parseEvents(message, input.workItemId);

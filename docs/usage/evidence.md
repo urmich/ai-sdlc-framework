@@ -5,8 +5,8 @@ The module `ai-sdlc-framework/evidence` answers two questions in your own CI:
 - **Coverage:** does every acceptance condition have a planned test?
 - **Readiness:** did all required tests really pass, on this version and on this machine?
 
-It works with any test runner, language and CI system, without Copilot and without a work
-item. You keep your own pipelines and rules. It adds no files to your repository and makes
+It works with any test runner, language and CI system, without an agent CLI and without a
+work item. You keep your own pipelines and rules. It adds no files to your repository and makes
 no network calls.
 
 ## 1. Compile coverage from your documents

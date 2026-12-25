@@ -19,7 +19,7 @@ you may license, and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
    ```
 
    [Testing](docs/contributing/README.md) explains targeted runs and how to add a test. Never test
-   with your real Copilot home folder.
+   with the real home folder of your agent CLI.
 
 If you use an agent, it finds its instructions in `AGENTS.md`.
 
@@ -38,7 +38,7 @@ Then:
 
 - Every pull request runs all tests on Linux, Windows, Apple silicon and Intel Macs. You do not
   need a local result to open one.
-- Run Copilot's `/review` on the final version. After a fix, test and review again.
+- Run the built-in code review of your agent CLI on the final version. After a fix, test and review again.
 - Nothing is merged without passing checks and the approval of the maintainer. See
   [Ownership](OWNERSHIP.md).
 

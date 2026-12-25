@@ -41,7 +41,7 @@ const FIELDS = {
     'assuranceInvalidated', 'invalidatedEnvironments',
     'environmentInvalidationSequences', 'lastDeploymentSequence', 'storageVersion',
     'testCatalogRef', 'testOutcomeRef', 'resultBarriers', 'automaticReview', 'reviewSpecDigest',
-    'specContentDigest', 'candidateReviewSequence'],
+    'specContentDigest', 'candidateReviewSequence', 'earlierRevisions'],
   'test-evidence': ['sequence', 'cycleId', 'testId', 'testSpecDigest', 'candidateDigest', 'environment', 'implementation',
     'status', 'observedAt', 'activity', 'evidenceRef', 'runId', 'artifactId', 'deploymentId', 'operationId', 'expectedMet', 'owner', 'host', 'eventId',
     'configDigest', 'executionSources', 'executionSourceDigest', 'retainedPayloadRef', 'operationDigest', 'operationState',
@@ -352,6 +352,11 @@ export function validateRecord(record) {
       'SCHEMA', 'Validation cycle review mode must be boolean');
     if (record.specContentDigest !== undefined) requireThat(record.automaticReview === true &&
       /^[a-f0-9]{64}$/u.test(record.specContentDigest), 'SCHEMA', 'Invalid cycle specContentDigest');
+    if (record.earlierRevisions !== undefined) requireThat(record.automaticReview === true && record.earlierRevisions?.constructor === Object &&
+      Object.values(record.earlierRevisions).every(revisions => Array.isArray(revisions) &&
+        revisions.length > 0 && revisions.length <= 100 &&
+        revisions.every(revision => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(revision))),
+    'SCHEMA', 'Invalid earlier revisions of a validation cycle');
     if (record.candidateReviewSequence !== undefined) requireThat(record.automaticReview === true &&
       Number.isSafeInteger(record.candidateReviewSequence) && record.candidateReviewSequence > 0,
     'SCHEMA', 'Invalid automatic candidate review supersession sequence');

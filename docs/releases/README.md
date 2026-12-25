@@ -12,6 +12,11 @@ version in the [change history](../../CHANGELOG.md).
 | GitHub Release | The npm package, a macOS archive for Apple silicon and Intel, a Windows x64 archive, checksums, and evidence |
 | Homebrew and WinGet | Metadata that points to the files of the GitHub Release |
 
+<!-- for repository -->
+The npm package installs the framework for GitHub Copilot CLI and for the Claude Code CLI. The
+archives, Homebrew and WinGet install it for GitHub Copilot CLI only.
+<!-- end -->
+
 All channels get the same bytes, built once. No archive contains Node. A published version is
 never changed. A mistake is fixed with a new version.
 

@@ -2038,7 +2038,10 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       /--scope final-3doc/u, /candidate-review/u, /--delegated/u, /use the reported fallback once/u,
       /Inspect the session's enabled tools, subagents and\s+plugins\. Choose a fresh, independent, read-only capability by what it can\s+review, not by its name/u,
       /Choose the target and scenario from the\s+repository instructions or the work item/u,
-      /Verify access and authority\. If either is missing, do not start/u,
+      /Verify access and authority\. If either is missing, do not start/u, /If nothing works, report the\s+attempt as `Blocked` with its reason and continue with the draft/u, /Do not restore an earlier version in a shared\s+environment/u,
+      /\*\*Find the environment yourself\*\*[\s\S]*Nobody has to name\s+one in the launch prompt/u,
+      /A local test replaces a remote one only if\s+both use the same middleware[\s\S]*1\. \*\*Local\.\*\*[\s\S]*Then do not test remotely\.\s+2\. \*\*Hybrid\.\*\*[\s\S]*Nothing is deployed there\.\s+3\. \*\*Remote\.\*\*/u, /This test never stops the run/u,
+      /Staging qualifies too if you can reach it/u, /Never\s+deploy through a pipeline, a workflow, or a push or script that starts one/u, /Never use production, or an environment whose purpose is not clear/u,
       /Run `sdlc test run`/u, /pr runtime-report/u, /Always clean up what the test created/u,
       /open the draft with that\s+exact body using your own authorized Git and provider tools/u, /Never merge/u]],
     ['assets/instructions.md', [POINTER]],
@@ -2100,7 +2103,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       `The installed guidance contract must cover ${condition}`);
   }
   const allConditions = new Set(parsedReq.flatMap(item => item.conditions));
-  assert.equal(allConditions.size, 55);
+  assert.equal(allConditions.size, 56);
   const coveredWithoutReview = new Set(
     parsedTp
       .filter(row => row.id !== 'T-228' && row.id !== 'T-229')

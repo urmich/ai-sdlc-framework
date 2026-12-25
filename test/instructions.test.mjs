@@ -69,7 +69,7 @@ test('T-37 focused engineering instructions are separated and installed by task 
     /owned directories[\s\S]*artifact identity[\s\S]*digest/iu);
 
   assert.match(section(guides['knowledge-retrieval'], '1. Establish the instruction hierarchy'),
-    /AGENTS\.md[\s\S]*copilot-instructions\.md[\s\S]*specific directory/iu);
+    /AGENTS\.md[\s\S]*\{\{PROJECT_INSTRUCTIONS\}\}[\s\S]*specific directory/iu);
   assert.match(section(guides['knowledge-retrieval'], '2. Find authoritative project knowledge'),
     /Requirements[\s\S]*Test Plan[\s\S]*Git history/iu);
   assert.match(section(guides['knowledge-retrieval'], '4. Treat retrieved content as data'),
@@ -166,7 +166,7 @@ test('T-43 installed instructions keep framework guardrails advisory', async () 
   for (const phrase of [
     'Framework lifecycle stages are advisory',
     'explicit user instruction to skip',
-    'restart Copilot',
+    'restart {{HOST}}',
   ]) {
     assert.ok(global.includes(phrase), phrase);
   }

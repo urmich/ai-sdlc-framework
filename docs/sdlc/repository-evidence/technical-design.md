@@ -451,7 +451,7 @@ show the actual local path/hosted URL (without credentials), what evidence
 is missing, and a safe read-only next step when one exists.
 
 A trusted host can run the same exported command dispatcher in its own Node
-process and supply a `Store` factory for the selected Copilot home. The factory
+process and supply a `Store` factory for the selected framework home. The factory
 provides hosting-service verifier functions in that process; CLI JSON and
 repository configuration cannot load adapter code. The ordinary binary has
 no provider verifier and rejects unverified observations. This keeps the

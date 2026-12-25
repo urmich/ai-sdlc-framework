@@ -215,7 +215,11 @@ test('T-220 the start hook stores the session mode, and status, resume and compa
     // a while, as on a slow disk, must cost neither unattended mode nor the prompt.
     let release;
     const busy = new Promise(resolve => { release = resolve; });
-    const held = withLock(`${sessionFile}.lock`, () => busy);
+    let held;
+    await new Promise((resolve, reject) => {
+      held = withLock(`${sessionFile}.lock`, () => { resolve(); return busy; });
+      held.catch(reject);
+    });
     const startup = Promise.all([
       handleHook(f.store, 'sessionStart', { sessionId: f.sessionId, cwd: f.repo, source: 'new' },
         { startup: { unattended: true, model: 'gpt-6.3-astra' } }),

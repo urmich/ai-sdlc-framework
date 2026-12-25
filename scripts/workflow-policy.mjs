@@ -18,11 +18,12 @@ const npmPublish = { ...actionsRead, 'id-token': 'write' };
 const attest = { ...actionsRead, 'id-token': 'write', attestations: 'write' };
 export const workflowPermissionPolicies = Object.freeze({
   '.github/workflows/ci.yml': { role: 'producer', workflow: read, jobs: Object.fromEntries([
-    'minimum-node', 'copilot-cli', 'source',
+    'minimum-node', 'copilot-cli', 'claude-cli', 'source',
     ...['linux-x64', 'windows-x64', 'macos-arm64', 'macos-x64'].flatMap(target => [`${target}-units`, `${target}-tests`]),
     'all-tests-passed'].map(job => [job, read])) },
   '.github/workflows/native-tests.yml': { role: 'producer', workflow: read, jobs: { native: read } },
   '.github/workflows/copilot-cli.yml': { role: 'producer', workflow: read, jobs: { session: read } },
+  '.github/workflows/claude-cli.yml': { role: 'producer', workflow: read, jobs: { session: read } },
   '.github/workflows/coverage.yml': { role: 'producer', workflow: read, jobs: { coverage: read } },
   '.github/workflows/release.yml': { role: 'release', workflow: read, jobs: {
     preflight: { ...actionsRead, checks: 'read', 'pull-requests': 'read' },
@@ -42,6 +43,7 @@ const workflowEvents = {
   '.github/workflows/ci.yml': ['pull_request', 'push', 'workflow_dispatch'],
   '.github/workflows/native-tests.yml': ['workflow_call'],
   '.github/workflows/copilot-cli.yml': ['workflow_call'],
+  '.github/workflows/claude-cli.yml': ['workflow_call'],
   '.github/workflows/coverage.yml': ['pull_request'],
   '.github/workflows/release.yml': ['workflow_dispatch'],
   '.github/workflows/npm-publish.yml': ['workflow_call'],
@@ -364,7 +366,7 @@ export function inspectWorkflowPolicy(workflows, { permissionPolicies = workflow
       if (step.env !== undefined && !plain(step.env)) add(file, 'UNSUPPORTED_ENVIRONMENT',
         'Step environments must be literal name/value mappings', { path: `${at}.env` });
       if (role === 'producer') for (const [name, value] of Object.entries(step.env ?? {})) {
-        if (['HOME', 'USERPROFILE', 'COPILOT_HOME'].includes(name) &&
+        if (['HOME', 'USERPROFILE', 'COPILOT_HOME', 'CLAUDE_CONFIG_DIR'].includes(name) &&
             (typeof value !== 'string' || !value.includes('.test-data/'))) {
           add(file, 'UNOWNED_INSTALLATION_TARGET', 'Contribution steps cannot select a real installation home',
             { path: `${at}.env.${name}` });
@@ -421,7 +423,7 @@ export function inspectWorkflowPolicy(workflows, { permissionPolicies = workflow
         if (environment !== undefined && !plain(environment)) add(file, 'UNSUPPORTED_ENVIRONMENT',
           'Contribution environments must be literal name/value mappings', { path: location });
         for (const [name, value] of Object.entries(environment ?? {})) {
-          if (['HOME', 'USERPROFILE', 'COPILOT_HOME'].includes(name) &&
+          if (['HOME', 'USERPROFILE', 'COPILOT_HOME', 'CLAUDE_CONFIG_DIR'].includes(name) &&
               (typeof value !== 'string' || !value.includes('.test-data/'))) {
             add(file, 'UNOWNED_INSTALLATION_TARGET', 'Contribution workflows cannot select a real installation home',
               { path: `${location}.${name}` });

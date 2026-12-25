@@ -16,7 +16,7 @@ permission still comes from the launch prompt.
 
 | Part | Module | Section |
 |---|---|---|
-| The command, the mode of a session, receipts | `src/unattended.mjs`, `src/hooks.mjs` | [2](#2-how-a-run-starts) |
+| The command, the mode of a session, receipts | `src/unattended.mjs`, `src/hooks.mjs`, the [adapter](../claude-code-support/technical-design.md#1-one-adapter-for-each-host) of the agent CLI | [2](#2-how-a-run-starts) |
 | Review attempts, snapshots, verdicts | `src/doc-review.mjs`, `src/gate.mjs` | [3](#3-reviews) |
 | Specification changes during Coding | `src/doc-review.mjs`, `src/recovery.mjs` | [4](#4-specification-changes-during-coding) |
 | Approval from a review, and its proof | `src/decisions.mjs`, `src/authority.mjs`, `src/audit.mjs` | [5](#5-approval-from-a-review) |
@@ -60,6 +60,9 @@ a model, a file or a process lookup, so the same message always gives the same m
 
 ### 2.2 What the agent CLI passes on
 
+This is different for every agent CLI, so it is in the CLI's adapter. This section describes
+Copilot's, `src/host-copilot.mjs`.
+
 Copilot gives the first message to the `sessionStart` hook as `initialPrompt`. The text
 depends on how the session was started:
 
@@ -74,16 +77,18 @@ In a window the message arrives in one of two forms:
   skill's context, as its arguments.
 - Otherwise the whole message stands behind the texts of all the skills that it names.
 
-`typedMessage()` restores what the user typed from both forms, and `sessionMode()` then
-applies the rule of 2.1 to it. Text in any other form is taken as typed, so the mode
-stays off.
+`typedMessage()` of the adapter restores what the user typed from both forms, and
+`sessionMode()` then applies the rule of 2.1 to it. Text in any other form is taken as
+typed, so the mode stays off.
 
 The skill exists because Copilot's window refuses commands that it does not know. Its
 text decides nothing: it tells the agent to follow the mode that the framework
 announced. `disable-model-invocation` keeps a model from starting it.
 
-Support for another agent CLI needs the same two facts: the first message, and how that
-CLI changes it. A program that calls the hooks itself passes the message as `initialPrompt`.
+Another agent CLI needs an adapter that finds the first message, translates its hooks and
+recognizes its reviewers. The
+[design for Claude Code](../claude-code-support/technical-design.md) describes one. A
+program that calls the hooks itself passes the message as `initialPrompt`.
 
 Rejected alternatives:
 
@@ -127,6 +132,9 @@ mode, and it survives a compaction of the conversation.
   is complete. It creates no receipt, so the launch prompt stays the current one.
 - When Copilot answers `ask_user` for an absent person, that is not user input either.
   An unattended session records no receipt for any `ask_user` answer.
+- Copilot puts `User responded: ` in front of the answer of a person who is present. The
+  receipt holds the answer without it, and none is created for a dismissed question or an
+  empty answer. A decision may quote either form.
 
 ### 2.4 Reviewer model and effort
 
@@ -371,9 +379,19 @@ known default branch otherwise. Local Git objects supply the commits. The framew
 never fetches, and never assumes the last commit as the base. If a target or
 repository identity is missing or contradictory, the review is blocked. A fork is
 identified by the provider's repository identity, not by its URL.
+`candidateReviewBase()` works without a verified address too, for example if `origin` is a
+folder. It then compares with the tracking branch of that remote and records no address.
+Pushing, publishing and sign-off still need a hosting service that can be verified.
 
 **Binding.** The pass belongs to the exact code, documents, test results and base.
 A change to any of them needs a new cycle, new local tests and a new review.
+`addsOnlyRecords()` finds the commits that change none of them: the content digest of the
+code is equal, and each registered document is the same blob or, for the Test Plan, the
+same text without its results. Both committed versions must also equal the reviewed one, so
+an unreviewed text cannot enter through a commit. The cycle then keeps its digest and lists
+the first and later commits in `earlierRevisions`. `sameCandidateRevision()` uses that list
+for the review and for the runtime report. Anything that cannot be compared counts as a
+change.
 Findings must be fixed in a new candidate. A new cycle on unchanged content does not
 clear them.
 
@@ -383,10 +401,26 @@ starts a new, interactive cycle.
 
 ## 9. Runtime test and cleanup
 
-After R5 the agent tests the running candidate: a local service, an installed CLI
-or, if the launch prompt allows it, an exact DEV target. It chooses target and
+After R5 the agent tests the running candidate, locally if that equals the remote
+environment, and otherwise in a hybrid or remote way (AC-225.5). It chooses target and
 scenario from the repository's instructions or the task, and checks access and
 permission before it sets anything up.
+
+**Finding the environment** is a judgment about documents, scripts and pipelines, so it
+is the agent's work and stands in the installed guide, not in code. The same applies to
+the question whether a local test equals a remote one, which depends on the middleware
+on both sides. A local and a hybrid test are a local case, because the candidate runs on
+this computer. The Test Plan gets a `DEV` case only if the candidate must be deployed. A
+local case then runs before it, so that its recorded result is committed before the
+deployment. Both are one attempt with one report. Deployment is direct from the agent's
+computer, so its own access limits what a run can reach. A pipeline would run with other
+rights.
+
+The code keeps the checks around it. `dev-authorization` needs the receipt of the launch
+prompt, passed local tests and a passed R5, and cannot be delegated. The next action
+asks for it unless the prompt forbids the deployment. After a completed or blocked
+attempt in every repository it goes on to the draft, until a new preparation starts
+another attempt.
 
 1. **Before setup,** `pr runtime-report` stores the attempt as `Preparing` with
    cleanup `Unverified`. An interrupted run therefore leaves a record of what may
@@ -429,8 +463,8 @@ candidate, code review, runtime test, cleanup and provider checks all match the 
 request. It approves and merges nothing.
 
 **Repeated permission.** After a fix in the same run, the launch prompt can
-authorize the push and the DEV test again. The remote, branch, target and scope must
-be the same and the new candidate must have passed R5. Any other reuse of a receipt
+authorize the push again, and cover the DEV test, also in another environment if the first
+one did not answer. The remote, branch and scope must be the same and the new candidate must have passed R5. Any other reuse of a receipt
 is refused.
 
 ## 11. Recovery and guidance
@@ -468,5 +502,15 @@ guidance stays short.
 - Node.js 22 or later and Git. No runtime packages.
 - Every state change runs under the store's file locks. A lock conflict, invalid
   input or stale state returns a named error and changes nothing.
+- A command gives up on a busy lock after a quarter of a second, because it can be
+  repeated. A hook waits longer, because it sees its event only once, and a sub-agent's
+  hooks run at the same time as those of the agent that started it: up to two seconds,
+  for the session file three. A hook after a tool waits up to 20 seconds for the records.
+  Another hook holds them while it calls Git many times, which takes seconds on a slow
+  computer. The time limit of these hooks, 60 seconds, leaves room for the waits. Without
+  them, the verdict of a reviewer would be lost, and the review would have to be repeated.
+- Reading needs no lock. If another process replaces a file at that moment, the records
+  are read again, up to four times. Otherwise a hook would take this for a changed
+  candidate, start a new validation cycle and lose the verdict in the same way.
 - Prompts, document text and logs are not copied into session state or audit
   events. They hold digests, short summaries and redacted findings.

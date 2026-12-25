@@ -94,9 +94,10 @@ Every applicable framework assertion executes on its declared capable PR lane:
 Linux shared behavior, native Windows x64 and both native Mac architectures,
 plus specialized authentic-crypto/tool capability jobs. The independent
 calculator project executes its own actual suite with separate totals.
-The independent Copilot CLI project does the same on all four platforms in
-`copilot-cli.yml`, which `ci.yml` calls, because it needs an integrity-pinned Copilot CLI.
-It uses a scripted model. Never add a real model, a Copilot sign-in or a secret to it.
+The independent Copilot CLI and Claude Code projects do the same on all four platforms in
+`copilot-cli.yml` and `claude-cli.yml`, which `ci.yml` calls, because each needs an
+integrity-pinned CLI. They use a scripted model. Never add a real model, a sign-in or a
+secret to them.
 Missing pinned inputs, jobs, results or required capabilities and unexpected
 skips prevent completeness. Untrusted PR code receives no publication or
 provider-administration privileges. Fixture success is not public-release

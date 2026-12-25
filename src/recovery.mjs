@@ -7,10 +7,12 @@ import { activeEvents, applicableOverride, currentAutomaticReview, currentCycle,
 import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { effectiveEnvironments } from './policy.mjs';
+import { DEFAULT_HOST } from './hosts.mjs';
 import { candidateContentDigest, candidateSnapshot, startCycle } from './validation.mjs';
 import { TERMINAL } from './operations.mjs';
 import { cycleTests } from './validation-catalog.mjs';
 import { resolveDefaultBranch } from './repository-observations.mjs';
+import { runtimeAttemptEnded } from './runtime-validation.mjs';
 import { currentDeployment, ensureCurrentRepositoryIdentities,
   selectedRepositoryIdentity } from './current-evidence.mjs';
 import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, candidateFindingsOnInputs,
@@ -235,6 +237,7 @@ export function nextAction(state, clock = Date, {
   docReviewSequences = null,
   candidateReview = null,
   specificationReview = null,
+  host = DEFAULT_HOST,
 } = {}) {
   const { checkpoint, records } = state;
   const uncertain = records.filter(r => r.type === 'operation' && ['dispatching', 'uncertain'].includes(r.status));
@@ -340,7 +343,7 @@ export function nextAction(state, clock = Date, {
   if (specificationReview) return specificationReview.message;
   const cycle = currentCycle(records, checkpoint);
   if (!cycle) return isAutonomousDocReviewActive(session) ?
-    'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit needs a new candidate Review.' :
+    'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit of code, tests or a changed specification needs a new candidate Review.' :
     'Implement the authorized design, then start a unit-first local validation cycle.';
   if (isAutonomousDocReviewActive(session) && !cycle.automaticReview)
     return 'Start an automatic validation cycle for this session before candidate Review.';
@@ -354,7 +357,7 @@ export function nextAction(state, clock = Date, {
     const loop = candidateReviewLoop(docReviewSequences);
     if (hasReviewFindingObligation(reviewed) || candidateFindingsOnInputs(loop, cycle))
       return 'Resolve the current candidate findings, then restart unit-first validation and prepare a focused independent review.';
-    if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. Check sdlc candidate-review status and prepare a fresh impacted-scope review.';
+    if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. If a commit was just made, run this command again by itself, because the framework notes a commit only after its command has ended. Otherwise check sdlc candidate-review status and prepare a fresh impacted-scope review.';
     if (reviewed?.state === 'prepared') return 'Recover the existing candidate review dispatch and finalize its correlated verdict before starting another.';
     if (reviewed?.status === 'Blocked') return 'Resolve the blocked code-review capability or evidence before preparing another candidate review.';
     if (reviewed?.passKind === 'focused') return 'Run sdlc candidate-review prepare for a fresh impacted-scope review on the same frozen inputs, or repeat focus if the inputs changed.';
@@ -362,9 +365,9 @@ export function nextAction(state, clock = Date, {
   }
   const review = records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result');
   if (!reviewPassed(cycle, records, clock)) {
-    if (review?.effect.status === 'ChangesRequired') return 'Resolve the blocking /review findings, then restart unit-first local validation.';
-    if (review?.effect.status === 'Blocked') return 'Resolve the reported /review capability or evidence blocker.';
-    return 'Run GitHub Copilot CLI /review for the current locally validated candidate, then capture the user-confirmed result.';
+    if (review?.effect.status === 'ChangesRequired') return `Resolve the blocking ${host.words.REVIEW_COMMAND} findings, then restart unit-first local validation.`;
+    if (review?.effect.status === 'Blocked') return `Resolve the reported ${host.words.REVIEW_COMMAND} capability or evidence blocker.`;
+    return `Run ${host.reviewCommand} for the current locally validated candidate, then capture the user-confirmed result.`;
   }
   const hasDev = cycleTests(cycle).some(test => testCheckpoint(test) === 'DEV');
   const devAuthorized = hasDev && activeEvents(records, { cycleId: cycle.id, clock })
@@ -372,10 +375,10 @@ export function nextAction(state, clock = Date, {
   if (cycle.automaticReview) {
     if (failedRuntimeAttempt(cycle, records, clock))
       return 'Testing the running candidate failed. Verify cleanup and diagnose the failure. If the candidate is at fault, fix the affected code, design and Test Plan before the draft, commit if authorized, then repeat unit-first local tests, candidate Review and this test. If it cannot be fixed in this run or the candidate is not at fault, create or update the authorized draft with the failure and its reason, then stop.';
-    const dev = !hasDev || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
-      'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests. ' :
-      'The Test Plan has a DEV test: if the captured request authorizes that DEV target, record dev-authorization for this candidate and run it, otherwise report it as Blocked. ';
-    return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --test ID --artifact PATH\` for a local case), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
+    const dev = !hasDev || runtimeAttemptEnded(cycle, records) || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
+      'Within the authorized DEV attempt, obtain the matching artifact, deploy it directly from this computer without a pipeline unless the captured request orders one, and execute planned DEV tests. ' :
+      'The Test Plan has a DEV test: unless the captured request forbids it, record dev-authorization for this candidate with that request, deploy directly from this computer without a pipeline unless that request orders one, and run the test. Run and commit the planned local cases before it. If nothing can run here, report the attempt as Blocked and continue. ';
+    return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --test ID --artifact PATH\` for a local case), commit recorded local results if commits are authorized (this keeps the Review), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
   }
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');
   const stagingDeployment = records.find(record => record.id === cycle.deployments.STAGING);
@@ -543,6 +546,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
       ...currentHostedPullRequests(state.records),
     ],
     nextAction: nextAction(state, store.clock, {
+      host: store.host,
       session,
       delegatedProvenance,
       currentSnapshots,
@@ -925,6 +929,7 @@ export async function resume(store, input) {
   const resumeDetailCommand = `${detailCommand('status', workItemId, store.home)}${autoDocSummary && input.sessionId ? ` --session ${input.sessionId}` : ''}`;
   const summary = { workItemId, phase: state.checkpoint.phase,
     nextAction: nextAction(state, store.clock, {
+      host: store.host,
       session: currentSession,
       delegatedProvenance,
       currentSnapshots,

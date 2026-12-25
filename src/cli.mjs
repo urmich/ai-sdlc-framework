@@ -1,7 +1,9 @@
+import { fstatSync } from 'node:fs';
 import path from 'node:path';
 import { LIMITS, SUMMARY_MAX_OFFSET, SUMMARY_PAGE_LIMIT, object, parseJson, requireThat, safeSummary, SdlcError } from './core.mjs';
 import { canonicalPath, readBytes, readJson } from './files.mjs';
 import { Store } from './store.mjs';
+import { selectHost } from './hosts.mjs';
 import { loadConfig, registerArtifact } from './artifacts.mjs';
 import { captureReceipt, prepareDecision, applyDecision } from './decisions.mjs';
 import { prepareOperation, markDispatching, recordOperation, addConflict, resolveConflict, pruneWork } from './operations.mjs';
@@ -30,18 +32,54 @@ import { automaticReviewMode, candidateReviewStatus, docReviewStatus, finalizeDo
   inspectAutomaticCandidateReview, isAutonomousDocReviewActive, prepareDocReview,
   readDocReviewSession } from './doc-review.mjs';
 export { parseArguments };
-async function stdinJson(stream) {
+// The shell of an agent CLI can hand a command an open socket to which nobody ever writes.
+// A pipeline is no socket: its input may come late, so the command waits for it.
+const SILENT_SOCKET_MS = 1000;
+function isSocket(stream) {
+  try { return Number.isInteger(stream.fd) && fstatSync(stream.fd).isSocket(); } catch { return false; }
+}
+// The writer may also keep the stream open after the input, so a complete object ends it.
+async function stdinJson(stream, { always = false } = {}) {
   if (stream.isTTY) return {};
   let size = 0;
   const chunks = [];
-  for await (const chunk of stream) {
-    size += Buffer.byteLength(chunk);
-    requireThat(size <= LIMITS.input, 'CAPACITY', 'Standard input exceeds 1 MiB');
-    chunks.push(Buffer.from(chunk));
+  const iterator = stream[Symbol.asyncIterator]();
+  let timer;
+  const silence = always || !isSocket(stream) ? null :
+    new Promise(resolve => { timer = setTimeout(resolve, SILENT_SOCKET_MS, { done: true }); });
+  try {
+    for (;;) {
+      const next = iterator.next();
+      const { done, value } = await (silence && !chunks.length ? Promise.race([next, silence]) : next);
+      if (done) break;
+      const chunk = Buffer.from(value);
+      size += chunk.length;
+      requireThat(size <= LIMITS.input, 'CAPACITY', 'Standard input exceeds 1 MiB');
+      chunks.push(chunk);
+      if (/\}\s*$/u.test(chunk.subarray(-64).toString('latin1')) && isJson(Buffer.concat(chunks))) break;
+    }
+  } finally {
+    clearTimeout(timer);
+    // Otherwise a stream that stays open would keep the finished command running.
+    stream.pause?.();
+    stream.unref?.();
   }
   const input = Buffer.concat(chunks).toString('utf8').trim();
   return input ? parseJson(input) : {};
 }
+function isJson(bytes) {
+  try { JSON.parse(bytes.toString('utf8')); return true; } catch { return false; }
+}
+const advisoryText = result => result.advisory && result.advisoryReason ?
+  `AI SDLC advisory: ${String(result.advisoryReason).replace(/\s+/gu, ' ').slice(0, 500)}` : null;
+// A command that finds the records locked can be repeated. A hook sees its event only
+// once: if it gives up, the result of a reviewer is lost. Hooks run at the same time,
+// for example those of a sub-agent and of the agent that started it.
+const HOOK_LOCK = { waitMs: 2000 };
+// A hook after a tool compares the candidate again. If it gave up, a review that has just
+// passed would count for nothing. With a slow disk or Git, another hook can hold the
+// records for many seconds. The time limits of these hooks leave room for every wait.
+const TOOL_HOOK_LOCK = { waitMs: 20_000, retryMs: 50 };
 const packageMetadata = await readJson(new URL('../package.json', import.meta.url));
 export const HELP = `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]
@@ -64,8 +102,9 @@ Commands:
   audit format|record|replay | gate | hook EVENT
   check artifacts|state|history|evidence|all [--offset N --limit N] [--finding N] | prune
 JSON mutations read stdin or --input-file FILE. No network, commit or push commands.
-Use --home for isolated COPILOT_HOME; --cwd, --session, --repository identify context.
-See docs/reference/cli.md (installed: <COPILOT_HOME>/sdlc/cli.md) for contracts.`;
+Use --host for the agent CLI, as your installation guide says, and --home for another framework
+home; --cwd, --session, --repository identify context.
+See docs/reference/cli.md (installed: sdlc/cli.md in the framework home) for contracts.`;
 
 export async function runCli(argv = process.argv.slice(2), io = process, { createStore } = {}) {
   const parsed = parseArguments(argv);
@@ -107,11 +146,13 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   } : undefined;
   requireThat(createStore === undefined || typeof createStore === 'function',
     'ADAPTER', 'Trusted CLI Store factory must be a function');
-  const store = createStore ? await createStore(flags.home) : new Store(flags.home);
-  const selectedHome = await canonicalPath(new Store(flags.home).home);
+  const { host, home } = await selectHost({ host: flags.host, home: flags.home });
+  const store = createStore ? await createStore(home, { host }) : new Store(home, { host });
+  const selectedHome = await canonicalPath(home);
   requireThat(store instanceof Store &&
     sameNativePath(await canonicalPath(store.home), selectedHome),
-  'ADAPTER', 'Trusted CLI Store must use the selected Copilot home');
+  'ADAPTER', 'Trusted CLI Store must use the selected framework home');
+  store.host = host;
   if (command === 'doctor') return { result: await doctor(store), exitCode: 0, human: flags.human };
   if (['install', 'update'].includes(command)) {
     const options = flags['source-root'] ?
@@ -147,14 +188,21 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   }
   await store.ready();
   const cwd = path.resolve(flags.cwd ?? process.cwd());
-  const sessionId = flags.session ?? process.env.SDLC_SESSION_ID;
+  const hostSessions = host.sessionVariables.map(name => process.env[name]).filter(Boolean);
+  const sessionId = flags.session ?? process.env.SDLC_SESSION_ID ?? hostSessions[0];
   const needsInput = (command === 'worktree' && subcommand === 'release') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
   const body = !needsInput ? {} : inlineInput ? parseJson(inlineInput) :
     flags['input-file'] ? parseJson((await readBytes(path.resolve(cwd, flags['input-file']))).toString('utf8')) :
-      await stdinJson(io.stdin);
+      await stdinJson(io.stdin, { always: ['gate', 'hook'].includes(command) });
   requireThat(body && typeof body === 'object' && !Array.isArray(body), 'INPUT', 'Command input must be a JSON object');
-  if (command === 'gate') return { result: await gate(store, body), exitCode: 0 };
-  if (command === 'hook') return { result: await handleHook(store, subcommand, body), exitCode: 0 };
+  if (command === 'gate' || command === 'hook') {
+    const event = command === 'gate' ? 'gate' : subcommand;
+    const call = host.readHook(event, body);
+    if (command === 'hook') store.lockOptions = ['postToolUse', 'postToolUseFailure'].includes(call?.event) ? TOOL_HOOK_LOCK : HOOK_LOCK;
+    const result = !call ? {} : command === 'gate' ? await gate(store, call.payload) :
+      await handleHook(store, call.event, call.payload, call.options);
+    return { result, output: host.writeHook(event, result, advisoryText(result)), exitCode: 0 };
+  }
   let workItemId = flags['work-item'] ?? body.workItemId;
   const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance', 'worktree'].includes(command);
   if (!independent && !workItemId) {
@@ -178,7 +226,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     case 'worktree':
       if (subcommand === 'list') result = await store.listReservations(cwd);
       else if (subcommand === 'release') {
-        const actors = [body.sessionId, sessionId, process.env.COPILOT_AGENT_SESSION_ID].filter(Boolean);
+        const actors = [body.sessionId, sessionId, process.env[host.words.SESSION_VARIABLE], ...hostSessions].filter(Boolean);
         const sessions = await Promise.all(actors.map(actor => readDocReviewSession(store, actor)));
         requireThat(!body.abandon || !sessions.some(isAutonomousDocReviewActive), 'AUTHORITY',
         'Only a person can abandon a work item; run this command outside unattended mode');

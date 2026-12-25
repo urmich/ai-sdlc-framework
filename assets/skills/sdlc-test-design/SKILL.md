@@ -14,7 +14,8 @@ Use one logical Test Plan, which may span multiple registered member documents
 with stable `artifactId` values. Honor the user's authorized locations rather
 than creating accidental duplicates. Map globally unique T IDs to FR IDs and
 independently testable AC outcomes; a broad scenario does not cover assertions
-it never makes.
+it never makes. Name each condition with the ID that the Requirements give it, for
+example `FR-001; AC-001.1`; the framework refuses a shortened one such as `AC-1`.
 
 Specify prerequisites, steps, expected outcomes, cleanup and evidence. Distinguish
 automated runner tests, agent-driven semi-automated flows and user-executed manual
@@ -27,7 +28,7 @@ Give every test an explicit checkpoint: `pre-review`, `review`, `post-review`,
 `DEV`, or `STAGING`. Identify the full pre-Review local unit-first sequence after
 every fix, other required local/integration/emulator checks, and separately
 authorized DEV and STAGING checkpoints. Review and later workflow observations do
-not become prerequisites for invoking `/review`.
+not become prerequisites for invoking `{{REVIEW_COMMAND}}`.
 Every test visibly has exactly NotRun, Passed or Failed. Keep implementation
 references, activity, blockers, result provenance and readiness separate.
 Give every automated local test that you own a `Command`: the exact shell command
@@ -37,7 +38,8 @@ one cannot be recorded.
 In unattended mode, name every `Implementation` and `Command` now, before the
 code exists, because changing them during Coding requires new document reviews.
 Plan at least one case at Level `runtime` against the actual runnable candidate,
-with its target, prerequisites, expected behavior and cleanup.
+with its target, prerequisites, expected behavior and cleanup. In unattended mode the
+guide says how to find the target, and that a project where nothing can run needs no such case.
 Add necessary new scenarios whenever discovered, without writing their code yet.
 
 Read `sdlc/templates/pr-coverage.md`. Once the canonical Requirements and Test

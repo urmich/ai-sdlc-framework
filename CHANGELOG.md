@@ -1,5 +1,69 @@
 # Change history
 
+## 1.0.0
+
+To update from 0.6.0, follow the [installation guide](docs/installation/README.md). Work
+in progress is kept and continues in its phase.
+
+### Changed
+
+- **An unattended run finds out by itself where to test the running code.** It tests on your
+  computer if that uses the same middleware as your remote environment, for example with Docker
+  Compose. Otherwise it uses only the missing part, such as the database, from a development, test
+  or staging environment. Only if that is not possible either, it deploys the reviewed code there,
+  directly and without a pipeline. The new version then stays deployed. If nothing can run, it goes
+  on and the draft says so. It never deploys to production. Until now you had to name the
+  environment. To prevent a deployment, write `Do not deploy anywhere.` See
+  [How the running code is tested](docs/usage/unattended.md#how-the-running-code-is-tested).
+
+<!-- for claude -->
+### Added
+
+- **Claude Code CLI.** This is the first version for the Claude Code CLI. It has all phases,
+  records, reviews and unattended mode. Install it with
+  `npx ai-sdlc-framework@latest install --host claude`. See
+  [Claude Code CLI](docs/installation/claude-code.md).
+
+<!-- end -->
+<!-- for repository -->
+- **One installation for each agent CLI.** GitHub Copilot CLI and the Claude Code CLI can be
+  used on one computer and in one repository. Each installation is complete by itself and contains
+  only the guides of its own CLI.
+
+<!-- end -->
+### Fixed
+
+- An installation in a folder of its own (`--home`) used the default home folder when the
+  agent ran its commands, so approvals could be missing there. The installed copy now always
+  uses the folder in which it is installed.
+- A passed review could be lost when two hooks changed the records at the same moment, and
+  then had to be repeated. Hooks now wait longer for each other, also on a slow computer,
+  and read again what another hook was just replacing.
+- The result of a review was not recorded if the agent had written a text with the word "hook"
+  and `sdlc` in one command, for example a Test Plan with a teardown hook.
+- Two joined commands such as `sdlc resume; sdlc receipt latest` made the orientation token
+  invalid that they had just returned, and reset results in DEV and STAGING.
+- An acceptance condition with another ID than, for example, `AC-001.1` was ignored without a
+  word, and the work stopped much later. `sdlc artifact register` and the approval now refuse
+  such a document. The message names the line and the right form. A document from an earlier
+  version is only checked when you register or approve it again.
+<!-- for copilot -->
+- An approval that you gave in Copilot's question dialog was refused, and you had to type it
+  again as a message.
+<!-- end -->
+- In unattended mode, committing the test results that the framework had written into the Test
+  Plan ended the code review, which then had to be repeated. The review now stays valid as long
+  as no code, test or specification changes.
+- The code review in unattended mode was refused if `origin` was a folder. It now works.
+  Publishing a pull request still needs a hosting service.
+- A command that was started without its input could wait for it forever. It now ends, except on
+  Windows, where an open input can't be told from a slow one.
+- `sdlc artifact register` names planned tests that `sdlc test run` will not run because of
+  their Location. Before, you only heard about it after the commit.
+- `sdlc audit record` finds the repository by itself if the work item has only one.
+- `sdlc init` warns if another agent has unfinished work in the same checkout, and shows how to
+  create a worktree of your own.
+
 ## 0.6.0
 
 To update from 0.5.0, follow the [installation guide](docs/installation/README.md). Work
@@ -8,9 +72,8 @@ below before you update.
 
 ### Added
 
-- **Unattended mode.** Copilot can take one task to a draft PR while nobody watches.
-  Start a session with `/sdlc-unattended`, for example
-  `copilot --autopilot --yolo -i "/sdlc-unattended"`. Independent reviewers check the
+- **Unattended mode.** The agent can take one task to a draft PR while nobody watches.
+  Start a session with `/sdlc-unattended`. Independent reviewers check the
   Requirements, the Test Plan, the Technical Design, all three together, and the code.
   The agent then tests the running code, locally or in DEV if you allow it. Findings and
   failed tests are fixed, then tested and reviewed again. The run stops at the draft PR.
@@ -53,7 +116,7 @@ These apply in interactive mode too. Check them before you upgrade:
 - An interactive session cannot write in a worktree or branch that an unattended
   run has reserved.
 - The npm package and the installed copy no longer contain the internal development
-  records (`docs/sdlc`). An update removes them from the Copilot home. They remain in
+  records (`docs/sdlc`). An update removes them from the home folder. They remain in
   the repository.
 
 For contributors:
@@ -67,8 +130,8 @@ For contributors:
 ### Fixed
 
 - On a slow or busy disk, a session could start without recording the user's
-  first message, because Copilot runs the session-start and first-message hooks
-  together. Each now waits for the other to finish.
+  first message, because the agent CLI can run the session-start and first-message
+  hooks together. Each now waits for the other to finish.
 
 ### Documentation
 

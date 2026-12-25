@@ -9,6 +9,9 @@ of fixes before publication.
 - Read its requirements, Test Plan, Technical Design, repository instructions,
   and relevant diff/history.
 - Confirm generated/status-only files are distinguished from behavior changes.
+- The digest of the Test Plan in `.sdlc/work-items` is that of its registered
+  version. The framework writes test results into the plan afterwards, so a
+  difference that comes only from the Status column is no finding.
 - Do not treat build success, CI, provider approval, or a prior candidate Review
   as review of changed content.
 

@@ -15,15 +15,17 @@ else in the installed instructions still applies.
 The launch prompt is the message that names the task: the text after
 `/sdlc-unattended` or, if the user sent the command alone, their next message.
 Before you start work, get the ID of its receipt with `sdlc receipt latest` and
-keep it. Only messages that the user typed give authority. Do not use `ask_user`:
-its answers do not count in this session, and in autopilot Copilot writes them
-itself.
+keep it. Only messages that the user typed give authority. {{QUESTION_RULE}}
 
-Take from the launch prompt only what it states: local commits, a push, a DEV
-deployment and test for an exact target, and a draft PR. A request to open a draft
-PR includes the local commits and the push of the new feature branch that it needs,
-to the remote of this checkout. You choose the branch name. The target is the branch
-the prompt names, or else the default branch.
+Take from the launch prompt only what it states: local commits, a push and a draft
+PR. One thing needs no words in the prompt: testing the reviewed candidate in an
+environment that is not production, as [Runtime test](#6-runtime-test) describes.
+That replaces the separate DEV authorization of an ordinary session, unless the
+prompt or the repository forbids the deployment.
+
+A request to open a draft PR includes the local commits and the push of the new
+feature branch that it needs, to the remote of this checkout. You choose the branch
+name. The target is the branch the prompt names, or else the default branch.
 
 - Record a push, DEV authorization or publication with `sdlc decision apply`, that
   `receiptId` and the complete message, including `/sdlc-unattended` if it starts
@@ -32,8 +34,8 @@ the prompt names, or else the default branch.
   only the values that identify it.
 - When a permission is missing, finish the work that is allowed, stop there and
   report what is missing. Never infer it.
-- Never merge, enable auto-merge, promote a draft, bypass a policy or go beyond
-  DEV. STAGING needs a person to confirm the DEV result.
+- Never merge, enable auto-merge, promote a draft, bypass a policy or deploy to
+  production. Promoting a tested candidate to the next stage belongs to a person.
 
 ## 2. Workspace
 
@@ -68,7 +70,8 @@ person.
 
 After each document review passes, advance with
 `sdlc decision prepare --delegated` and `sdlc decision apply --delegated`.
-`sdlc status` names the next step. Refresh orientation with `sdlc resume` and
+Before you write the Test Plan, find the environment for the
+[runtime test](#6-runtime-test). `sdlc status` names the next step. Refresh orientation with `sdlc resume` and
 `sdlc context ack` when registering a document invalidates it.
 
 Write diagrams in the document text, for example as Mermaid or tables, and create
@@ -92,7 +95,7 @@ the same role with its own `artifactId`.
    carries the scope and inputs. Use the model and effort the plan reports. If
    the host rejects them, use the reported fallback once. The reviewer returns
    one JSON object with `verdict`, `findingsCount` and actionable findings.
-4. **Finalize.** Record the matching observed verdict, count, model and effort
+{{REVIEWER_NOTE}}4. **Finalize.** Record the matching observed verdict, count, model and effort
    with `sdlc doc-review finalize` or `sdlc candidate-review finalize`. Without a
    model override, record the model the host reported with `modelConfirmed: true`.
    If it reported none, use `session-default` and `modelConfirmed: false`. An
@@ -109,8 +112,9 @@ the rest of the command ASCII and double any apostrophe. In Windows PowerShell
 ## 5. Coding and local tests
 
 - Commit the finished candidate before `sdlc cycle start`, if commits are
-  authorized. A later commit changes the candidate and needs a new cycle and a new
-  Review.
+  authorized. A later commit of code, tests or a changed specification needs a new
+  cycle and a new Review. A commit that adds only the test results recorded in the
+  Test Plan and files under `.sdlc` keeps the Review.
 - Run `sdlc test run`. A failed test is a finding: fix it and repeat the
   unit-first local tests.
 - If a registered specification must change, give the reason in that document and
@@ -124,24 +128,79 @@ the rest of the command ASCII and double any apostrophe. In Windows PowerShell
 
 ## 6. Runtime test
 
-The Test Plan needs at least one case at Level `runtime` that exercises the
-actual runnable candidate: a local `post-review` case, or a `DEV` case if the
-launch prompt authorizes that target. Choose the target and scenario from the
-repository instructions or the work item. Unit tests, mocks and CI status do not
-count.
+Besides the unit tests, make your best effort to run the actual candidate. Unit
+tests, mocks and CI status do not count for this. Choose the target and scenario from the
+repository instructions or the work item.
 
-1. Verify access and authority. If either is missing, do not start: record a
-   blocked attempt with its reason. If DEV builds from a pushed branch, push after
-   the candidate review and before this test.
+**Find the environment yourself** before you write the Test Plan. Nobody has to name
+one in the launch prompt. Look in the prompt, the repository's documents,
+`.sdlc/config.json`, deployment scripts, and pipeline and infrastructure files.
+
+**Test on this computer as much as possible.** A local test replaces a remote one only if
+both use the same middleware: the same kind and version of runtime, application server,
+database, message broker and so on. Find out what the remote environment uses, and take
+the first way that gives an equal test:
+
+1. **Local.** Everything runs here: an environment that the repository describes, for
+   example with Docker Compose, the same middleware in containers that you start, or just
+   the program if it needs no middleware. If this test is equal, or the repository names no
+   remote environment, it is enough. Then do not test remotely.
+2. **Hybrid.** The candidate runs here and uses only the missing part, for example the
+   database, from a development, test or staging environment. Nothing is deployed there.
+3. **Remote.** Deploy the candidate to such an environment, because neither of the two is
+   possible.
+
+If none of them is possible, use the closest local test and say what differs. Many projects
+have nothing that can run. Then plan no such case, say so in the Test Plan and go on.
+
+These cases have Level `runtime`. The first two ways are a local `post-review` case. Plan a
+`DEV` case only for the third, whatever the repository calls the environment, and besides it
+a local case if the candidate can start here at all.
+
+This test never stops the run. Do not wait or ask for an environment, and do not repair
+one. If it does not start or answer, or a deployment fails for a reason outside the
+candidate, try once more. Then take the next way that is possible, without a change to the
+Test Plan, and give the result in the reason of the attempt. If nothing works, report the
+attempt as `Blocked` with its reason and continue with the draft.
+
+Rules for an environment outside this computer, also if you use only a part of it:
+
+- Deploy to it directly, with commands that run here and put the candidate there. Never
+  deploy through a pipeline, a workflow, or a push or script that starts one, because it
+  can reach environments that you cannot. Pipeline files only tell you which
+  environments exist. The only exception is a pipeline that the launch prompt itself
+  orders.
+- Staging qualifies too if you can reach it, except that `environments.STAGING` in
+  `.sdlc/config.json` keeps its own rules. If several qualify, prefer the one that the
+  repository recommends, then development before staging.
+- Never use production, or an environment whose purpose is not clear.
+- Check the direct access with a read-only command and the sign-ins on this computer. Do
+  not sign in, ask for credentials, or create accounts, paid resources or environments.
+- Other people may use it. Change nothing that the test does not need, such as their data
+  or the structure of a shared database.
+
+Then test the reviewed candidate. All cases are one attempt with one report at its end:
+
+1. Verify access and authority. If either is missing, do not start that case.
 2. Before setup can create anything, run `sdlc pr runtime-report` with
    `attempt.status: "Preparing"` and `cleanup.status: "Unverified"`.
-3. Run a local case with `sdlc test run --test ID --artifact PATH`, where PATH is
-   the file under test. A DEV case needs a supported evidence adapter.
-4. Always clean up what the test created, also after a blocked or partial setup,
-   and nothing else. Verify the cleanup and report it with `cleanup.settles` set
-   to the preparation's ID. If a report returns `unresolvedCleanupReportId`, carry
-   it along; clear it only with `cleanup.resolves`, `status: "Passed"` and no
-   `attempt`, in the member that owns it, after verifying the removal.
+3. Run the local case first, with `sdlc test run --test ID --artifact PATH`, where PATH
+   is the file under test. If commits are authorized, commit the results that the
+   framework recorded in the Test Plan now, before a DEV deployment, so that nothing
+   stays uncommitted: DEV evidence belongs to the deployed commit.
+4. For the DEV case record `dev-authorization` with the launch prompt. Deploy the
+   candidate directly, check that this version is running, and test it. Recording a
+   pass in DEV needs a supported evidence adapter. Without one, give the result in the
+   reason of the attempt.
+5. Always clean up what the test created, such as test data, also after a blocked or
+   partial setup, and nothing else. Do not restore an earlier version in a shared
+   environment, because it could replace the work of others. Say in the draft that the
+   candidate is still deployed there. Verify the cleanup.
+6. Report the attempt with `cleanup.settles` set to the preparation's ID. For a hybrid or
+   remote test, the reason says why a local one was not equal. If a report
+   returns `unresolvedCleanupReportId`, carry it along; clear it only with
+   `cleanup.resolves`, `status: "Passed"` and no `attempt`, in the member that owns it,
+   after verifying the removal.
 
 After an interruption, query `sdlc pr runtime-report` with only `repositoryId`
 and settle the open cleanup first.
@@ -165,7 +224,8 @@ that this run cannot fix, does not hold the draft: report it there.
    exact body using your own authorized Git and provider tools. Do not change the
    description of an existing PR; give the user the refreshed section instead.
 4. Stop. Report the link, the review and runtime outcomes, any specification
-   change, any residue, and what a person must do next.
+   change, any residue, and what a person must do next. Say it first if a required
+   review or test is missing, also when the run ends without a draft.
 
 A draft is not a merge-readiness claim. `sdlc pr evaluate` with
 `purpose: "sign-off"` assesses that separately.

@@ -399,6 +399,14 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
         { ...record, passKind: 'focused' } : record);
     assert.equal(evaluateRuntimeValidation(reviewCycle, focused, f.clock).gaps[0].code,
       'RUNTIME_REVIEW_ORDER', 'Runtime execution after only a focused pass cannot qualify');
+    // Without a provider adapter a DEV case has no proof. The draft then still says which local case passed.
+    const withDev = { ...reviewCycle, tests: [...cycleTests(reviewCycle), { ...cycleTests(reviewCycle)
+      .find(test => test.id === 'T-runtime'), id: 'T-dev', environment: 'DEV', checkpoint: 'DEV', location: 'dev-host' }] };
+    const unconfirmed = renderRuntimeDraftReport(withDev, state.records, { repositoryId: 'primary', sourceRevision,
+      candidateCurrent: true, attempt: { status: 'Completed', reason: 'The candidate also answered in reports-dev.' },
+      cleanup: { status: 'Passed' } }, f.clock);
+    assert.equal(unconfirmed.runtimeReady, false);
+    assert.match(unconfirmed.section, /^\*\*Runtime testing: Unverified\*\* - Passed: T-runtime; T-dev: .*The candidate also answered in reports-dev\.$/mu);
     const passed = await persistReport(completed, successCleanup);
     assert.equal(passed.sourceRevision, sourceRevision);
     assert.equal(passed.testingStatus, 'Passed');
@@ -444,7 +452,12 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
     assert.match(resumedRetry.section, /after the current runtime preparation/u);
     assert.deepEqual(await signOffGaps(resumedRetry.runtimeReport), ['RUNTIME_REPORT_STALE']);
 
-    await f.runGit('commit', '--allow-empty', '-qm', 'Owned alternate revision with identical content');
+    // The same code, but the commit holds a Requirements text that nobody reviewed.
+    const requirements = path.join(f.repo, 'docs', 'requirements.md');
+    const reviewedRequirements = await fs.readFile(requirements);
+    await fs.appendFile(requirements, 'Not reviewed.\n');
+    await f.runGit('commit', '-qam', 'Owned alternate revision with identical code');
+    await fs.writeFile(requirements, reviewedRequirements);
     const alternateRevision = await f.runGit('rev-parse', 'HEAD');
     assert.notEqual(alternateRevision, sourceRevision);
     try {
@@ -455,7 +468,7 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
       assert.equal(diagnostic.runtimeReady, false);
       assert.match(diagnostic.section, /Diagnostic only/u);
     } finally {
-      await f.runGit('update-ref', 'HEAD', sourceRevision, alternateRevision);
+      await f.runGit('reset', '-q', sourceRevision);
     }
     assert.equal((await start(f, 'Return to the exact reviewed revision')).id, cycle.id);
     const restoredRetry = await persistReport(completed, notNeeded);

@@ -33,6 +33,12 @@ make this outcome observable and testable; they are not a project-wide completio
 checklist or an executable Test Plan. The framework's own Test Design must wait
 for the user's approval to leave this requirements phase.
 
+**Agent CLIs.** The framework was first built for GitHub Copilot CLI, and this document
+names that CLI, its commands and its files. The same requirements hold for every other
+supported agent CLI, with its own commands and files in their place. Installations for
+different CLIs are independent: none mentions, needs or changes another one. See
+[FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own).
+
 ## 2. Goals
 
 The framework must enable the agent to:
@@ -359,6 +365,9 @@ Only the user may approve advancement from one phase to the next.
   completion or supplies an applicable override before the framework advances
   to remote publication or DEV execution. The same response may also authorize
   the push, PR publication, or DEV attempt.
+- AC-003.12: An answer that the user gives in the question dialog of the agent CLI
+  counts like a typed message. Its record holds only the user's own words, without
+  any words that the CLI adds to them, and a dismissed question gives none.
 
 **Source:** S-07, S-20, S-35, S-39, S-41.
 
@@ -594,7 +603,11 @@ not merely satisfy a numeric test count.
 - AC-012.3: Initial Test Design is not complete while any requirement or
   independently testable acceptance condition lacks planned coverage.
 - AC-012.4: Requirements and planned tests have stable identifiers, and their
-  coverage links are maintained as documents evolve.
+  coverage links are maintained as documents evolve. A document of a member
+  repository whose identifiers no test, coverage report or review could find is
+  refused when it is registered and when it is approved, with its line and the
+  right form. Nothing is dropped silently. Registering a Test Plan also names the
+  planned local tests that the framework will not run because of their Location.
 - AC-012.5: Planned assertions, agent-evaluated evidence, or user observations
   establish the expected behavior. A broad test does not count as coverage for
   conditions it does not actually validate.
@@ -992,6 +1005,12 @@ originating phase or during any later phase.
 - AC-025.11: If the session root is another Git repository, its identity is
   evaluated normally and it cannot fall back to or inherit authority from a
   previously bound repository.
+- AC-025.12: One checkout holds one unfinished work item. The installed guidance
+  directs a session to look for other unfinished work or changes before it creates
+  or switches a branch, and to use its own linked worktree if it finds any or
+  cannot tell. Starting a work item in such a checkout returns a warning that
+  names the other work, committed or not, whichever agent CLI started it. It refuses nothing,
+  because the other work can be the user's own.
 
 **Source:** S-07, S-11, S-22, S-25, S-44.
 
@@ -1037,6 +1056,9 @@ descriptive process documentation.
 - AC-027.5: Installation and usage documentation lets a user install the
   framework into Copilot CLI and configure it for a repository without reading
   its source.
+
+An installation contains the instructions, skills and guides for its own agent CLI only
+([FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own)).
 
 **Source:** S-01, S-24. Exact names, packaging, and execution mechanisms belong
 in Technical Design.
@@ -1179,6 +1201,10 @@ action. The existence of saved documents alone does not satisfy this requirement
   repository before dependent work. Fallback requires confirmed absence of
   `.git` metadata in the cwd and every ancestor; ownership, corruption, bare
   repository, invalid metadata, and other Git failures remain blockers.
+- AC-030.10: A command that is started without its input ends by itself, or says what
+  is missing, wherever the operating system shows that nobody provides input. It
+  does not wait for the end of an input that is already complete. An input that comes
+  late from a pipeline is still used.
 
 **Source:** S-19, S-44.
 
@@ -1267,7 +1293,8 @@ For work requiring remote DEV validation, the framework must treat artifact
 preparation, deployment, and testing as a separate user-authorized step after
 successful local testing and current candidate Review, and before Staging.
 Once authorized, the framework drives that attempt using the configured pipelines
-and Test Plan. A PR is not a prerequisite unless the configured
+and Test Plan. In [unattended mode](../auto-doc-review/requirements.md) AC-225.5
+takes the place of this separate authorization. A PR is not a prerequisite unless the configured
 environment/pipeline policy requires one.
 
 **Definition of Done**

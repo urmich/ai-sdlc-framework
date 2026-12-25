@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { requireThat } from '../src/core.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { requireThat, SdlcError } from '../src/core.mjs';
 import { sha256 } from '../packaging/standalone/archive.mjs';
 import { verifyRetainedNpmAttestation } from './verify-npm-attestation.mjs';
 
@@ -19,10 +20,27 @@ export const prCryptoFixture = Object.freeze({
   certificateIssuer: 'https://github.com/login/oauth',
 });
 
-export async function fetchPinnedFixture(pin, fetcher = fetch) {
-  const response = await fetcher(pin.url, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
-  requireThat(response.ok, 'HOST', `Required public crypto fixture unavailable: ${pin.url}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
+// The server can refuse a runner for minutes, for example after many downloads from its address.
+const DOWNLOAD_WAITS = [5_000, 20_000, 60_000, 120_000];
+
+async function download(url, fetcher) {
+  const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  if (response.ok) return Buffer.from(await response.arrayBuffer());
+  throw Object.assign(new SdlcError('HOST', `Required public crypto fixture unavailable (HTTP ${response.status}): ${url}`),
+    { retryAfterMs: Number(response.headers?.get('retry-after')) * 1000 });
+}
+
+/** Repeats a failed download, after the time that the server names or a growing one. Wrong bytes are never repeated. */
+export async function fetchPinnedFixture(pin, fetcher = fetch, { sleep = delay } = {}) {
+  let bytes;
+  for (const wait of [...DOWNLOAD_WAITS, null]) {
+    try { bytes = await download(pin.url, fetcher); break; }
+    catch (error) {
+      if (wait === null) throw error;
+      console.error(`${error.message}; trying again`);
+      await sleep(Math.min(Math.max(wait, error.retryAfterMs || 0), DOWNLOAD_WAITS.at(-1)));
+    }
+  }
   requireThat(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024 && sha256(bytes) === pin.sha256,
     'HOST', `Required public crypto fixture integrity mismatch: ${pin.url}`);
   return bytes;

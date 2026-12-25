@@ -8,6 +8,7 @@ framework, start with the [documentation](../README.md).
 | --- | --- | --- | --- |
 | Core framework: phases, decisions, records, installation, pull requests | [Requirements](core-framework/requirements.md) | [Test Plan](core-framework/test-plan.md) | [Design](core-framework/technical-design.md) |
 | Unattended mode and its reviews | [Requirements](auto-doc-review/requirements.md) | [Test Plan](auto-doc-review/test-plan.md) | [Design](auto-doc-review/technical-design.md) |
+| Claude Code CLI, and how each agent CLI is supported on its own | [Requirements](claude-code-support/requirements.md) | [Test Plan](claude-code-support/test-plan.md) | [Design](claude-code-support/technical-design.md) |
 | GitHub integration | [Requirements](github-integration/requirements.md) | [Test Plan](github-integration/test-plan.md) | [Design](github-integration/technical-design.md) |
 | Repository and artifact evidence | [Requirements](repository-evidence/requirements.md) | [Test Plan](repository-evidence/test-plan.md) | [Design](repository-evidence/technical-design.md) |
 | Test runner speed | [Requirements](test-performance/requirements.md) | [Test Plan](test-performance/test-plan.md) | [Design](test-performance/technical-design.md) |
