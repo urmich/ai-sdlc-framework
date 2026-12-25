@@ -5,7 +5,10 @@
 export const validationDeclarations = {
   "schemaVersion": 1,
   "applicability": [{
-    "names": ["T-240 a Copilot window runs unattended only if its first message starts with the command"],
+    "names": [
+      "T-240 a Copilot window runs unattended only if its first message starts with the command",
+      "T-240 an approval that the user types into Copilot's question dialog counts"
+    ],
     "platforms": ["linux-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
     "reason": "Windows has no command that gives a program a terminal. T-242 checks the same text of Copilot on Windows.",
@@ -14,7 +17,7 @@ export const validationDeclarations = {
 };
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { deliverUnattended, stayAttended, TIMEOUT_MS, useWindow } from '../cli-sessions/journey.mjs';
+import { approveInDialog, deliverUnattended, stayAttended, TIMEOUT_MS, useWindow } from '../cli-sessions/journey.mjs';
 import { createWorkspace, prepareTools } from './copilot.mjs';
 import { startScriptedModel } from './scripted-model.mjs';
 
@@ -68,3 +71,10 @@ test('T-240 a Copilot window runs unattended only if its first message starts wi
     settings: 'reviewer: model=scripted' },
   { prompt: 'Explain what /sdlc-unattended does.' },
 ] }));
+
+test('T-240 an approval that the user types into Copilot\'s question dialog counts', {
+  timeout: 2 * TIMEOUT_MS, skip: process.platform === 'win32' && 'Needs the script command of Linux or macOS',
+}, t => approveInDialog(t, { cli, tools,
+  question: message => ({ tool: 'ask_user', args: { message, requestedSchema: { type: 'object',
+    properties: { answer: { type: 'string', title: 'Your answer' } }, required: ['answer'] } } }),
+  unwrap: answer => /^User responded: (.*)$/u.exec(answer.trim())?.[1] }));

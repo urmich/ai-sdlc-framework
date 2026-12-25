@@ -555,13 +555,22 @@ export function assurancePending(cycle, records) {
     records.some(record => record.type === 'assurance-marker' &&
       record.workItemId === cycle?.workItemId));
 }
+/** Whether both commits hold this candidate: the commits between them added only records. */
+export function sameCandidateRevision(cycle, repositoryId, left, right) {
+  if (left === right) return true;
+  const revisions = [...cycle?.earlierRevisions?.[repositoryId] ?? [],
+    cycle?.sources.find(source => source.repositoryId === repositoryId)?.revision];
+  return [left, right].every(revision => typeof revision === 'string' && revisions.includes(revision));
+}
 export function candidateReviewIdentity(cycle, records, comparisonBasesDigest, clock = Date) {
   if (!cycle?.automaticReview || !cycle.reviewSpecDigest ||
       !/^[a-f0-9]{64}$/u.test(comparisonBasesDigest) ||
       !stagePassed(cycle, records, 'local', clock)) return null;
   return digest({
     cycleId: cycle.id, candidate: cycle.candidateDigest, specification: cycle.reviewSpecDigest,
-    sources: cycle.sources, comparisonBasesDigest,
+    // A review stays valid while the commits after it add only records.
+    sources: cycle.sources.map(source =>
+      ({ ...source, revision: cycle.earlierRevisions?.[source.repositoryId]?.[0] ?? source.revision })), comparisonBasesDigest,
     tests: cycle.testSpecDigest, configuration: cycle.configDigest,
     localResults: cycleTests(cycle).filter(test => testCheckpoint(test) === 'pre-review')
       .map(test => [test.id, currentTestEvidence(cycle, records, test, clock)?.id]).sort(),

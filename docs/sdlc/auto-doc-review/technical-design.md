@@ -132,6 +132,9 @@ mode, and it survives a compaction of the conversation.
   is complete. It creates no receipt, so the launch prompt stays the current one.
 - When Copilot answers `ask_user` for an absent person, that is not user input either.
   An unattended session records no receipt for any `ask_user` answer.
+- Copilot puts `User responded: ` in front of the answer of a person who is present. The
+  receipt holds the answer without it, and none is created for a dismissed question or an
+  empty answer. A decision may quote either form.
 
 ### 2.4 Reviewer model and effort
 
@@ -376,9 +379,19 @@ known default branch otherwise. Local Git objects supply the commits. The framew
 never fetches, and never assumes the last commit as the base. If a target or
 repository identity is missing or contradictory, the review is blocked. A fork is
 identified by the provider's repository identity, not by its URL.
+`candidateReviewBase()` works without a verified address too, for example if `origin` is a
+folder. It then compares with the tracking branch of that remote and records no address.
+Pushing, publishing and sign-off still need a hosting service that can be verified.
 
 **Binding.** The pass belongs to the exact code, documents, test results and base.
 A change to any of them needs a new cycle, new local tests and a new review.
+`addsOnlyRecords()` finds the commits that change none of them: the content digest of the
+code is equal, and each registered document is the same blob or, for the Test Plan, the
+same text without its results. Both committed versions must also equal the reviewed one, so
+an unreviewed text cannot enter through a commit. The cycle then keeps its digest and lists
+the first and later commits in `earlierRevisions`. `sameCandidateRevision()` uses that list
+for the review and for the runtime report. Anything that cannot be compared counts as a
+change.
 Findings must be fixed in a new candidate. A new cycle on unchanged content does not
 clear them.
 

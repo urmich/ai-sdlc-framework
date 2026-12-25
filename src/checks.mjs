@@ -3,6 +3,7 @@ import { LIMITS, PHASES, byteSize, detailCommand, digest, recordLimit, requireTh
 import { exists, readBytes, readJson } from './files.mjs';
 import { artifactDocumentId, artifactPath, artifactRepositoryId,
   currentTestSpecification, parseRequirements, parseTestPlan } from './artifacts.mjs';
+import { requireReadableIds } from './coverage.mjs';
 import { activeEvents, applicableOverride, currentAutomaticReview, currentCycle, currentTestEvidence, hasStagingCompletion, reviewPassed } from './authority.mjs';
 import { cycleTests, requireCatalogSpecification } from './validation-catalog.mjs';
 import { resolveTestSpecification } from './artifacts.mjs';
@@ -110,6 +111,15 @@ async function artifactChecks(store, state, report) {
     report(`artifact:${role}`, retrievable ? 'satisfied' : 'unverified',
       retrievable ? 'Every registered canonical artifact is retrievable' :
         'One or more registered canonical artifacts are unavailable');
+  }
+  for (const role of ['requirements', 'test-plan']) {
+    for (const { locator, repositoryId, text } of texts[role].filter(document => document.locator.kind === 'git')) {
+      try { requireReadableIds(role, text, locator.path); }
+      catch (error) {
+        if (!['ARTIFACT', 'COVERAGE'].includes(error.code)) throw error;
+        report(`document-ids:${role}:${repositoryId}:${artifactDocumentId(locator)}`, 'violation', error.message);
+      }
+    }
   }
   const requirements = texts.requirements.flatMap(document =>
     parseRequirements(document.text));

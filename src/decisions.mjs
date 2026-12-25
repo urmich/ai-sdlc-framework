@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { LIMITS, PHASES, byteSize, digest, id, now, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
 import { readBytes, readJson, updateJson } from './files.mjs';
-import { currentTestSpecification, loadConfig, snapshots,
+import { currentTestSpecification, loadConfig, requireReadableDocuments, snapshots,
   synchronizeTestPlan } from './artifacts.mjs';
 import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence,
   hasStageCompletion, matchesScope, phaseAuthority, reviewPassed, stagePassed,
@@ -10,6 +10,7 @@ import { activeStartupGeneration, captureDocReviewSnapshotSet, clearPendingDecis
   computeDelegatedProvenanceMap, invalidateStaleDocReviewScope, isSnapshotStaleError,
   resolveDelegatedDecisionBinding, specTransitionRequirement, validateAutomaticCandidateInputs, validateEventStructure,
   readDocReviewSession, withSessionStartupLock } from './doc-review.mjs';
+import { holdsInput } from './hosts.mjs';
 import { candidateContentDigest, candidateSnapshot } from './validation.mjs';
 import { effectiveStagingExecution, stagingExecutionMatches } from './staging.mjs';
 import { cycleTests, requireCatalogSpecification } from './validation-catalog.mjs';
@@ -123,6 +124,9 @@ export async function prepareDecision(store, input) {
         'Unattended mode is not on in the credited startup session');
       await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic: true });
     }
+    const completedRole = input.kind === 'approval' &&
+      { requirements: 'requirements', 'test-design': 'test-plan' }[input.effect.transition.from];
+    if (completedRole) await requireReadableDocuments(store, input.workItemId, completedRole);
     const invalidateDelegatedStale = async staleMessage => {
       const requirement = specTransitionRequirement(input.effect?.transition);
       const clearedBySession = new Map();
@@ -396,7 +400,7 @@ export async function applyDecision(store, input) {
     }
     receipt = await readJson(path.join(store.runtime, 'sessions', id(input.sessionId), 'receipts', `${id(input.receiptId)}.json`), { limit: LIMITS.record });
     requireThat(receipt.sessionId === input.sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
-      receipt.inputDigest === digest(store.host.typedMessage(input.input)), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
+      holdsInput(store.host, receipt, input.input), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
     requireThat(receipt.captureProvenance !== 'direct-uncredited', 'PROVENANCE',
       'Direct receipt capture is uncredited; use the actual supported user input hook');
   }

@@ -164,6 +164,7 @@ then ask for that stage's approval as usual.
     END_TURN: 'end your turn',
   },
   typedMessage: message => message,
+  typedAnswer: answer => answer,
   isOwnMessage: () => false,
   isOwnAnswer: () => false,
   readHook: readClaudeHook,

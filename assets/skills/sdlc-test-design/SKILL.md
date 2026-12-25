@@ -14,7 +14,8 @@ Use one logical Test Plan, which may span multiple registered member documents
 with stable `artifactId` values. Honor the user's authorized locations rather
 than creating accidental duplicates. Map globally unique T IDs to FR IDs and
 independently testable AC outcomes; a broad scenario does not cover assertions
-it never makes.
+it never makes. Name each condition with the ID that the Requirements give it, for
+example `FR-001; AC-001.1`; the framework refuses a shortened one such as `AC-1`.
 
 Specify prerequisites, steps, expected outcomes, cleanup and evidence. Distinguish
 automated runner tests, agent-driven semi-automated flows and user-executed manual

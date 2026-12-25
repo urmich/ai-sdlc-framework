@@ -230,8 +230,8 @@ export async function handleHook(store, event, payload, options = {}) {
     const result = normalized.toolResult?.textResultForLlm ?? normalized.toolResult?.text_result_for_llm;
     requireThat(typeof result === 'string', 'HOOK', 'Unsupported ask_user response payload; use a plain user prompt instead');
     if (store.host.isOwnAnswer(result) || isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId))) return {};
-    await persistReceipt(store, { sessionId, source: 'ask_user', input: result },
-      'supported-input-hook');
+    const answer = store.host.typedAnswer(result);
+    if (answer) await persistReceipt(store, { sessionId, source: 'ask_user', input: answer }, 'supported-input-hook');
     return {};
   }
   if (!['postToolUse', 'postToolUseFailure', 'agentStop'].includes(event)) return {};

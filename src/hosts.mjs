@@ -3,7 +3,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { choice, requireThat } from './core.mjs';
+import { choice, digest, requireThat } from './core.mjs';
 import { readJson } from './files.mjs';
 import { claude } from './host-claude.mjs';
 import { copilot } from './host-copilot.mjs';
@@ -31,6 +31,13 @@ export const isGuideOfAnother = (host, file) => Object.values(HOSTS).some(other 
 
 export const hostHome = (host, home) => path.resolve(home ??
   (process.env[host.homeVariable] || path.join(os.homedir(), host.homeDirectory)));
+
+/** Whether `input` is what the user wrote for this receipt, whichever words the CLI put around it. */
+export function holdsInput(host, receipt, input) {
+  // An answer that an earlier version captured is stored as the CLI reported it.
+  const texts = receipt.source === 'ask_user' ? [host.typedAnswer(input), input] : [host.typedMessage(input)];
+  return texts.some(text => digest(text) === receipt.inputDigest);
+}
 
 const manifestFile = home => path.join(home, 'sdlc', 'install-manifest.json');
 export const manifestHost = manifest => manifest?.host ?? DEFAULT_HOST.id;

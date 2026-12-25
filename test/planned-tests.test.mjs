@@ -161,7 +161,7 @@ test('T-241 a run refuses results that the reviewed plan and frozen candidate do
   assert.deepEqual(Object.fromEntries(blocked.json.remaining.map(item => [item.testId, item.reason])), {
     'T-silent': 'Its row in the Test Plan has no Command', 'T-person': 'It is manual and belongs to the user',
     'T-remote': 'Its Location is build-farm, not local',
-    'T-untraced': 'Its row in the Test Plan names no acceptance criterion',
+    'T-untraced': 'Its row in the Test Plan names no acceptance condition by its ID, for example AC-001.1',
     'T-crash': 'All local unit tests must pass first',
   });
   assert.deepEqual(await f.ran(), ['unit']);

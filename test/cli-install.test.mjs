@@ -47,7 +47,7 @@ import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { fixture, artifact, coding, cli, grant, orient } from './helpers.mjs';
@@ -1035,6 +1035,40 @@ test('T-14/T-21 invalid test statuses fail instead of being silently normalized;
   assert.equal(deviation.exitCode, 0);
   assert.ok(deviation.findings.some(f => f.verdict === 'authorized-deviation'));
   assert.equal((await check(f.store, f.workItemId, 'evidence')).exitCode, 3);
+});
+test('T-21 a command does not wait for input that never comes', async t => {
+  const f = await fixture(t);
+  const entry = path.resolve('bin/sdlc.mjs');
+  // `write` gets the open input of the command. Nothing closes it before the command ends.
+  const start = async (args, write = () => {}) => {
+    const child = spawn(process.execPath, [entry, ...args, '--home', f.home, '--cwd', f.repo], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const stop = setTimeout(() => child.kill(), 30_000);
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stdin.on('error', () => {});
+    write(child.stdin);
+    try {
+      const code = await new Promise((resolve, reject) => child.on('error', reject).on('exit', resolve));
+      assert.notEqual(code, null, `The command was still waiting: ${args.join(' ')}`);
+      return output;
+    } finally {
+      clearTimeout(stop);
+      child.stdin.destroy();
+    }
+  };
+  const input = JSON.stringify({ sessionId: f.sessionId });
+  // The input is complete although its writer leaves the stream open.
+  assert.equal(JSON.parse(await start(['receipt', 'latest'], stdin => stdin.write(input))).sessionId, f.sessionId);
+  assert.equal(JSON.parse(await start(['receipt', 'latest'], async stdin => {
+    stdin.write(input.slice(0, 5));
+    await delay(1500);
+    stdin.write(input.slice(5));
+  })).sessionId, f.sessionId);
+  // On Windows an open input without a writer looks like a pipeline whose input comes late.
+  if (process.platform === 'win32') return;
+  assert.equal(JSON.parse(await start(['receipt', 'latest', '--session', f.sessionId])).sessionId, f.sessionId);
+  const late = `{ sleep 3; echo '${input}'; } | "${process.execPath}" "${entry}" receipt latest --home "${f.home}"`;
+  assert.equal(JSON.parse((await execute('/bin/sh', ['-c', late])).stdout).sessionId, f.sessionId, 'A pipeline may take its time');
 });
 test('T-23 malformed, unknown, unsafe and oversized state input is explicit; strict evaluator findings remain visible', async t => {
   const f = await fixture(t);

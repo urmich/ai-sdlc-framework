@@ -16,6 +16,12 @@ export const validationDeclarations = {
     {"id": "T-237", "selectors": [{
       "name": "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
       "parents": []
+    }, {
+      "name": "T-237 a commit that adds only recorded results keeps the code review",
+      "parents": []
+    }, {
+      "name": "T-237 the code review works with a local folder as origin",
+      "parents": []
     }]},
     {"id": "T-238", "selectors": [{
       "name": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
@@ -34,6 +40,8 @@ export const validationDeclarations = {
       "T-235 a reservation survives a renamed host and a person can list, release or abandon it",
       "T-236 unattended admission checks its prerequisites before any work starts",
       "T-237 an unattended run reaches an authorized draft from its launch prompt alone",
+      "T-237 a commit that adds only recorded results keeps the code review",
+      "T-237 the code review works with a local folder as origin",
       "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that",
       "T-238 an interactive DEV or push decision does not carry over to a new candidate",
       "T-239 a specification changed during Coding is reviewed alone and with the others before the code review"
@@ -47,6 +55,8 @@ export const validationDeclarations = {
     {"root": "T-235 a reservation survives a renamed host and a person can list, release or abandon it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-237 a commit that adds only recorded results keeps the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-237 the code review works with a local folder as origin", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-238 an unattended run tests the candidate in DEV when its launch prompt authorizes that", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-238 an interactive DEV or push decision does not carry over to a new candidate", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
@@ -281,7 +291,7 @@ function steps(f, receipt, input, { configDigest = digest('fixture'), provider }
   const validate = async (cause, statuses) => {
     await observeFixtureRepository(f, provider ? { provider } : undefined);
     const { cycle } = await startCycle(f.store, { ...actor, configDigest, cause });
-    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local'), statuses);
+    await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local' && item.checkpoint !== 'post-review'), statuses);
     return cycle;
   };
   // A specification that changes during Coding: its own review, then all three together.
@@ -404,6 +414,113 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   for (const [kind, effect] of [['work-completion', { lifecycleStatus: 'completed' }], ['permission', pushPermission(action)]]) {
     await assert.rejects(() => prepareDecision(f.store, { ...actor, kind, effect, delegated: true }),
       { code: 'AUTHORITY' }, `Delegated document review must not grant ${kind}`);
+  }
+});
+
+// From the launch prompt to a committed candidate that passed its local tests.
+async function reachCandidate(f, testPlan = TEST_PLAN) {
+  await start(f);
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+  await init(f);
+  await recover(f);
+  const run = steps(f, receipt, LAUNCH);
+  for (const [role, contents, from, to] of [['requirements', REQUIREMENTS, 'requirements', 'test-design'],
+    ['test-plan', testPlan, 'test-design', 'technical-design']]) {
+    await run.register(role, contents);
+    await run.review('per-doc', role);
+    await run.advance(from, to);
+  }
+  await run.register('technical-design', DESIGN);
+  await run.review('per-doc', 'technical-design');
+  await run.review('final-3doc');
+  await run.advance('technical-design', 'coding');
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await run.commit('Add the core component');
+  return run;
+}
+
+test('T-237 a commit that adds only recorded results keeps the code review', async t => {
+  const f = await worktreeFixture(t);
+  const runtime = '| T-02 | local | runtime | post-review | automated | agent | local | FR-01; AC-01.1 | Prints ready | node ready.mjs | node -e 0 | NotRun |\n';
+  const { actor, review, validate, commit, reviewSpecification } = await reachCandidate(f, TEST_PLAN
+    .replace('Implementation |', 'Implementation | Command |').replace('---|---|\n', '---|---|---|\n')
+    .replace('core.test.mjs |', 'core.test.mjs | node -e 0 |') + runtime);
+  const plan = path.join(f.repo, 'docs', 'test-plan.md');
+  const reviewed = async () => (await candidateReviewStatus(f.store, f.workItemId)).review?.status;
+  // The hook that sees the commit checks the candidate again.
+  const observed = message => commit(message).then(() => handleHook(f.store, 'postToolUse', { sessionId: f.sessionId, cwd: f.repo,
+    toolName: 'bash', toolArgs: { command: 'git commit' }, toolResult: { resultType: 'success', textResultForLlm: '' } }));
+  const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
+    { repositoryId: 'primary', attempt, cleanup });
+  const cycle = await validate('First candidate');
+  await review('candidate');
+  const candidate = await f.runGit('rev-parse', 'HEAD');
+  const prepared = await report({ status: 'Preparing', reason: 'Run the program once' },
+    { status: 'Unverified', reason: 'The run has not ended' });
+  f.clock.advance(1000);
+  assert.equal((await run(f, ['test', 'run', '--test', 'T-02', '--artifact', 'core.txt', '--work-item', f.workItemId])).status, 'Passed');
+  assert.match(await fs.readFile(plan, 'utf8'), /\| Passed \|/u);
+  assert.match(await f.runGit('show', `${candidate}:docs/test-plan.md`), /\| NotRun \|/u);
+
+  await observed('Record the test results');
+  assert.equal(await reviewed(), 'Passed');
+  assert.equal(await f.runGit('status', '--porcelain'), '', 'Checking the candidate again changes no file');
+  const revision = await f.runGit('rev-parse', 'HEAD');
+  assert.notEqual(revision, candidate);
+  // The run was prepared on the earlier commit and still counts for this one.
+  const finished = await report({ status: 'Completed' }, { status: 'Passed', settles: prepared.runtimeReport.id });
+  assert.equal(finished.runtimeReady, true, JSON.stringify(finished));
+  assert.equal(finished.sourceRevision, revision);
+  await preparePrDescription(f.store, { workItemId: f.workItemId, repositoryId: 'primary', sourceRevision: revision,
+    class: 'pr-create', draft: true, body: 'Adds the core component.', runtimeReportId: finished.runtimeReport.id });
+  // A second such commit still counts as the reviewed candidate.
+  await fs.writeFile(path.join(f.repo, '.sdlc', 'note.txt'), 'A file of the framework\n');
+  await observed('Add a framework file');
+  assert.equal(await reviewed(), 'Passed');
+
+  // A committed specification that nobody reviewed ends it, even if the working copy is the reviewed one.
+  const requirements = path.join(f.repo, 'docs', 'requirements.md');
+  const before = await fs.readFile(requirements);
+  await fs.writeFile(requirements, REQUIREMENTS.replace(' and rejects empty input', ''));
+  await f.runGit('commit', '-qam', 'Weaken the requirement');
+  await fs.writeFile(requirements, before);
+  assert.equal((await startCycle(f.store, { ...actor, configDigest: digest('fixture'), cause: 'Weaker commit' })).cycle.id, cycle.id);
+  assert.equal(await reviewed(), undefined);
+  await observed('Restore the requirement');
+  await validate('Restored requirement');
+  await review('candidate');
+  assert.equal(await reviewed(), 'Passed');
+
+  // So does changed code, and a specification whose definition changed.
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'other core\n');
+  await observed('Change the code');
+  assert.equal(await reviewed(), undefined);
+  await validate('Changed code');
+  await review('candidate');
+  await reviewSpecification('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
+  await observed('Clarify the requirement');
+  assert.equal(await reviewed(), undefined);
+});
+
+test('T-237 the code review works with a local folder as origin', async t => {
+  const f = await worktreeFixture(t);
+  const main = await f.runGit('rev-parse', 'refs/remotes/origin/main');
+  await fs.mkdir(path.join(f.repo, '.sdlc'));
+  await fs.writeFile(path.join(f.repo, '.sdlc', 'config.json'), '{"schemaVersion":1,"defaultBranch":"refs/heads/main"}\n');
+  // Neither is an address at which a hosting service can be verified. The second one holds a name that no record may keep.
+  for (const [index, url] of [path.join(f.root, 'origin.git'), 'https://private-user@example.invalid/core.git'].entries()) {
+    await f.runGit('remote', 'set-url', 'origin', url);
+    let review;
+    if (index === 0) {
+      ({ review } = await reachCandidate(f));
+      const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
+        configDigest: digest('fixture'), cause: 'Candidate' });
+      await recordFixtureTests(f.store, cycle, cycleTests(cycle));
+      await review('candidate');
+    }
+    const { review: current, comparisonBases, reason } = await candidateReviewStatus(f.store, f.workItemId);
+    assert.equal(current?.status, 'Passed', reason);
+    assert.deepEqual(comparisonBases, [{ repositoryId: 'primary', targetRef: 'refs/heads/main', baseRevision: main, targetRevision: main }]);
   }
 });
 

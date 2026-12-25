@@ -107,8 +107,9 @@ the rest of the command ASCII and double any apostrophe. In Windows PowerShell
 ## 5. Coding and local tests
 
 - Commit the finished candidate before `sdlc cycle start`, if commits are
-  authorized. A later commit changes the candidate and needs a new cycle and a new
-  Review.
+  authorized. A later commit of code, tests or a changed specification needs a new
+  cycle and a new Review. A commit that adds only the test results recorded in the
+  Test Plan and files under `.sdlc` keeps the Review.
 - Run `sdlc test run`. A failed test is a finding: fix it and repeat the
   unit-first local tests.
 - If a registered specification must change, give the reason in that document and
@@ -141,6 +142,11 @@ count.
    it along; clear it only with `cleanup.resolves`, `status: "Passed"` and no
    `attempt`, in the member that owns it, after verifying the removal.
 
+If commits are authorized, commit the results that the framework recorded in the
+Test Plan after the last local test and before the draft, so that nothing stays
+uncommitted. Do it before a DEV deployment, not after it: DEV evidence belongs to
+the deployed commit, so report results in DEV in the draft instead.
+
 After an interruption, query `sdlc pr runtime-report` with only `repositoryId`
 and settle the open cleanup first.
 
@@ -163,7 +169,8 @@ that this run cannot fix, does not hold the draft: report it there.
    exact body using your own authorized Git and provider tools. Do not change the
    description of an existing PR; give the user the refreshed section instead.
 4. Stop. Report the link, the review and runtime outcomes, any specification
-   change, any residue, and what a person must do next.
+   change, any residue, and what a person must do next. Say it first if a required
+   review or test is missing, also when the run ends without a draft.
 
 A draft is not a merge-readiness claim. `sdlc pr evaluate` with
 `purpose: "sign-off"` assesses that separately.

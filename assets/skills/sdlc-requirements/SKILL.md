@@ -21,6 +21,9 @@ stable `artifactId` when a repository or multi-repository work item needs
 multiple Requirements documents; do not replace another member/document.
 Give each in-scope requirement a stable FR ID, explicit desired outcome and
 observable AC conditions defining its own DoD. A general checklist is not a DoD.
+Write the IDs in exactly this form, because the framework refuses others: heading
+`### FR-001 - Title`, below it `**Definition of Done**`, and each condition as a
+list item with the number of its requirement, `- AC-001.1: ...`, not `AC-1`.
 Record constraints, sources and unresolved questions concisely without secrets.
 Do not add unrelated discoveries unless documentation or scope inclusion was
 explicitly requested; retain out-of-scope labels.

@@ -1,3 +1,4 @@
+import { fstatSync } from 'node:fs';
 import path from 'node:path';
 import { LIMITS, SUMMARY_MAX_OFFSET, SUMMARY_PAGE_LIMIT, object, parseJson, requireThat, safeSummary, SdlcError } from './core.mjs';
 import { canonicalPath, readBytes, readJson } from './files.mjs';
@@ -31,17 +32,43 @@ import { automaticReviewMode, candidateReviewStatus, docReviewStatus, finalizeDo
   inspectAutomaticCandidateReview, isAutonomousDocReviewActive, prepareDocReview,
   readDocReviewSession } from './doc-review.mjs';
 export { parseArguments };
-async function stdinJson(stream) {
+// The shell of an agent CLI can hand a command an open socket to which nobody ever writes.
+// A pipeline is no socket: its input may come late, so the command waits for it.
+const SILENT_SOCKET_MS = 1000;
+function isSocket(stream) {
+  try { return Number.isInteger(stream.fd) && fstatSync(stream.fd).isSocket(); } catch { return false; }
+}
+// The writer may also keep the stream open after the input, so a complete object ends it.
+async function stdinJson(stream, { always = false } = {}) {
   if (stream.isTTY) return {};
   let size = 0;
   const chunks = [];
-  for await (const chunk of stream) {
-    size += Buffer.byteLength(chunk);
-    requireThat(size <= LIMITS.input, 'CAPACITY', 'Standard input exceeds 1 MiB');
-    chunks.push(Buffer.from(chunk));
+  const iterator = stream[Symbol.asyncIterator]();
+  let timer;
+  const silence = always || !isSocket(stream) ? null :
+    new Promise(resolve => { timer = setTimeout(resolve, SILENT_SOCKET_MS, { done: true }); });
+  try {
+    for (;;) {
+      const next = iterator.next();
+      const { done, value } = await (silence && !chunks.length ? Promise.race([next, silence]) : next);
+      if (done) break;
+      const chunk = Buffer.from(value);
+      size += chunk.length;
+      requireThat(size <= LIMITS.input, 'CAPACITY', 'Standard input exceeds 1 MiB');
+      chunks.push(chunk);
+      if (/\}\s*$/u.test(chunk.subarray(-64).toString('latin1')) && isJson(Buffer.concat(chunks))) break;
+    }
+  } finally {
+    clearTimeout(timer);
+    // Otherwise a stream that stays open would keep the finished command running.
+    stream.pause?.();
+    stream.unref?.();
   }
   const input = Buffer.concat(chunks).toString('utf8').trim();
   return input ? parseJson(input) : {};
+}
+function isJson(bytes) {
+  try { JSON.parse(bytes.toString('utf8')); return true; } catch { return false; }
 }
 const advisoryText = result => result.advisory && result.advisoryReason ?
   `AI SDLC advisory: ${String(result.advisoryReason).replace(/\s+/gu, ' ').slice(0, 500)}` : null;
@@ -163,7 +190,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   const needsInput = (command === 'worktree' && subcommand === 'release') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
   const body = !needsInput ? {} : inlineInput ? parseJson(inlineInput) :
     flags['input-file'] ? parseJson((await readBytes(path.resolve(cwd, flags['input-file']))).toString('utf8')) :
-      await stdinJson(io.stdin);
+      await stdinJson(io.stdin, { always: ['gate', 'hook'].includes(command) });
   requireThat(body && typeof body === 'object' && !Array.isArray(body), 'INPUT', 'Command input must be a JSON object');
   if (command === 'gate' || command === 'hook') {
     const event = command === 'gate' ? 'gate' : subcommand;

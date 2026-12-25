@@ -69,7 +69,14 @@ before(async () => { tools = await prepareTools(); }, { timeout: TIMEOUT_MS });
 after(async () => { await tools?.remove(); });
 
 test('T-248 an unattended Claude Code session takes a task through all five reviews to a draft pull request', { timeout: 2 * TIMEOUT_MS }, t =>
-  deliverUnattended(t, { cli, tools }));
+  deliverUnattended(t, { cli, tools, async* begin(self, receipt) {
+    // A heredoc makes Claude Code leave the input of the whole command open, and nobody writes to it.
+    if (process.platform === 'win32') return;
+    const started = Date.now();
+    const call = self.command('receipt latest');
+    assert.match(yield self.run(`cat <<'NOTE'\nText\nNOTE\n${call}`, 'Write a note, then read the receipt'), new RegExp(receipt.receiptId, 'u'));
+    assert.ok(Date.now() - started < 30_000, 'The command must not wait for input that never comes');
+  } }));
 
 test('T-248 an ordinary Claude Code session leaves every approval to the user', { timeout: 2 * TIMEOUT_MS }, t =>
   stayAttended(t, { cli, tools }));

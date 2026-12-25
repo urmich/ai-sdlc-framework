@@ -567,6 +567,10 @@ resolution applies and no fallback can transfer authority between repositories.
 Multiple agents may share a work item. Independent mutating work on different
 work items in the same checkout is not silently combined; use separate worktrees
 or explicitly switch the active binding after outstanding operations are settled.
+One home refuses a second active work item in a checkout. Another home, for example
+that of another agent CLI, cannot know its state. `init` therefore also reads the
+manifests in `.sdlc/work-items/` and returns a warning for every one that is not on
+the default branch, unless this home completed it. It refuses nothing.
 
 ## 5. Thin state, concurrency, and retention
 
@@ -710,8 +714,10 @@ A free-form `--evidence "approved"` supplied by the agent is not sufficient.
 The runtime adapter creates an input receipt from `userPromptSubmitted`, or from
 an observed `ask_user` result supported by the installed CLI adapter. The receipt
 contains its source kind, session ID, local receipt ID, timestamp, pending
-decision ID when applicable, and a digest of the actual input. Capture occurs as
-a hook side effect; it does not depend on the CLI consuming hook stdout.
+decision ID when applicable, and a digest of the actual input. Words that the CLI
+puts in front of an answer are not part of it, and a dismissed question creates no
+receipt. Capture occurs as a hook side effect; it does not depend on the CLI
+consuming hook stdout.
 
 For prompted approvals, `sdlc decision prepare` binds the pending decision to the
 transition, work item, and exact artifact snapshots before the agent asks. For
@@ -818,7 +824,9 @@ silently shortened. Source text is not copied into Git.
 
 After a successful commit, `sdlc audit record` reads it and verifies the exact
 event IDs, digests, work-item identity, and applied references before recording
-the commit location. The post-tool adapter may invoke the same idempotent check.
+the commit location. The repository defaults to the only member; with several
+members the command names them and asks for one. The post-tool adapter may invoke
+the same idempotent check.
 Git commit execution itself remains the agent's responsibility.
 
 Authorization can be effective before a commit that both audits it and contains
@@ -1953,6 +1961,13 @@ followed by one concise notification per logical batch.
 The Test Plan template has a visible Status field for each test. Implementation
 references, blocker/activity details, and result evidence are separate metadata.
 
+`requireReadableIds()` reads a Requirements document or Test Plan line by line and
+names the first line whose heading, condition or reference has an ID that the
+coverage report could not find. `artifact register` calls it before it stores
+anything, the approval that completes the phase calls it again, and `sdlc check
+artifacts` reports it. External documents are left out: others may have chosen
+their IDs.
+
 Out-of-scope items enter these documents only on an explicit documentation or
 scope-inclusion instruction. Execution-only permission does not authorize
 documentation; documentation-only permission does not authorize execution.
@@ -1963,6 +1978,12 @@ current candidate still restarts local revalidation and invalidates previous
 remote proof, but does not automatically start remote pipelines, regardless of label.
 
 ## 11. Conformance and exit-code contract
+
+Every command that takes input reads one JSON object from standard input. It stops
+reading as soon as the object is complete. Without any input it goes on after one
+second if standard input is an open socket, which some shells leave open although
+nobody writes to it. It keeps waiting on a pipe, because a pipeline can be slow, and
+hooks always wait for their event. Windows shows a pipe in both cases.
 
 `sdlc check artifacts|state|history|evidence` emits structured per-check results
 and a concise human summary. Conformance verdicts are separate from test statuses

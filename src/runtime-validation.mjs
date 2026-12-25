@@ -1,7 +1,7 @@
 import path from 'node:path';
 import {
   assurancePending, currentCycle, currentTestEvidence, hasEnvironmentGrant, latestCandidateReviewAttempt,
-  reviewPassed, testCheckpoint,
+  reviewPassed, sameCandidateRevision, testCheckpoint,
 } from './authority.mjs';
 import { LIMITS, choice, digest, id, newId, now, object, requireThat, safeRecord, text, unsafeSummaryContent } from './core.mjs';
 import { currentDeployment } from './current-evidence.mjs';
@@ -252,15 +252,15 @@ async function readRuntimePreparation(store, report) {
   return preparation;
 }
 
-function settlementMatchesPreparation(report, preparation) {
-  return Boolean(preparation && report.sourceRevision === preparation.sourceRevision &&
+function settlementMatchesPreparation(report, preparation, cycle) {
+  return Boolean(preparation && sameCandidateRevision(cycle, report.repositoryId, report.sourceRevision, preparation.sourceRevision) &&
     report.cycleId === preparation.cycleId && report.runtimeReport.reviewId === preparation.runtimeReport.reviewId);
 }
 
 export async function runtimeDraftPreparationCurrent(store, report, cycle, records) {
   if (executionPreparationId(report?.runtimeReport) === undefined) return true;
   const preparation = await readRuntimePreparation(store, report);
-  return settlementMatchesPreparation(report, preparation) &&
+  return settlementMatchesPreparation(report, preparation, cycle) &&
     (report.runtimeReport.runtimeEvidenceDigest === undefined ||
       evaluateRuntimeValidation(cycle, records, store.clock, preparation).evidenceDigest ===
         report.runtimeReport.runtimeEvidenceDigest);
@@ -554,10 +554,11 @@ export async function recordRuntimeDraftReport(store, input) {
     const automatic = cycle?.automaticReview && automaticReviewMode(records, tx.checkpoint, cycle, session);
     requireThat(settling || automatic, 'PROVENANCE',
       'Runtime draft reporting requires the current automatic validation cycle');
-    const preparationCurrent = !settling || (automatic && preparation.sourceRevision === sourceRevision &&
+    const preparationCurrent = !settling || (automatic &&
+      sameCandidateRevision(cycle, repositoryId, preparation.sourceRevision, sourceRevision) &&
       preparation.cycleId === cycle.id && runtimeDraftReviewMatches(preparation,
         qualifyingRuntimeReview(cycle, records, store.clock)) &&
-      (!replaySettlement || settlementMatchesPreparation(previous, preparation)));
+      (!replaySettlement || settlementMatchesPreparation(previous, preparation, cycle)));
     const source = cycle?.sources.find(candidate => candidate.repositoryId === repositoryId);
     const committedCandidate = preparationCurrent && source?.revision === sourceRevision &&
       (await committedSourceSnapshot(member, tx.manifest, sourceRevision)).contentDigest === source.contentDigest;
@@ -576,12 +577,12 @@ export async function recordRuntimeDraftReport(store, input) {
       requireThat(inherited, 'EVIDENCE', 'The originating runtime preparation is missing or inconsistent');
       // A diagnostic at another revision in the same cycle must not erase the original Review's execution floor.
       if (inherited.cycleId === cycle.id && (!review ||
-          (inherited.sourceRevision === sourceRevision && runtimeDraftReviewMatches(inherited, review)))) {
+          (sameCandidateRevision(cycle, repositoryId, inherited.sourceRevision, sourceRevision) && runtimeDraftReviewMatches(inherited, review)))) {
         executionPreparation = inherited;
       }
     }
     const render = (priorCleanup, cleanupRef, current = candidateCurrent && headUnchanged) => renderRuntimeDraftReport(cycle, records, {
-      repositoryId, sourceRevision: preparation?.sourceRevision ?? sourceRevision,
+      repositoryId, sourceRevision: preparationCurrent ? sourceRevision : preparation.sourceRevision,
       candidateCurrent: current, attempt, cleanup, priorCleanup, cleanupRef,
       stalePreparation: current ? undefined : preparation, preparation: executionPreparation,
     }, store.clock);

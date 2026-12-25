@@ -8,7 +8,7 @@ import { atomicWrite, canonicalPath, exists, readBytes, readJson,
   writeJson } from './files.mjs';
 import { platformCapabilities } from './platform.mjs';
 import { checkPackagedDocumentation, rebaseDocumentationLinks } from './documentation-links.mjs';
-import { DEFAULT_HOST, guideFor, HOSTS, isGuideOfAnother, selectHost } from './hosts.mjs';
+import { DEFAULT_HOST, guideFor, holdsInput, HOSTS, isGuideOfAnother, selectHost } from './hosts.mjs';
 import { installPhase, installProgress, observeInstallOperation, observeInstallPhase } from './install-progress.mjs';
 
 const SOURCE_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -222,7 +222,7 @@ export async function selectMaintenanceSource(store, input) {
     'receipts', `${receiptId}.json`));
   requireThat(receipt.sessionId === sessionId &&
     ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
-    receipt.inputDigest === digest(store.host.typedMessage(input.input)) &&
+    holdsInput(store.host, receipt, input.input) &&
     receipt.captureProvenance === 'supported-input-hook',
   'PROVENANCE', 'Maintenance source selection requires the matching captured user input');
   const sourceRoot = await canonicalPath(input.sourceRoot);

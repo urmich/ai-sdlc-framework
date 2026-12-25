@@ -444,7 +444,12 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
     assert.match(resumedRetry.section, /after the current runtime preparation/u);
     assert.deepEqual(await signOffGaps(resumedRetry.runtimeReport), ['RUNTIME_REPORT_STALE']);
 
-    await f.runGit('commit', '--allow-empty', '-qm', 'Owned alternate revision with identical content');
+    // The same code, but the commit holds a Requirements text that nobody reviewed.
+    const requirements = path.join(f.repo, 'docs', 'requirements.md');
+    const reviewedRequirements = await fs.readFile(requirements);
+    await fs.appendFile(requirements, 'Not reviewed.\n');
+    await f.runGit('commit', '-qam', 'Owned alternate revision with identical code');
+    await fs.writeFile(requirements, reviewedRequirements);
     const alternateRevision = await f.runGit('rev-parse', 'HEAD');
     assert.notEqual(alternateRevision, sourceRevision);
     try {
@@ -455,7 +460,7 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
       assert.equal(diagnostic.runtimeReady, false);
       assert.match(diagnostic.section, /Diagnostic only/u);
     } finally {
-      await f.runGit('update-ref', 'HEAD', sourceRevision, alternateRevision);
+      await f.runGit('reset', '-q', sourceRevision);
     }
     assert.equal((await start(f, 'Return to the exact reviewed revision')).id, cycle.id);
     const restoredRetry = await persistReport(completed, notNeeded);

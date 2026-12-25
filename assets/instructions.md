@@ -121,7 +121,12 @@ a checkout; sequence writes that cannot be isolated. Parallel work does not
 expand scope or permissions.
 
 Work in a Git repository on a feature branch/worktree. Local-only work is valid;
-remote configuration, push and PR publication require user authority. Select one
+remote configuration, push and PR publication require user authority. Keep one
+unfinished work item per checkout. Before you create or switch a branch, look at
+`git status` and `.sdlc/work-items`. If they show another unfinished work item or
+changes that are not yours, or you cannot tell, another session may be working
+there: do not switch its branch, but create a worktree of your own with
+`git -C <repo> worktree add -b <feature> <new-path> <base>`. Select one
 coordinator for a multi-repository request and bind every member separately.
 Never transfer Coding permission across a branch change.
 If the {{HOST}} session starts in a non-Git parent workspace, do not require the

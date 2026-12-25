@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 
 export const TIMEOUT_MS = 10 * 60_000;
 const WORK_ITEM = 'core-component';
@@ -97,9 +98,11 @@ export function agent(conversation, workspace, cli) {
       assert.equal(warning, undefined);
       yield* self.recover();
     },
+    command: command =>
+      `node "${workspace.entry}" ${command} --cwd "${workspace.worktree}" --work-item ${WORK_ITEM} --session ${actor.sessionId}`,
     // Returns the framework's answer, which may be a refusal.
     async* sdlc(command, input, { stdin = false } = {}) {
-      const call = `node "${workspace.entry}" ${command} --cwd "${workspace.worktree}" --work-item ${WORK_ITEM} --session ${actor.sessionId}`;
+      const call = self.command(command);
       return readJson(yield run(input === undefined ? call :
         stdin ? `echo ${literal(input)} | ${call}` : `${call} --input-json ${literal(input)}`, `Run sdlc ${command}`));
     },
@@ -249,6 +252,9 @@ async function* deliver(self, actor, workspace, cli) {
     { status: 'Unverified', reason: 'The run has not ended' });
   const live = yield* self.sdlc('test run --test T-02 --artifact core.mjs');
   assert.equal(live.status, 'Passed', JSON.stringify(live));
+  // The framework wrote the results into the Test Plan. Committing them keeps the review and the preparation.
+  yield self.git('commit -qam "Record the test results"', 'Commit the recorded results');
+  assert.equal((yield* self.must('candidate-review status')).review?.status, 'Passed');
   const finished = yield* report({ status: 'Completed' }, { status: 'Passed', settles: prepared.runtimeReport.id });
   assert.equal(finished.runtimeReady, true, JSON.stringify(finished));
   const description = yield* self.must('pr description-prepare', { repositoryId: 'primary', class: 'pr-create', draft: true,
@@ -300,6 +306,7 @@ export async function deliverUnattended(t, { cli, tools, begin = async function*
   assert.match(await fs.readFile(path.join(workspace.worktree, 'docs', 'requirements.md'), 'utf8'),
     new RegExp(CLARIFICATION, 'u'));
   assert.equal(await workspace.pushed('feature/core'), await workspace.git('rev-parse', 'HEAD'));
+  assert.equal(await workspace.git('status', '--porcelain'), '', 'Nothing stays uncommitted');
   const { body, ...pullRequest } = await workspace.pullRequest();
   assert.deepEqual(pullRequest, { draft: true, base: 'main', head: 'feature/core', title: 'Add the core component' });
   assert.match(body, /Adds the core component\./u);
@@ -324,6 +331,46 @@ export async function stayAttended(t, { cli, tools }) {
       yield cli.finish('Waiting for approval.');
     },
   });
+}
+
+/** The user approves the Requirements in a dialog that the CLI shows for the agent's question. */
+export async function approveInDialog(t, { cli, tools, question, unwrap }) {
+  const APPROVAL = 'The requirements are approved. Write the test plan.';
+  const workspace = await cli.createWorkspace(tools);
+  t.after(() => workspace.remove());
+  await workspace.install();
+  let asked = false;
+  let answered = false;
+  const model = await cli.startScriptedModel({ launchPrompt: TASK,
+    reviewer() { assert.fail('This session starts no sub-agent'); },
+    async* main(conversation) {
+      const self = agent(conversation, workspace, cli);
+      const actor = yield* self.start();
+      yield* self.prepareWorktree();
+      yield* self.write('requirements', REQUIREMENTS);
+      const decision = yield* self.must('decision prepare', { ...actor, kind: 'approval',
+        effect: { transition: { from: 'requirements', to: 'test-design' } } }, { stdin: true });
+      asked = true;
+      const answer = yield question('Do you approve the Requirements?');
+      answered = true;
+      assert.equal(unwrap(answer), APPROVAL);
+      const { receiptId } = yield* self.must('receipt latest', {}, { stdin: true });
+      yield* self.must('decision apply', { ...actor, receiptId, input: APPROVAL, decisionId: decision.id }, { stdin: true });
+      assert.equal((yield* self.must('status')).phase, 'test-design');
+      yield cli.finish('Done.');
+    } });
+  const window = await workspace.openWindow({ modelUrl: model.url, prompt: TASK, timeoutMs: 60_000, attended: true });
+  try {
+    await window.waitFor(() => model.failure || asked);
+    // The dialog appears a moment after the question.
+    await pause(2000);
+    await window.type(APPROVAL, () => model.failure || answered);
+    await window.waitFor(() => model.failure || model.finished);
+  } finally {
+    await window.close();
+    await model.close();
+  }
+  if (model.failure) throw model.failure;
 }
 
 /** Opens the CLI's window with each case's first message, and types the task as the second one. */

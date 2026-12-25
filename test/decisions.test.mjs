@@ -11,6 +11,16 @@ export const validationDeclarations = {
       "owner": "maintainer",
       "reason": "PR-only receipt provenance regressions; independent processes use uniquely owned local stores without credentials or provider calls.",
       "prerequisites": ["Node >=22 and Git"]
+    },
+    {
+      "names": [
+        "T-14 a specification with IDs that no test could find is refused before its approval",
+        "T-15 audit record finds the only repository of a work item by itself"
+      ],
+      "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
+      "owner": "maintainer",
+      "reason": "PR-only regressions found by sessions with a real model; owned local stores without credentials or provider calls.",
+      "prerequisites": ["Node >=22 and Git"]
     }
   ]
 };
@@ -18,7 +28,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { fixture, artifact, completeReview, grant, coding, captureUserInput,
+import { cli, fixture, artifact, completeReview, grant, coding, captureUserInput,
   recordFixtureTest as recordTest } from './helpers.mjs';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { captureReceipt, prepareDecision, applyDecision } from '../src/decisions.mjs';
@@ -241,6 +251,61 @@ test('T-15 complete same-commit audit trailers replay lifetime and revocation, w
   await pruneWork(f.store, f.workItemId);
   assert.ok(!(await f.store.records(f.workItemId)).some(record => record.id === first.event.id));
   assert.ok(await fs.stat(path.join(f.store.workPath(f.workItemId), 'evidence', `${first.event.id}.json`)));
+});
+test('T-15 audit record finds the only repository of a work item by itself', async t => {
+  const f = await fixture(t);
+  await grant(f, 'override', { rules: ['phase'], reason: 'Scoped user exception' });
+  const { trailers } = await formatAudit(f.store, f.workItemId);
+  await f.runGit('add', '.sdlc');
+  await f.runGit('commit', '-qm', `Record a scoped exception\n\n${trailers}`);
+  const args = ['audit', 'record', '--work-item', f.workItemId, '--commit', await f.runGit('rev-parse', 'HEAD')];
+  const recorded = await cli(f, args);
+  assert.equal(recorded.code, 0, JSON.stringify(recorded.json));
+  assert.equal(recorded.json.verified.length, 1);
+
+  const secondary = await fixture(t, { initialize: false });
+  await f.store.bindMember({ workItemId: f.workItemId, repositoryId: 'secondary', cwd: secondary.repo, sessionId: 'secondary-session' });
+  const several = await cli(f, args);
+  assert.equal(several.json.error.code, 'INPUT');
+  assert.match(several.json.error.message, /--repository primary\|secondary/u);
+  assert.equal((await cli(f, [...args, '--repository', 'primary'])).code, 0);
+});
+test('T-14 a specification with IDs that no test could find is refused before its approval', async t => {
+  const f = await fixture(t);
+  const requirements = (id, heading = '### FR-001 - Export') =>
+    `# Requirements\n\n${heading}\n\n**Definition of Done**\n\n- ${id}: A file is written.\n`;
+  const plan = condition => '| ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Status |\n' +
+    '|---|---|---|---|---|---|---|---|---|---|---|\n' +
+    `| T-001 | local | unit | pre-review | automated | agent | local | FR-001; ${condition} | A file is written | test/export.test.mjs | NotRun |\n`;
+  const register = async (role, contents) => registerArtifact(f.store, { workItemId: f.workItemId, role, repositoryId: 'primary',
+    path: await artifact(f, role, contents) });
+  const registered = async () => (await f.store.manifest(f.workItemId)).manifest.artifacts.length;
+
+  for (const [contents, message] of [
+    [requirements('AC-1'), /^docs\/requirements\.md, line 7: .*"- AC-001\.1: \.\.\."/u],
+    [requirements('AC-01'), /line 7: /u],
+    [requirements('AC-002.1'), /line 7: .*FR-001/u],
+    [requirements('**AC-001.1**'), /line 7: /u],
+    [requirements('AC-001.1', '### FR-001'), /line 3: .*"### FR-001 - Title"/u],
+    [requirements('AC-001.1').replace('**Definition of Done**\n\n', ''), /line 5: .*Definition of Done/u],
+  ]) await assert.rejects(register('requirements', contents), { code: 'ARTIFACT', message });
+  assert.equal(await registered(), 0, 'A refused document leaves no registration');
+  // An example in a code block, and notes without IDs, are no requirements.
+  await register('requirements', `${requirements('AC-001.1')}\nNotes\n\n- AC is short for acceptance condition.\n\n\`\`\`\n- AC-1: Example\n\`\`\`\n`);
+
+  // The document can change after its registration. The approval looks at it again.
+  const approve = (from, to) => prepareDecision(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
+    kind: 'approval', effect: { transition: { from, to } } });
+  const file = path.join(f.repo, 'docs', 'requirements.md');
+  await fs.writeFile(file, requirements('AC-01'));
+  await assert.rejects(approve('requirements', 'test-design'), { code: 'ARTIFACT', message: /line 7: /u });
+  const { findings } = await check(f.store, f.workItemId, 'artifacts');
+  assert.match(findings.find(finding => finding.rule.startsWith('document-ids:requirements:'))?.reason, /line 7: /u);
+  await fs.writeFile(file, requirements('AC-001.1'));
+  await approve('requirements', 'test-design');
+
+  await assert.rejects(register('test-plan', plan('AC-1')), { code: 'ARTIFACT', message: /^docs\/test-plan\.md, line 3: AC-1 .*AC-001\.1/u });
+  await register('test-plan', plan('AC-001.1'));
 });
 test('T-15 cross-repository audit copies deduplicate without losing complete scoped authority', async t => {
   const f = await fixture(t);

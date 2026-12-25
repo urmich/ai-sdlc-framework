@@ -27,6 +27,24 @@ in progress is kept and continues in its phase.
   uses the folder in which it is installed.
 - A passed review could be lost when two hooks changed the records at the same moment, and
   then had to be repeated. Hooks now wait longer for each other.
+- An acceptance condition with another ID than, for example, `AC-001.1` was ignored without a
+  word, and the work stopped much later. `sdlc artifact register` and the approval now refuse
+  such a document. The message names the line and the right form. A document from an earlier
+  version is only checked when you register or approve it again.
+<!-- for copilot -->
+- An approval that you gave in Copilot's question dialog was refused, and you had to type it
+  again as a message.
+<!-- end -->
+- In unattended mode, committing the test results that the framework had written into the Test
+  Plan ended the code review, which then had to be repeated. The review now stays valid as long
+  as no code, test or specification changes.
+- The code review in unattended mode was refused if `origin` was a folder. It now works.
+  Publishing a pull request still needs a hosting service.
+- A command that was started without its input could wait for it forever. It now ends, except on
+  Windows, where an open input can't be told from a slow one.
+- `sdlc audit record` finds the repository by itself if the work item has only one.
+- `sdlc init` warns if another agent has unfinished work in the same checkout, and shows how to
+  create a worktree of your own.
 
 ## 0.6.0
 

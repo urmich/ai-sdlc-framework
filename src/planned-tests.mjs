@@ -121,7 +121,7 @@ function blocker(test, plan, artifact, automatic) {
   if (test.mode !== 'automated' || test.owner !== 'agent') return `It is ${test.mode} and belongs to the ${test.owner}`;
   if (!/^local$/iu.test(test.location)) return `Its Location is ${test.location}, not local`;
   if (!plan?.command) return 'Its row in the Test Plan has no Command';
-  if (!plan.conditions.length) return 'Its row in the Test Plan names no acceptance criterion';
+  if (!plan.conditions.length) return 'Its row in the Test Plan names no acceptance condition by its ID, for example AC-001.1';
   if (test.level === 'runtime' && automatic && !artifact) {
     return 'Name the file that it runs with --artifact, for example the built package';
   }

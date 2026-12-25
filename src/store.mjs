@@ -243,6 +243,42 @@ async function defaultBranchWarning(metadata, member, records) {
     `in ${path.join(member.root, '.sdlc', 'config.json')}, for example {"schemaVersion":1,"defaultBranch":"refs/heads/main"}`;
 }
 
+/** Unfinished work of others in this checkout. Its home can be that of another agent CLI, so only the repository tells. */
+async function otherWork(store, metadata, member, workItemId) {
+  const names = (await listJson(path.join(member.root, '.sdlc', 'work-items'))).filter(name => name !== `${workItemId}.json`);
+  if (!names.length) return [];
+  const { loadConfig } = await import('./artifacts.mjs');
+  const { defaultBranch, remote = 'origin' } = await loadConfig(metadata, member.repositoryId);
+  // What the default branch holds is history. Without a known one, that is what is committed here.
+  const history = [...defaultBranch ? [defaultBranch.replace('refs/heads/', `refs/remotes/${remote}/`), defaultBranch] : [],
+    `refs/remotes/${remote}/HEAD`, 'HEAD'];
+  let known = [];
+  for (const ref of history) {
+    if (!await git(member.root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], { optional: true })) continue;
+    known = (await git(member.root, ['ls-tree', '--name-only', '-z', ref, '--', '.sdlc/work-items/'])).split('\0');
+    break;
+  }
+  const unfinished = [];
+  for (const name of names.filter(item => !known.includes(`.sdlc/work-items/${item}`))) {
+    const other = name.slice(0, -'.json'.length);
+    const checkpoint = await readJson(path.join(store.workPath(other), 'checkpoint.json'), { optional: true });
+    if (checkpoint?.lifecycleStatus !== 'completed') unfinished.push(other);
+  }
+  return unfinished;
+}
+async function sharedCheckoutWarning(...input) {
+  // This is only advice: an unreadable neighbor must not stop the user's own work.
+  const others = await otherWork(...input).catch(error => {
+    if (!(error instanceof SdlcError)) throw error;
+    return [];
+  });
+  if (!others.length) return undefined;
+  const [, , member] = input;
+  return `This checkout also holds unfinished work: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ' and more' : ''}. ` +
+    'Another session may be using it. Unless this is your own earlier work, leave its files and its branch as they were ' +
+    `and work in a worktree of your own: git -C "${member.root}" worktree add -b <branch> <new-path> <base>`;
+}
+
 async function saveRegistry(file, registry) {
   registry.revision++;
   budget(registry, LIMITS.input, 'Binding registry');
@@ -993,9 +1029,13 @@ export class Store {
         if (automatic) await persistBinding(await resolveManifest());
         else await this.#withInteractiveManifestReservations(metadata, resolveManifest, persistBinding);
         await this.bindSession(sessionId, workItemId, member);
+        const warnings = [
+          input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' : undefined,
+          automatic ? input.adopt ? undefined : await defaultBranchWarning(metadata, member, await this.records(workItemId)) :
+            await sharedCheckoutWarning(this, metadata, member, workItemId),
+        ].filter(Boolean);
         return { workItemId, phase: 'requirements', adopted: Boolean(input.adopt), binding: member,
-          warning: input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' :
-            automatic ? await defaultBranchWarning(metadata, member, await this.records(workItemId)) : undefined };
+          warning: warnings.length ? warnings.join(' ') : undefined };
       });
     }, registryLockOptions);
   }

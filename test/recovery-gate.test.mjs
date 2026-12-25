@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { artifact, fixture, coding, completeReview, grant, grantPush, observeFixtureRepository, pushAction,
+import { artifact, captureUserInput, fixture, coding, completeReview, grant, grantPush, observeFixtureRepository, pushAction,
   orient, registerFixtureProviderRequest, registerFixtureProviderResult,
   testDefinitions, cli } from './helpers.mjs';
 import { startCycle, recordArtifact } from '../src/validation.mjs';
@@ -481,6 +481,30 @@ test('T-19 secondary member recovers a lost registry and session through explici
   assert.equal(result.workItemId, f.workItemId);
   assert.equal(result.phase, 'requirements');
   assert.equal(Object.values((await readJson(path.join(f.store.runtime, 'registry.json'))).bindings)[0], f.workItemId);
+});
+test('T-19 initialization names unfinished work of another home that shares the checkout', async t => {
+  const f = await fixture(t, { linkedWorktree: true });
+  // Another agent CLI has its own home, so only the repository shows its work.
+  const init = async (workItemId, home) => {
+    const sessionId = `session-${workItemId}`;
+    await captureUserInput(home.store, { sessionId, input: 'Add an export.' });
+    return home.store.init({ workItemId, sessionId, repositoryId: 'primary', cwd: f.repo });
+  };
+  const second = await fixture(t, { initialize: false });
+  const { warning } = await init('second', second);
+  assert.match(warning, new RegExp(`unfinished work: ${f.workItemId}\\. `, 'u'));
+  assert.match(warning, /worktree add -b/u);
+  await assert.rejects(init('third', second), { code: 'BINDING' }, 'The same home refuses it');
+
+  // The same work item is no other work, and neither is what the default branch already holds.
+  await fs.rm(path.join(f.repo, '.sdlc', 'work-items', `${f.workItemId}.json`));
+  assert.equal((await init('second', second)).warning, undefined);
+  await f.runGit('add', '.sdlc');
+  await f.runGit('commit', '-qm', 'Finish the second task');
+  const third = await fixture(t, { initialize: false });
+  assert.match((await init('third', third)).warning, /unfinished work: second\. /u);
+  await f.runGit('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal((await init('third', third)).warning, undefined);
 });
 test('T-20 phase overrides never leak outside scope or survive revocation; configuration cannot hide push', async t => {
   const f = await fixture(t);

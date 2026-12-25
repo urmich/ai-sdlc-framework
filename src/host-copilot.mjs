@@ -11,8 +11,11 @@ const ARGUMENTS = '\nARGUMENTS: ';
 // In autopilot, Copilot sends this message itself when the agent stops too early.
 const CONTINUATION = /^\s*You have not yet marked the task as complete using the task_complete tool\b/u;
 
-// Without a person, Copilot answers its own question. That is not user input.
-const OWN_ANSWER = /^\s*(?:User responded: )?The user is not available to respond\b/u;
+// Copilot puts these words in front of every answer to `ask_user`.
+const ANSWER = /^\s*User responded: /u;
+// Without a person, Copilot answers its own question. A question that the user
+// dismissed has no answer either. Neither is user input.
+const OWN_ANSWER = /^\s*(?:(?:User responded: )?The user is not available to respond\b|User cancelled the request\.?\s*$)/u;
 
 // Restores what the user typed when Copilot added the text of the command's skill.
 function typedMessage(message) {
@@ -47,7 +50,7 @@ export const copilot = Object.freeze({
   reviewCommand: 'GitHub Copilot CLI /review',
   reviewReference: 'copilot-cli:/review',
   hookContract: 'GitHub Copilot CLI hooks reference, camelCase, snake_case and documented PascalCase payloads (2026-09-09)',
-  questionContract: 'Full textResultForLlm receipt only; arbitrary transcript imports unsupported',
+  questionContract: 'Answers to ask_user count without the words that Copilot puts in front; transcript imports are unsupported',
   words: {
     HOST: 'Copilot',
     HOST_CLI: 'Copilot CLI',
@@ -56,7 +59,10 @@ export const copilot = Object.freeze({
     REVIEW_TOOL: 'GitHub Copilot CLI `/review`',
     REVIEW_COMMAND: '/review',
     REVIEW_NOTE: '',
-    APPROVAL_NOTE: '',
+    APPROVAL_NOTE: `An answer to \`ask_user\` counts as a message of the user. Ask for an approval with
+one question that has one field. As the input, pass on the complete answer without
+the words \`User responded: \`, which Copilot puts in front.
+`,
     QUESTION_RULE: `Do not use \`ask_user\`:
 its answers do not count in this session, and in autopilot Copilot writes them
 itself.`,
@@ -64,6 +70,7 @@ itself.`,
     END_TURN: 'end your turn, in autopilot with\n  `task_complete`',
   },
   typedMessage,
+  typedAnswer: answer => answer.replace(ANSWER, '').trim(),
   isOwnMessage: message => CONTINUATION.test(message),
   isOwnAnswer: answer => OWN_ANSWER.test(answer),
   readHook: (event, payload) => ({ event, payload, options: {} }),

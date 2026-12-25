@@ -61,7 +61,11 @@ You rarely type these commands yourself. The agent runs most of them while you w
 **Input.** Commands that change records read one JSON object of up to 1 MiB, from
 standard input or from `--input-file FILE`. Automatic review commands and delegated
 decisions also accept [`--input-json`](#inline-json). Fields marked `?` are optional.
-Records refuse text that looks like a credential.
+Records refuse text that looks like a credential. A command needs no input if its options say
+everything. It stops reading when the object is complete, and after one second if standard input
+is a socket to which nothing is written, as in the shells of some agents. It waits for a pipe,
+because its input may come late. On Windows every open input is a pipe, so a command without input
+can wait there. In Git Bash, end it with `</dev/null`.
 
 **Output.** JSON by default. `--human` prints a short readable view.
 
@@ -151,7 +155,8 @@ Input: `{workItemId,repositoryId,sessionId,cwd}`
   repository to another folder on the same branch, once its operations are settled.
 
 `init` needs a captured user request in the session, and a Git repository. It creates
-neither a repository nor a branch.
+neither a repository nor a branch. If the checkout also holds unfinished work of another work
+item, the result has a `warning`: use a worktree of your own unless that work is yours.
 
 **In unattended mode** the checkout must be a linked worktree on its own feature
 branch. These are refused: the primary checkout, a detached or shared branch, the
@@ -178,6 +183,10 @@ Registers one document with the role `requirements`, `test-plan` or
 1. Register the path with `planned: true` before the file exists.
 2. Write the file.
 3. Register it again without `planned`. This records its digest.
+
+A Git document whose IDs no test could find is refused, with the line: requirements need headings
+like `### FR-001 - Title` and conditions like `- AC-001.1: …` with the number of their
+requirement, and a Test Plan names these conditions. An approval checks this again.
 
 Approvals need the digest. Paths inside `.git` and `.sdlc` and duplicate paths are
 refused. For a file outside the repository, use `externalPath` with an
@@ -248,7 +257,8 @@ its hash and origin, not the conversation.
 
 <!-- for copilot -->
 In GitHub Copilot CLI the answer to `ask_user` counts as a message, except in an
-unattended session, because there no person wrote it.
+unattended session, because there no person wrote it. The receipt holds the answer without the
+words `User responded: `, which Copilot puts in front. A dismissed question gives no receipt.
 <!-- end -->
 
 <!-- for claude -->
@@ -318,6 +328,10 @@ Freezes the candidate and reads every test from the Test Plan. A candidate is th
 content of the member repositories without the registered documents and the framework's
 own files. A new cycle starts when the code, the tests, the Test Plan or the
 configuration changed. Results and reviews of the old cycle no longer count.
+
+After a commit that adds only recorded test results, framework files or documents as they were
+reviewed, local results and the code review still count. Results in DEV and STAGING do not,
+because they belong to the deployed commit.
 
 Unit tests run first. All `pre-review` tests must pass before the code review.
 `configDigest` is the SHA-256 of the configuration under test; without it the framework
@@ -766,7 +780,8 @@ sensible is for reviewers to judge.
 
 - **`audit format`** `{eventIds?}` returns the `SDLC-Work-Item` and `SDLC-Event`
   trailers for a commit message.
-- **`audit record --commit FULL_SHA`** verifies the commit and its trailers.
+- **`audit record --commit FULL_SHA`** verifies the commit and its trailers. Add
+  `--repository ID` (`repositoryId`) if the work item has several repositories.
 - **`audit replay`** reads the trailers again and restores the decisions that they
   hold.
 

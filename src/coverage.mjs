@@ -95,6 +95,42 @@ function* definitionLines(contents, label) {
   }
   requireThat(!fence, 'COVERAGE', `Unclosed fenced example in ${label}`);
 }
+// `artifact register` calls this, so that an ID which no test, coverage or review could
+// find later is refused while the document is being written, before anyone approves it.
+export function requireReadableIds(role, contents, name) {
+  const refuse = (index, message) => requireThat(false, 'ARTIFACT', `${name}, line ${index + 1}: ${message}`);
+  if (contents.trimStart().startsWith('{')) return;
+  let requirement;
+  let depth = 0;
+  let definitionOfDone = false;
+  let columns = [];
+  for (const [index, line] of definitionLines(contents, name)) {
+    if (role === 'requirements') {
+      const [, marks, heading] = /^(#{1,6})\s+(.*)$/u.exec(line) ?? [];
+      if (/^FR-/u.test(heading)) {
+        requirement = /^FR-(\d+)\s*[-\u2013:]\s*\S/u.exec(heading)?.[1];
+        if (!requirement || marks.length < 2) refuse(index, 'write the heading of a requirement as "### FR-001 - Title"');
+        depth = marks.length;
+        definitionOfDone = false;
+      } else if (marks?.length <= depth) requirement = undefined;
+      if (line.trim() === '**Definition of Done**') definitionOfDone = true;
+      if (!requirement || !/^\s*(?:[-*+]|\d+[.)])\s+[*_`]*AC-/u.test(line)) continue;
+      const condition = /^\s*-\s+AC-(\d+)\.\d+:\s*\S/u.exec(line)?.[1];
+      if (condition !== requirement) refuse(index, `write each condition of FR-${requirement} as a list item with the number ` +
+        `of the requirement, for example "- AC-${requirement}.1: ..."`);
+      if (!definitionOfDone) refuse(index, `write the line "**Definition of Done**" above the conditions of FR-${requirement}`);
+    } else if (role === 'test-plan' && line.trim().startsWith('|')) {
+      const cells = tableCells(line);
+      if (cells.some(cell => /^id$/iu.test(cell)) && cells.some(cell => /^status$/iu.test(cell))) {
+        columns = cells.flatMap((cell, column) => /^(?:requirements|conditions)$/iu.test(cell) ? [column] : []);
+      } else if (testId.test(cells[0] ?? '')) {
+        const wrong = columns.flatMap(column => (cells[column] ?? '').match(/AC-[\w.-]*\w/gu) ?? [])
+          .find(value => !conditionId.test(value));
+        if (wrong) refuse(index, `${wrong} is not the ID of a condition. Use the IDs of the requirements document, for example AC-001.1`);
+      }
+    }
+  }
+}
 function requirementsFrom(contents) {
   const result = [];
   let current;

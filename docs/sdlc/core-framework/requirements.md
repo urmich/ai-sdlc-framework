@@ -365,6 +365,9 @@ Only the user may approve advancement from one phase to the next.
   completion or supplies an applicable override before the framework advances
   to remote publication or DEV execution. The same response may also authorize
   the push, PR publication, or DEV attempt.
+- AC-003.12: An answer that the user gives in the question dialog of the agent CLI
+  counts like a typed message. Its record holds only the user's own words, without
+  any words that the CLI adds to them, and a dismissed question gives none.
 
 **Source:** S-07, S-20, S-35, S-39, S-41.
 
@@ -600,7 +603,10 @@ not merely satisfy a numeric test count.
 - AC-012.3: Initial Test Design is not complete while any requirement or
   independently testable acceptance condition lacks planned coverage.
 - AC-012.4: Requirements and planned tests have stable identifiers, and their
-  coverage links are maintained as documents evolve.
+  coverage links are maintained as documents evolve. A document of a member
+  repository whose identifiers no test, coverage report or review could find is
+  refused when it is registered and when it is approved, with its line and the
+  right form. Nothing is dropped silently.
 - AC-012.5: Planned assertions, agent-evaluated evidence, or user observations
   establish the expected behavior. A broad test does not count as coverage for
   conditions it does not actually validate.
@@ -998,6 +1004,12 @@ originating phase or during any later phase.
 - AC-025.11: If the session root is another Git repository, its identity is
   evaluated normally and it cannot fall back to or inherit authority from a
   previously bound repository.
+- AC-025.12: One checkout holds one unfinished work item. The installed guidance
+  directs a session to look for other unfinished work or changes before it creates
+  or switches a branch, and to use its own linked worktree if it finds any or
+  cannot tell. Starting a work item in such a checkout returns a warning that
+  names the other work, whichever agent CLI started it. It refuses nothing,
+  because the other work can be the user's own.
 
 **Source:** S-07, S-11, S-22, S-25, S-44.
 
@@ -1188,6 +1200,10 @@ action. The existence of saved documents alone does not satisfy this requirement
   repository before dependent work. Fallback requires confirmed absence of
   `.git` metadata in the cwd and every ancestor; ownership, corruption, bare
   repository, invalid metadata, and other Git failures remain blockers.
+- AC-030.10: A command that is started without its input ends by itself, or says what
+  is missing, wherever the operating system shows that nobody provides input. It
+  does not wait for the end of an input that is already complete. An input that comes
+  late from a pipeline is still used.
 
 **Source:** S-19, S-44.
 

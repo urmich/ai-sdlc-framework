@@ -342,7 +342,7 @@ export function nextAction(state, clock = Date, {
   if (specificationReview) return specificationReview.message;
   const cycle = currentCycle(records, checkpoint);
   if (!cycle) return isAutonomousDocReviewActive(session) ?
-    'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit needs a new candidate Review.' :
+    'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit of code, tests or a changed specification needs a new candidate Review.' :
     'Implement the authorized design, then start a unit-first local validation cycle.';
   if (isAutonomousDocReviewActive(session) && !cycle.automaticReview)
     return 'Start an automatic validation cycle for this session before candidate Review.';
@@ -377,7 +377,7 @@ export function nextAction(state, clock = Date, {
     const dev = !hasDev || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
       'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests. ' :
       'The Test Plan has a DEV test: if the captured request authorizes that DEV target, record dev-authorization for this candidate and run it, otherwise report it as Blocked. ';
-    return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --test ID --artifact PATH\` for a local case), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
+    return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --test ID --artifact PATH\` for a local case), commit recorded local results if commits are authorized (this keeps the Review), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
   }
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');
   const stagingDeployment = records.find(record => record.id === cycle.deployments.STAGING);

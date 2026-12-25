@@ -13,8 +13,9 @@ configuration changes after Coding is authorized.
 - Preserve existing user changes and public behavior unless the approved
   requirement intentionally changes them.
 - Do not commit or push without applicable user authority. When commits are
-  authorized, commit before final validation: a later commit changes the
-  candidate and invalidates its validation and Review.
+  authorized, commit before final validation: a later commit of code, tests or a
+  changed specification invalidates the validation and Review. A commit that adds
+  only the results recorded in the Test Plan does not.
 
 - Establish the exact local readiness gate and its required selectors/platforms
   before substantial execution. Keep Review, post-publication CI, environment

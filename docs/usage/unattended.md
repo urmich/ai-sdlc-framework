@@ -116,7 +116,7 @@ review and the failed test before it moves on.
 reviews all three together. The code review waits for that. This applies to every
 change, however small, because the effect of a changed sentence, table or diagram is
 hard to trace. Test results that the framework writes into the Test Plan do not count
-as a change.
+as a change, and the agent can commit them after the code review without repeating it.
 
 The number of rounds is not limited, because a limit would let open findings through.
 [Limit the cost](#useful-options) instead.

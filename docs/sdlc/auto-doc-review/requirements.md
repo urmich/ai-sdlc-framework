@@ -238,7 +238,8 @@ After the local checks pass, a reviewer other than the author reviews each candi
   tests that they can affect. It does not cover the whole repository. The target comes
   from the bound pull request if there is one, otherwise from the known default
   branch. Both are verified locally. An unknown, contradictory or merely cached target
-  blocks the review. A fork may use the same branch name as its target. After findings
+  blocks the review. A remote that is a folder, or any other address at which no hosting
+  service can be verified, does not. A fork may use the same branch name as its target. After findings
   the agent fixes the code, repeats the local tests, unit tests first, and follows
   FR-229. In an ordinary session, Review stays the user's step.
 - AC-227.2: The review completes without a user. Only a result counts that the hook saw
@@ -254,6 +255,12 @@ After the local checks pass, a reviewer other than the author reviews each candi
   Recorded test results are not a change of
   definition. A corrected specification can resolve a candidate finding without
   a code change; registering identical content again cannot.
+- AC-227.4: A later commit keeps the pass if it changes no code, no test and no definition
+  of a registered document, for example a commit of the test results that the framework
+  wrote into the Test Plan. The runtime report that was prepared for the earlier commit
+  still counts, and the next report names the new commit. Any other commit needs a new
+  review, even if the working copy still holds the reviewed content. Results from DEV and
+  STAGING belong to the deployed commit.
 
 ## FR-228: Test the running candidate before the draft
 

@@ -29,7 +29,9 @@ than inventing a skill-specific shortcut.
    Read `{{KNOWLEDGE_INSTRUCTIONS}}` before resolving project
    conventions or authoritative sources.
 2. For development, select/create a local repository and feature branch/worktree
-   at the user's target. Use one coordinator and explicit logical member IDs.
+   at the user's target. If the checkout already holds another unfinished work
+   item or changes that are not yours, never switch its branch: create a worktree
+   of your own. Use one coordinator and explicit logical member IDs.
    `sdlc init` records identity; it does not run Git setup, publish or authorize code.
    A session rooted in a non-Git parent workspace can run supported reads and
    Git bootstrap commands, then bind the child repository with an explicit

@@ -1,7 +1,7 @@
-import { LIMITS, budget, choice, digest, id, newId, now, object, requireThat, text } from './core.mjs';
+import { LIMITS, SdlcError, budget, choice, digest, id, newId, now, object, requireThat, text } from './core.mjs';
 import { readBytes, readJson, safePath } from './files.mjs';
 import { git, validateBinding } from './git.mjs';
-import { currentTestSpecification, loadConfig, resolveTestSpecification,
+import { currentTestSpecification, loadConfig, planWithoutResults, resolveTestSpecification,
   synchronizeTestPlan } from './artifacts.mjs';
 import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence, hasEnvironmentGrant, latestStagingResultEvent, phaseAuthority, stagePassed, testCheckpoint } from './authority.mjs';
 import { automaticReviewMode, candidateReviewSpecDigests, computeDelegatedProvenanceMap,
@@ -122,6 +122,47 @@ export async function committedSourceSnapshot(member, manifest, revision) {
     .sort(([left], [right]) => left.localeCompare(right));
   return { repositoryId: member.repositoryId, revision, contentDigest: digest(files) };
 }
+const EARLIER_REVISIONS = 20;
+const documentText = bytes => bytes.toString('utf8').replaceAll('\r\n', '\n');
+// `test run` writes the results into the Test Plan. A commit that adds these results, other
+// committed records or the reviewed documents still holds the same candidate as the one before.
+async function addsOnlyRecords(member, manifest, before, after) {
+  const blob = (revision, name) => git(member.root, ['rev-parse', '--verify', '-q', `${revision}:${name}`], { optional: true });
+  try {
+    if ((await committedSourceSnapshot(member, manifest, before)).contentDigest !==
+        (await committedSourceSnapshot(member, manifest, after)).contentDigest) return false;
+    for (const { role, path: name } of manifest.artifacts.filter(artifact =>
+      artifact.kind === 'git' && artifact.repositoryId === member.repositoryId)) {
+      const [earlier, current] = await Promise.all([blob(before, name), blob(after, name)]);
+      if (earlier === current) continue;
+      if (!current) return false;
+      const definition = contents => role === 'test-plan' ? planWithoutResults(contents) : contents;
+      const reviewed = definition(documentText(await readBytes(await safePath(member.root, name), LIMITS.artifact)));
+      for (const committed of [earlier, current].filter(Boolean)) {
+        const contents = await git(member.root, ['cat-file', 'blob', committed], { trim: false });
+        if (definition(documentText(contents)) !== reviewed) return false;
+      }
+    }
+    return true;
+  } catch (error) {
+    // Without this proof the review has to be repeated, as after any other commit.
+    if (!(error instanceof SdlcError) && !(error instanceof SyntaxError)) throw error;
+    return false;
+  }
+}
+/** The earlier revisions of this candidate, oldest first, or null if a commit changed more than records. */
+async function earlierRevisions(tx, cycle, sources) {
+  const earlier = structuredClone(cycle.earlierRevisions ?? {});
+  for (const { repositoryId, revision } of cycle.sources) {
+    const current = sources.find(source => source.repositoryId === repositoryId)?.revision;
+    if (current === revision) continue;
+    const member = tx.metadata.members.find(item => item.repositoryId === repositoryId);
+    if (!member || !await addsOnlyRecords(member, tx.manifest, revision, current)) return null;
+    const [first, ...others] = [...earlier[repositoryId] ?? [], revision];
+    earlier[repositoryId] = [first, ...others.slice(1 - EARLIER_REVISIONS)];
+  }
+  return earlier;
+}
 export async function candidateStamp(metadata, manifest) {
   const members = [];
   for (const member of metadata.members) {
@@ -210,6 +251,9 @@ export async function startCycle(store, input, transactionOptions = {}) {
         const revisionChanged = previous.sources.some(source =>
           sources.find(current => current.repositoryId === source.repositoryId)?.revision !== source.revision);
         if (revisionChanged) {
+          const earlier = automaticReview ? await earlierRevisions(tx, previous, sources) : null;
+          if (earlier) previous.earlierRevisions = earlier;
+          else delete previous.earlierRevisions;
           previous.artifacts = {};
           previous.deployments = {};
           resetCycleResults(tx, previous, test => test.environment !== 'local');

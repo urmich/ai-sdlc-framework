@@ -29,10 +29,11 @@ export async function createWorkspace(tools) {
       return run(process.execPath, [loader, ...options, '-p', prompt],
         { cwd: repository, timeoutMs, env: { ...env, ...provider(modelUrl) } });
     },
-    async openWindow({ modelUrl, prompt, timeoutMs }) {
+    // `attended` leaves the questions of the agent to the user.
+    async openWindow({ modelUrl, prompt, timeoutMs, attended = false }) {
       // Copilot asks once whether it may work in a folder.
       await fs.writeFile(path.join(cliHome, 'config.json'), JSON.stringify({ trusted_folders: [repository] }));
-      return openWindow([process.execPath, loader, ...options, '-i', prompt],
+      return openWindow([process.execPath, loader, ...options.filter(option => !attended || option !== '--autopilot'), '-i', prompt],
         { cwd: repository, timeoutMs, env: { ...env, ...provider(modelUrl), TERM: 'xterm-256color' } });
     },
   };
