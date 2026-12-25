@@ -227,7 +227,8 @@ export function shellPipelines(shell, command) {
     const { comment, document, redirect, target, join, quoted, escape, plain } = match.groups;
     if (comment !== undefined) continue;
     if (join !== undefined) {
-      for (const { owner, ...rest } of /\n/u.test(join) ? documents.splice(0) : []) {
+      const started = /\n/u.test(join) ? documents.splice(0) : [];
+      for (const { owner, ...rest } of started) {
         const body = hereDocument(command, at, rest);
         if (!body) return null;
         owner.text += `\n${body.text}`;
