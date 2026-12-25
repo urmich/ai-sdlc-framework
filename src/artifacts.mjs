@@ -53,7 +53,7 @@ async function requireReadableDocument(locator, bytes) {
 /** Refuses a document that changed after its registration and now has IDs that no test could find. */
 export async function requireReadableDocuments(store, workItemId, role) {
   const { manifest, metadata } = await store.manifest(workItemId);
-  for (const locator of manifest.artifacts.filter(item => item.role === role && !item.planned)) {
+  for (const locator of manifest.artifacts.filter(item => item.role === role && item.kind === 'git' && !item.planned)) {
     await requireReadableDocument(locator, await readBytes(await artifactPath(store, workItemId, locator, metadata), LIMITS.artifact));
   }
 }

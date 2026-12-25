@@ -597,10 +597,14 @@ export async function recordRuntimeDraftReport(store, input) {
           return runtimeDraftResult(store, tx, repositoryId, retry, previous.runtimeReport);
         // A description refresh isn't a new local failure or cleanup attestation.
         rendered = cleanupVerified(cleanup) ? retry : render(previousLocal.priorCleanup, outstanding.reportId);
-      } else if (replaySettlement) {
+      } else if (replaySettlement && !(candidateCurrent && previousLocal.sourceRevision !== sourceRevision &&
+          digest(previousLocal) === digest({ ...retryLocal, id: previous.id, sourceRevision: previousLocal.sourceRevision }))) {
         // A replay may report lost applicability, but cannot replace a terminal result with new credit.
         return runtimeDraftResult(store, tx, repositoryId,
           render(previousLocal.priorCleanup, previousLocal.cleanupRef, false), previous.runtimeReport);
+      } else if (replaySettlement) {
+        // Only the commit is new, and it holds the same candidate: the report names it now.
+        rendered = retry;
       }
     }
     if (!rendered) {

@@ -305,7 +305,8 @@ test('T-14 a specification with IDs that no test could find is refused before it
   await approve('requirements', 'test-design');
 
   await assert.rejects(register('test-plan', plan('AC-1')), { code: 'ARTIFACT', message: /^docs\/test-plan\.md, line 3: AC-1 .*AC-001\.1/u });
-  await register('test-plan', plan('AC-001.1'));
+  await register('test-plan', `${plan('AC-001.1')}\nNotes on the tests:\n\n` +
+    `| Test | 2 | 3 | 4 | 5 | 6 | 7 | Note |\n|---|---|---|---|---|---|---|---|\n| T-001 | | | | | | | See the AC-table |\n`);
 });
 test('T-15 cross-repository audit copies deduplicate without losing complete scoped authority', async t => {
   const f = await fixture(t);

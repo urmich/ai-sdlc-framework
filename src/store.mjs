@@ -269,7 +269,7 @@ async function otherWork(store, metadata, member, workItemId) {
 async function sharedCheckoutWarning(...input) {
   // This is only advice: an unreadable neighbor must not stop the user's own work.
   const others = await otherWork(...input).catch(error => {
-    if (!(error instanceof SdlcError)) throw error;
+    if (!(error instanceof SdlcError) && !error.syscall) throw error;
     return [];
   });
   if (!others.length) return undefined;

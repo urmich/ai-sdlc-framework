@@ -462,15 +462,20 @@ test('T-237 a commit that adds only recorded results keeps the code review', asy
   assert.match(await fs.readFile(plan, 'utf8'), /\| Passed \|/u);
   assert.match(await f.runGit('show', `${candidate}:docs/test-plan.md`), /\| NotRun \|/u);
 
+  // The run may also be reported before the commit. The same report then has to name the new commit.
+  const settled = [{ status: 'Completed' }, { status: 'Passed', settles: prepared.runtimeReport.id }];
+  assert.equal((await report(...settled)).sourceRevision, candidate);
   await observed('Record the test results');
   assert.equal(await reviewed(), 'Passed');
   assert.equal(await f.runGit('status', '--porcelain'), '', 'Checking the candidate again changes no file');
   const revision = await f.runGit('rev-parse', 'HEAD');
   assert.notEqual(revision, candidate);
   // The run was prepared on the earlier commit and still counts for this one.
-  const finished = await report({ status: 'Completed' }, { status: 'Passed', settles: prepared.runtimeReport.id });
+  const finished = await report(...settled);
   assert.equal(finished.runtimeReady, true, JSON.stringify(finished));
   assert.equal(finished.sourceRevision, revision);
+  assert.doesNotMatch(finished.section, /Diagnostic only/u);
+  assert.equal((await report(...settled)).runtimeReport.id, finished.runtimeReport.id, 'Nothing is new now');
   await preparePrDescription(f.store, { workItemId: f.workItemId, repositoryId: 'primary', sourceRevision: revision,
     class: 'pr-create', draft: true, body: 'Adds the core component.', runtimeReportId: finished.runtimeReport.id });
   // A second such commit still counts as the reviewed candidate.

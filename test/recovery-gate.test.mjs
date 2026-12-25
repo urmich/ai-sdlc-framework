@@ -505,6 +505,11 @@ test('T-19 initialization names unfinished work of another home that shares the 
   assert.match((await init('third', third)).warning, /unfinished work: second\. /u);
   await f.runGit('update-ref', 'refs/remotes/origin/main', 'HEAD');
   assert.equal((await init('third', third)).warning, undefined);
+
+  // A neighbor that cannot be read is no reason to fail.
+  await f.runGit('update-ref', 'refs/remotes/origin/main', 'HEAD~1');
+  await fs.mkdir(path.join(third.store.workPath('second'), 'checkpoint.json'), { recursive: true });
+  assert.equal((await init('third', third)).workItemId, 'third');
 });
 test('T-20 phase overrides never leak outside scope or survive revocation; configuration cannot hide push', async t => {
   const f = await fixture(t);

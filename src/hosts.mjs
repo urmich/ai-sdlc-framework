@@ -34,6 +34,7 @@ export const hostHome = (host, home) => path.resolve(home ??
 
 /** Whether `input` is what the user wrote for this receipt, whichever words the CLI put around it. */
 export function holdsInput(host, receipt, input) {
+  if (typeof input !== 'string') return false;
   // An answer that an earlier version captured is stored as the CLI reported it.
   const texts = receipt.source === 'ask_user' ? [host.typedAnswer(input), input] : [host.typedMessage(input)];
   return texts.some(text => digest(text) === receipt.inputDigest);

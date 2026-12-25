@@ -119,7 +119,8 @@ export function requireReadableIds(role, contents, name) {
       if (condition !== requirement) refuse(index, `write each condition of FR-${requirement} as a list item with the number ` +
         `of the requirement, for example "- AC-${requirement}.1: ..."`);
       if (!definitionOfDone) refuse(index, `write the line "**Definition of Done**" above the conditions of FR-${requirement}`);
-    } else if (role === 'test-plan' && line.trim().startsWith('|')) {
+    } else if (role === 'test-plan') {
+      if (!line.trim().startsWith('|')) { columns = []; continue; }
       const cells = tableCells(line);
       if (cells.some(cell => /^id$/iu.test(cell)) && cells.some(cell => /^status$/iu.test(cell))) {
         columns = cells.flatMap((cell, column) => /^(?:requirements|conditions)$/iu.test(cell) ? [column] : []);
