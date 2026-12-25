@@ -1,6 +1,6 @@
 # Change history
 
-## 0.7.0
+## 1.0.0
 
 To update from 0.6.0, follow the [installation guide](docs/installation/README.md). Work
 in progress is kept and continues in its phase.

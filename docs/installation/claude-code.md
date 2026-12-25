@@ -282,7 +282,7 @@ Replace `latest` with a version number from
 npx "ai-sdlc-framework@<version>" install --host claude
 ```
 
-The same command also returns to an older version. Your records are kept. Version 0.7.0 is
+The same command also returns to an older version. Your records are kept. Version 1.0.0 is
 the first one for Claude Code.
 
 ## Install offline
@@ -356,7 +356,7 @@ To let the agent work alone up to a draft pull request, see
 | `doctor` finds nothing, but approvals are not recorded | Type `/hooks` in Claude Code. If the hooks of the framework are missing, your company may allow only its own (`allowManagedHooksOnly`). Ask your administrator. |
 | `SETTINGS_INVALID` | `settings.json` is not valid JSON, or its hooks have an unknown form. Repair the file and install again. Nothing was changed. |
 | `doctor` reports a missing or changed hook | Run `install --host claude` again. |
-| `Unknown option or missing value: --host` | The version is older than 0.7.0, the first one for Claude Code. Use `@latest`, or 0.7.0 or later. |
+| `Unknown option or missing value: --host` | The version is older than 1.0.0, the first one for Claude Code. Use `@latest`, or 1.0.0 or later. |
 | `HOST_MISMATCH` | The command and the folder do not belong together. Add `--host claude`, or check `--home`. |
 | `INSTALL_CONFLICT` | You or another program changed an installed file. Restore the named file, or [start over](#start-over-on-windows). |
 | An installation was interrupted, and repeating it reports a conflict | Restore the framework files from a backup, or start over. Copy `sdlc/runtime/` first if you need your records. |
