@@ -287,7 +287,6 @@ test('T-14 a specification with IDs that no test could find is refused before it
     [requirements('AC-002.1'), /line 7: .*FR-001/u],
     [requirements('**AC-001.1**'), /line 7: /u],
     [requirements('AC-001.1', '### FR-001'), /line 3: .*"### FR-001 - Title"/u],
-    [requirements('AC-001.1').replace('**Definition of Done**\n\n', ''), /line 5: .*Definition of Done/u],
   ]) await assert.rejects(register('requirements', contents), { code: 'ARTIFACT', message });
   assert.equal(await registered(), 0, 'A refused document leaves no registration');
   // An example in a code block, and notes without IDs, are no requirements.

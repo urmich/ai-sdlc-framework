@@ -102,7 +102,6 @@ export function requireReadableIds(role, contents, name) {
   if (contents.trimStart().startsWith('{')) return;
   let requirement;
   let depth = 0;
-  let definitionOfDone = false;
   let columns = [];
   for (const [index, line] of definitionLines(contents, name)) {
     if (role === 'requirements') {
@@ -111,14 +110,11 @@ export function requireReadableIds(role, contents, name) {
         requirement = /^FR-(\d+)\s*[-\u2013:]\s*\S/u.exec(heading)?.[1];
         if (!requirement || marks.length < 2) refuse(index, 'write the heading of a requirement as "### FR-001 - Title"');
         depth = marks.length;
-        definitionOfDone = false;
       } else if (marks?.length <= depth) requirement = undefined;
-      if (line.trim() === '**Definition of Done**') definitionOfDone = true;
       if (!requirement || !/^\s*(?:[-*+]|\d+[.)])\s+[*_`]*AC-/u.test(line)) continue;
       const condition = /^\s*-\s+AC-(\d+)\.\d+:\s*\S/u.exec(line)?.[1];
       if (condition !== requirement) refuse(index, `write each condition of FR-${requirement} as a list item with the number ` +
         `of the requirement, for example "- AC-${requirement}.1: ..."`);
-      if (!definitionOfDone) refuse(index, `write the line "**Definition of Done**" above the conditions of FR-${requirement}`);
     } else if (role === 'test-plan') {
       if (!line.trim().startsWith('|')) { columns = []; continue; }
       const cells = tableCells(line);

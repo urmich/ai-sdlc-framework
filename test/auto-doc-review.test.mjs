@@ -2100,7 +2100,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       `The installed guidance contract must cover ${condition}`);
   }
   const allConditions = new Set(parsedReq.flatMap(item => item.conditions));
-  assert.equal(allConditions.size, 55);
+  assert.equal(allConditions.size, 56);
   const coveredWithoutReview = new Set(
     parsedTp
       .filter(row => row.id !== 'T-228' && row.id !== 'T-229')
