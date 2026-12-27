@@ -729,7 +729,7 @@ export class Store {
     const token = newId('recovery');
     await withLock(path.join(this.workPath(workItemId), '.lock'), async () => {
       await writeJson(this.recoveryPath(workItemId), { workItemId, required: true, token, owner: processOwner(this.clock) });
-    });
+    }, this.lockOptions);
     return token;
   }
   /** Whether another command is restoring the work item right now, not only that one has to. */
@@ -750,7 +750,7 @@ export class Store {
       requireThat(marker?.token === token, 'RECOVERY',
         'A newer recovery attempt superseded this completion; retain the mutation barrier');
       await fs.rm(this.recoveryPath(workItemId), { force: true });
-    });
+    }, this.lockOptions);
   }
   async records(workItemId) {
     const directory = path.join(this.workPath(workItemId), 'records');
@@ -1073,7 +1073,7 @@ export class Store {
     return updateJson(this.sessionPath(sessionId), { schemaVersion: 1, revision: 0, sessionId }, session => ({
       ...session, workItemId, repositoryId: member.repositoryId, bindingKey: bindingKey(member),
       orientationGeneration: (session.orientationGeneration ?? 0) + 1, acknowledgedToken: null, pendingDecisionId: null,
-    }));
+    }), this.lockOptions);
   }
   async bindMember(input) {
     object(input, ['workItemId', 'repositoryId', 'cwd', 'sessionId', 'replace'], ['workItemId', 'repositoryId', 'cwd', 'sessionId']);
@@ -1508,7 +1508,7 @@ export class Store {
         }
         registry.bindings[bindingKey(member)] = workItemId;
         return registry;
-      });
+      }, this.lockOptions);
     }, registryLockOptions);
   }
   // A reservation outlives its session on purpose. Show each one and why it can or cannot be freed.

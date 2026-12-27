@@ -1,7 +1,7 @@
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { LIMITS, digest, fingerprint, id, now, object, requireThat, safeRecord, text } from './core.mjs';
+import { LIMITS, digest, fingerprint, id, isHeld, now, object, requireThat, safeRecord, text } from './core.mjs';
 import { canonicalPath, immutableJson, readJson, updateJson, writeJson } from './files.mjs';
 import { classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
   normalizeHook, publicHookInvocationEvents } from './gate.mjs';
@@ -79,7 +79,6 @@ async function completeInputHookInvocation(store, event, hook) {
 }
 
 // `sdlc resume` holds the work item for a moment. A tool that ended meanwhile changed nothing by that.
-const isHeld = error => ['RECOVERY', 'LOCK_BUSY'].includes(error.code);
 async function whenRecovered(store, workItemId, action) {
   const deadline = Date.now() + RECOVERY_WAIT_MS;
   for (;;) {

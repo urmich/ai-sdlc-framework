@@ -838,7 +838,7 @@ export async function resume(store, input) {
       session.pendingDecisionId = null;
     }
     return session;
-  });
+  }, store.lockOptions);
   const cycle = currentCycle(state.records, state.checkpoint);
   const pendingTestPlans = state.manifest.artifacts.some(artifact =>
     artifact.role === 'test-plan' &&
@@ -918,7 +918,7 @@ export async function resume(store, input) {
     token = await orientationToken(store, workItemId, member, session, state);
     session.resumeToken = token;
     return session;
-  });
+  }, store.lockOptions);
   const currentSession = await readDocReviewSession(store, input.sessionId);
   const reconciliation = state.records.filter(r => r.type === 'operation' && !TERMINAL.includes(r.status)).map(r => ({
     operationId: r.id, status: r.status, target: r.target, correlationKey: r.correlationKey,

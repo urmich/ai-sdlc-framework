@@ -79,6 +79,7 @@ const HOOK_LOCK = { waitMs: 2000 };
 // A hook after a tool compares the candidate again. If it gave up, a review that has just
 // passed would count for nothing. With a slow disk or Git, another hook can hold the
 // records for many seconds. The time limits of these hooks leave room for every wait.
+// `sdlc resume` waits as long for such a hook.
 const TOOL_HOOK_LOCK = { waitMs: 20_000, retryMs: 50 };
 const packageMetadata = await readJson(new URL('../package.json', import.meta.url));
 export const HELP = `AI SDLC Framework ${packageMetadata.version}
@@ -238,7 +239,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     case 'artifact': requireThat(subcommand === 'register', 'INPUT', 'Use artifact register'); result = await registerArtifact(store, work, { sessionId }); break;
     case 'status': result = await status(store, workItemId,
       pageOptions || sessionId ? { ...(pageOptions ?? {}), ...(sessionId ? { sessionId } : {}) } : undefined); break;
-    case 'resume': result = await resume(store, { workItemId, sessionId, cwd }); break;
+    case 'resume': store.lockOptions = TOOL_HOOK_LOCK; result = await resume(store, { workItemId, sessionId, cwd }); break;
     case 'context': requireThat(subcommand === 'ack', 'INPUT', 'Use context ack'); result = await acknowledgeContext(store, { ...session, cwd, token: flags.token ?? body.token }); break;
     case 'receipt':
       if (subcommand === 'capture') result = await captureReceipt(store, { ...body, sessionId: body.sessionId ?? sessionId });

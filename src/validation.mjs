@@ -1,4 +1,4 @@
-import { LIMITS, SdlcError, budget, choice, digest, id, newId, now, object, requireThat, text } from './core.mjs';
+import { LIMITS, SdlcError, budget, choice, digest, id, isHeld, newId, now, object, requireThat, text } from './core.mjs';
 import { readBytes, readJson, safePath } from './files.mjs';
 import { git, validateBinding } from './git.mjs';
 import { currentTestSpecification, loadConfig, planWithoutResults, resolveTestSpecification,
@@ -300,6 +300,9 @@ export async function startCycle(store, input, transactionOptions = {}) {
   try {
     await synchronizeTestPlan(store, input.workItemId, transactionOptions);
   } catch (error) {
+    // Another command holds the work item. The cycle remembers that the Test Plan is not written yet,
+    // and the next recheck or `sdlc resume` writes it. The results stay valid.
+    if (isHeld(error)) return result;
     await store.markAssurancePending(input.workItemId,
       `Test Plan synchronization failed (${error.code ?? 'ERROR'})`,
       { forceNewCycle: true });

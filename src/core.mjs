@@ -18,6 +18,8 @@ export class SdlcError extends Error {
 export function requireThat(condition, code, message, details) {
   if (!condition) throw new SdlcError(code, message, details);
 }
+/** Whether another command or `sdlc resume` holds the work item, so that the same step works later. */
+export const isHeld = error => ['RECOVERY', 'LOCK_BUSY'].includes(error.code);
 export function object(value, allowed, required = []) {
   requireThat(value && typeof value === 'object' && !Array.isArray(value), 'INPUT', 'Expected a JSON object');
   for (const key of Object.keys(value)) {

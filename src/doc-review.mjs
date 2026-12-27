@@ -2816,7 +2816,7 @@ export async function completeRecoveryWithDocReviews(store, workItemId, token) {
     const pending = await readPendingDocReviewFailures(store, workItemId);
     requireThat(!pending.length, 'RECOVERY', 'Reviewer failures arrived during recovery; run sdlc resume again');
     await store.completeRecovery(workItemId, token);
-  });
+  }, store.lockOptions);
 }
 
 async function applyDocReviewFailureInTx(

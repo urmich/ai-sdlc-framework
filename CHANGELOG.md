@@ -54,7 +54,7 @@ in progress is kept and continues in its phase.
   started the reviewer in another way than planned. The findings now count, and the agent is told
   at once what was different.
 - `sdlc resume` made passed tests invalid if another command ran at the same moment. They now stay
-  as long as no file changes.
+  as long as no file changes. It also waits for the other command instead of failing at once.
 - "Skip the Technical Design" could be recorded in a form without effect, and later records were
   then refused. The framework now refuses such a form at once and names the right one.
 - The agent tried again and again to record your permission for a push or a pull request, although

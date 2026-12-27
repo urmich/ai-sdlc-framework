@@ -390,19 +390,57 @@ test('T-265 restoring a work item keeps passed tests while other tools run', asy
   assert.match(await host.shell('postToolUse', './deploy.sh'), /in use\. Previous results are kept\. Run sdlc resume/u);
   await restore();
   await kept('The local results do not depend on a deployment');
-  const restored = await f.store.load(f.workItemId);
-  assert.deepEqual(currentCycle(restored.records, restored.checkpoint).invalidatedEnvironments, ['DEV', 'STAGING']);
+  const reset = await f.store.load(f.workItemId);
+  assert.deepEqual(currentCycle(reset.records, reset.checkpoint).invalidatedEnvironments, ['DEV', 'STAGING']);
 
-  // The real programs side by side.
+  // Another process starts to restore the work item just before the hook writes the Test Plan.
+  const interrupt = async () => {
+    f.store.transaction = async function (...args) {
+      const outcome = await transaction.apply(this, args);
+      if (outcome?.reset !== undefined) {
+        f.store.transaction = transaction;
+        const recovery = await f.store.beginRecovery(f.workItemId);
+        await byOther(f.store.recoveryPath(f.workItemId));
+        restored = pause(700).then(() => f.store.completeRecovery(f.workItemId, recovery));
+      }
+      return outcome;
+    };
+    const answer = await read();
+    await restored;
+    return answer;
+  };
+  let restored;
+  assert.equal(await interrupt(), '');
+  await kept('A Test Plan that is written later costs no results');
+
+  // `resume` waits for a hook that holds the work item.
+  f.store.lockOptions = {};
+  await Promise.all([withLock(path.join(f.store.workPath(f.workItemId), '.lock'), () => pause(1_000)),
+    pause(100).then(() => runCli(['resume', '--home', f.home, '--cwd', f.repo, '--session', f.sessionId,
+      '--work-item', f.workItemId], process, { createStore: () => f.store }))]);
+  await kept('Restored after the wait');
+
+  // The real programs side by side. On a busy computer a hook may give up, but it keeps the results and says so.
   const hook = () => cli(f, ['hook', 'postToolUse', '--home', f.home], { sessionId: f.sessionId, cwd: f.repo,
     toolName: 'bash', toolArgs: { command: 'git status' }, toolResult: { resultType: 'success', textResultForLlm: '' } });
   const outcomes = await Promise.all([hook(), cli(f, ['resume', '--home', f.home, '--work-item', f.workItemId]), hook(), hook()]);
-  for (const { code, json, stderr } of outcomes) assert.deepEqual([code, json?.additionalContext], [0, undefined], stderr);
+  for (const { code, json, stderr } of outcomes) {
+    assert.equal(code, 0, stderr || JSON.stringify(json));
+    assert.match(json?.additionalContext ?? '', /^$|Previous results are kept/u);
+  }
+  await restore();
   await kept('Real processes');
 
-  // A changed file still starts over.
+  // A changed file still starts over, and the next command writes the Test Plan.
   await fs.writeFile(path.join(f.repo, 'changed.mjs'), 'export const changed = true;\n');
-  assert.match(await read(), /tests reset to NotRun/u);
+  assert.match(await interrupt(), /tests reset to NotRun/u);
+  const waiting = async () => {
+    const state = await f.store.load(f.workItemId);
+    return currentCycle(state.records, state.checkpoint).pendingPlanSync;
+  };
+  assert.equal(await waiting(), true);
+  await restore();
+  assert.equal(await waiting(), false);
 });
 
 test('T-266 a commit without a recorded review result gives one reminder', async t => {

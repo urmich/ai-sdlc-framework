@@ -105,6 +105,8 @@ const slowTestSeconds = new Map([
     'T-18 completed operations retire beyond the unresolved limit and archived IDs remain idempotent', 14],
   ['test/github-provider-consumers.test.mjs',
     'GH-36 all approved atomic parity quartets use actual existing consumers', 14],
+  ['test/recorded-work.test.mjs',
+    'T-265 restoring a work item keeps passed tests while other tools run', 13],
   ['test/public-readiness-evidence.test.mjs',
     'referenced assertion preparation overlaps within its shared serialized reservation and preserves ordered authority', 12],
   ['test/deployment.test.mjs',
