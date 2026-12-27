@@ -318,7 +318,7 @@ twice changes nothing. One answer can carry several decisions.
 - **Revocation** stops later actions, not one that has already been sent.
 
 **`--delegated`** applies a phase approval in unattended mode. It works only for the
-three steps from Requirements to Coding, and only after the framework saw a full pass
+three steps from Requirements to Coding, and only after the framework saw a pass
 of the required [document reviews](#automatic-reviews). It gives no permission to push,
 publish or deploy.
 
@@ -489,7 +489,7 @@ In unattended mode separate reviewer agents take the place of your approvals.
 | Phase | Allowed review |
 | --- | --- |
 | Requirements, Test Plan, Technical Design | `per-doc` for the document of the phase |
-| Technical Design, after its full `per-doc` pass | `final-3doc` |
+| Technical Design, after its `per-doc` pass | `final-3doc` |
 | Coding | `per-doc` for each document that changed since its last review, then `final-3doc` |
 | Coding, after all `pre-review` tests passed and no document review is open | `candidate-review` |
 
@@ -510,10 +510,23 @@ In GitHub Copilot CLI that is the `task` tool with `agent_type`, `model` and
 In the Claude Code CLI that is the `Agent` tool with `subagent_type`, `model` and `effort`.
 <!-- end -->
 
-**Focused and full.** After findings the next `prepare` asks for a focused review of
-the findings and their fixes. Its pass permits a fresh full review. Only a full pass
-advances the work. For code, `full` covers the changed code, all commits since the
-merge base and everything they can affect, not the whole repository.
+**Focused and full.** `prepare` decides what a review covers and returns it as
+`passKind`. A focused review is repeated until it has no findings.
+
+| Review | `full` | `focused` |
+| --- | --- | --- |
+| `per-doc` | Never | First what the branch created, changed or deleted and what depends on it, then only the last fixes and what they touch |
+| `final-3doc` | At most 3 for each work item. One without findings is enough. | The fixes after each full review. After the third, its pass opens Coding. |
+| `candidate-review` | Once: all changes since the merge base, everything that depends on them and the user flows that run through them, not the whole repository | Every later review: the changes since the last one and what they touch. Its pass is enough. |
+
+A focused review of documents gets `changes` with the earlier and the current version of
+each changed document. One of code gets `reviewedRevisions` with the commits of the last
+review. A `Blocked` review does not count, and the reasons in it are not findings.
+If the last full review of all three documents had findings, or a document changed after
+it, the section of `pr runtime-report` for the draft says so.
+
+**Rating step.** Every document review and the full code review end with the same request:
+the reviewer rates its own review from 1 to 10, closes the gaps and returns one final list.
 
 **Comparison base of the code review.** The merge base with the default branch, from
 `defaultBranch` in the [configuration](#configuration) or from a provider adapter. The

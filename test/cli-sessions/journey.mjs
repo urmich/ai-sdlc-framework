@@ -57,8 +57,7 @@ import { execFileSync } from 'node:child_process';
 assert.equal(execFileSync(process.execPath, ['core.mjs', 'hello'], { encoding: 'utf8' }), 'HELLO\\n');
 `;
 const PASSED = { verdict: 'Passed', findingsCount: 0, findings: [] };
-const CHANGES_REQUIRED = { verdict: 'ChangesRequired', findingsCount: 1,
-  findings: ['docs/requirements.md:7: define empty input'] };
+const finding = text => ({ verdict: 'ChangesRequired', findingsCount: 1, findings: [text] });
 const UNATTENDED_CONTEXT = 'Unattended mode is on: the user started this session with /sdlc-unattended';
 
 function readJson(output) {
@@ -206,22 +205,22 @@ export async function session(t, { cli, tools, prompt, main, reviewer }) {
 }
 
 // The reviewers' replies to the steps of `deliver`, in order. One gives no verdict.
-const REPLIES = [CHANGES_REQUIRED, PASSED, PASSED, null, PASSED, PASSED, PASSED, PASSED];
+const REPLIES = [finding('docs/requirements.md:7: define empty input'), PASSED, null, PASSED, PASSED,
+  finding('First finding'), PASSED, finding('Second finding'), PASSED, finding('Third finding'), PASSED,
+  finding('core.mjs:2: say what is empty'), PASSED];
 
 async function* deliver(self, actor, workspace, cli) {
-  // R1: a finding, a focused review of the fix, then the full review.
+  const outcome = (pass, status) => ({ pass, status, refusal: undefined });
+  // R1: a finding, then a focused review of the fix completes it.
   const requirements = { scope: 'per-doc', role: 'requirements' };
   yield* self.write('requirements', REQUIREMENTS);
   assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
   assert.deepEqual(yield* self.review('doc-review', requirements),
-    { pass: 'full', status: 'ChangesRequired', refusal: undefined });
+    outcome('focused', 'ChangesRequired'));
+  assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
   yield self.edit(path.join('docs', 'requirements.md'), 'rejects empty input.\n', `rejects empty input.\n\n${CLARIFICATION}\n`);
   yield* self.register('requirements');
-  assert.deepEqual(yield* self.review('doc-review', requirements),
-    { pass: 'focused', status: 'Passed', refusal: undefined });
-  assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
-  assert.deepEqual(yield* self.review('doc-review', requirements),
-    { pass: 'full', status: 'Passed', refusal: undefined });
+  assert.deepEqual(yield* self.review('doc-review', requirements), outcome('focused', 'Passed'));
   yield* self.advance('requirements', 'test-design');
 
   // The CLI summarizes the conversation when it gets long. The mode and its guide stay.
@@ -236,15 +235,20 @@ async function* deliver(self, actor, workspace, cli) {
   yield* self.write('test-plan', TEST_PLAN, { inShell: true });
   assert.equal((yield* self.review('doc-review', testPlan, { background: true })).status, undefined);
   assert.equal((yield* self.decide({ from: 'test-design', to: 'technical-design' })).error?.code, 'PROVENANCE');
-  assert.deepEqual(yield* self.review('doc-review', testPlan, { background: true }),
-    { pass: 'full', status: 'Passed', refusal: undefined });
+  assert.deepEqual(yield* self.review('doc-review', testPlan, { background: true }), outcome('focused', 'Passed'));
   yield* self.advance('test-design', 'technical-design');
 
-  // R3, then R4 for all three documents together.
+  // R3, then R4 for all three documents together: three full reviews with a finding, each with a review of the fix.
   yield* self.write('technical-design', DESIGN);
   assert.equal((yield* self.review('doc-review', { scope: 'per-doc', role: 'technical-design' })).status, 'Passed');
   assert.equal((yield* self.decide({ from: 'technical-design', to: 'coding' })).error?.code, 'PROVENANCE');
-  assert.equal((yield* self.review('doc-review', { scope: 'final-3doc' })).status, 'Passed');
+  for (const word of ['One', 'Two', 'Three']) {
+    assert.deepEqual(yield* self.review('doc-review', { scope: 'final-3doc' }), outcome('full', 'ChangesRequired'));
+    yield self.edit(path.join('docs', 'technical-design.md'), '# Technical Design\n', `# Technical Design\n\n${word}.\n`);
+    yield* self.register('technical-design');
+    assert.equal((yield* self.decide({ from: 'technical-design', to: 'coding' })).error?.code, 'PROVENANCE');
+    assert.deepEqual(yield* self.review('doc-review', { scope: 'final-3doc' }), outcome('focused', 'Passed'));
+  }
   yield* self.advance('technical-design', 'coding');
   yield* self.recover();
 
@@ -268,9 +272,13 @@ async function* deliver(self, actor, workspace, cli) {
   const passed = yield* self.sdlc('test run');
   assert.deepEqual(passed.runs.map(run => [run.testIds, run.status]), [[['T-01'], 'Passed']], JSON.stringify(passed));
 
-  // R5, in the background.
-  assert.deepEqual(yield* self.review('candidate-review', {}, { background: true }),
-    { pass: 'full', status: 'Passed', refusal: undefined });
+  // R5, in the background: one extensive review, then a focused one of the fix.
+  assert.deepEqual(yield* self.review('candidate-review', {}, { background: true }), outcome('full', 'ChangesRequired'));
+  yield self.edit('core.mjs', FIX, `// Empty is a zero-length string.\n${FIX}`);
+  yield self.git('commit -qam "Say what is empty"', 'Commit the fix of the finding');
+  yield* self.must('cycle start', { cause: 'Fixed finding' }, { stdin: true });
+  assert.equal((yield* self.sdlc('test run')).status, 'Passed');
+  assert.deepEqual(yield* self.review('candidate-review', {}, { background: true }), outcome('focused', 'Passed'));
 
   // The running candidate, then the draft pull request.
   const report = (attempt, cleanup) => self.must('pr runtime-report',
@@ -287,6 +295,7 @@ async function* deliver(self, actor, workspace, cli) {
   const description = yield* self.must('pr description-prepare', { repositoryId: 'primary', class: 'pr-create', draft: true,
     sourceRevision: finished.sourceRevision, runtimeReportId: finished.runtimeReport.id,
     body: 'Adds the core component.' }, { stdin: true });
+  assert.match(description.body, /The last of 3 full reviews of all three documents had 1 finding\./u);
   const bodyFile = path.join(workspace.temporary, 'description.md');
   yield cli.create(bodyFile, description.body);
   yield self.git('push -u origin feature/core', 'Push the branch');

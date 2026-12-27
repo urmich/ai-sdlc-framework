@@ -16,6 +16,14 @@ in progress is kept and continues in its phase.
   environment. To prevent a deployment, write `Do not deploy anywhere.` See
   [How the running code is tested](docs/usage/unattended.md#how-the-running-code-is-tested).
 
+- **The reviews of an unattended run come to an end.** Each document and the code get focused
+  reviews, which cover only what changed and what it touches. All three documents together get at
+  most three full reviews, and the code gets one extensive review. Until now a full review followed
+  every clean focused one and nearly always found something new. The draft says what no full review
+  has confirmed. See [What is reviewed, and when](docs/usage/unattended.md#what-is-reviewed-and-when).
+- **Reviewers check their own work.** Each review of a document and the extensive code review end
+  with a request to rate the review, close its gaps and return one final list.
+
 <!-- for claude -->
 ### Added
 
@@ -54,6 +62,8 @@ in progress is kept and continues in its phase.
 - In unattended mode, committing the test results that the framework had written into the Test
   Plan ended the code review, which then had to be repeated. The review now stays valid as long
   as no code, test or specification changes.
+- A reviewer that could not work locked the code review, because its reasons counted as findings of
+  the code. The same code can now be reviewed again.
 - The code review in unattended mode was refused if `origin` was a folder. It now works.
   Publishing a pull request still needs a hosting service.
 - A command that was started without its input could wait for it forever. It now ends, except on

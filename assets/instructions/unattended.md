@@ -100,9 +100,19 @@ the same role with its own `artifactId`.
    model override, record the model the host reported with `modelConfirmed: true`.
    If it reported none, use `session-default` and `modelConfirmed: false`. An
    acknowledgment or a claim by the reviewer is not a result.
-5. **Fix findings.** Prepare a focused review of the open findings, the fixes and
-   the behavior they affect, and repeat until it is clean. Then run a full review
-   of the unchanged inputs. Only a full `Passed` completes the stage.
+5. **Fix findings.** Then prepare the next review. `prepare` decides what it covers
+   and returns `passKind`:
+
+   | Review | `full` | `focused`, until a review has no findings |
+   |---|---|---|
+   | One document | Never | First what was created, changed or deleted and what depends on it, then the last fixes and what they touch |
+   | All three documents | At most 3 for each work item, until one has no findings | The fixes after each full review |
+   | Code | The first review | The fixes and what they touch |
+
+   A clean focused review completes the stage, except that the next full review of all
+   three documents follows while one is left. After the third, go on as soon as the
+   focused review of its fixes is clean. Never add a full review yourself. The runtime
+   report then names what no full review has confirmed. Keep that line in the draft.
 
 Pass review and delegated-decision input as one literal JSON argument after
 `--input-json`. In PowerShell 7.3 or later put the single-quoted JSON last, keep
@@ -120,11 +130,14 @@ the rest of the command ASCII and double any apostrophe. In Windows PowerShell
 - If a registered specification must change, give the reason in that document and
   register it again. Review each changed document on its own, then all three with
   `--scope final-3doc`, because a change of meaning in a specification has no
-  reliable blast radius. Then repeat the local tests. Name the change in the
+  reliable blast radius, including at least callers, callees, configuration, code that
+  shares the same data, files or settings, and the user flows that run through them.
+  Then repeat the local tests. Name the change in the
   draft PR. Recording test results in the Test Plan is not such a change.
 - Keep the candidate frozen from the last local test to the end of the Review.
-  The candidate review covers the changed code and tests and the unchanged
-  behavior they can affect, not unrelated code.
+  The first candidate review covers what was created, changed or deleted, everything
+  that depends on it and the user flows that run through it, not the whole code base.
+  Later ones cover only the fixes and what they touch.
 
 ## 6. Runtime test
 

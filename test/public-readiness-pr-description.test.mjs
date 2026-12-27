@@ -894,6 +894,7 @@ test('T-231 authorized draft descriptions publish current runtime and cleanup fa
       testingStatus: result.testingStatus, section: result.section, block:
       `<!-- sdlc-runtime:v1 ${id} -->\n${result.section}\n<!-- /sdlc-runtime -->` };
   }
+  const reviewKinds = [];
   async function completeReview() {
     const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
     const agentType = 'wallet-independent-review';
@@ -901,7 +902,8 @@ test('T-231 authorized draft descriptions publish current runtime and cleanup fa
       ...actor, scope: 'candidate',
       reviewer: { agentType, rationale: 'Independently review the exact wallet candidate' },
     });
-    assert.equal(passKind, 'full');
+    assert.equal(passKind, reviewKinds.length ? 'focused' : 'full');
+    reviewKinds.push(passKind);
     const hook = { cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
       toolArgs: { agent_type: agentType, prompt: dispatchPlan.prompt } };
     assert.equal(Boolean((await f.gate(f.store, hook)).unmanaged), false);

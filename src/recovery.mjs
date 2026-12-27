@@ -20,7 +20,7 @@ import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, c
   clearPendingDecisionOwners, clearPendingDocReviewFailures, completeRecoveryWithDocReviews, computeCurrentDocReviewSnapshots,
   computeDelegatedProvenanceMap, docReviewScopeKey, drainPendingDocReviewFailuresInTx,
   evaluateFinal3DocEligibility, hasReviewFindingObligation, inspectAutomaticCandidateReview, invalidateStaleDocReviewScope, isAutonomousDocReviewActive,
-  isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedFullDocReviewPass, isSnapshotStaleError,
+  isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedReviewPass, isSnapshotStaleError,
   isStaleNonFindingCandidateObservation,
   latestAuthoritativeDocReview, pendingSpecificationReview, preserveLegacyReviewFindings, readDocReviewSequences, readDocReviewSession, readObservedReviewVerdict,
   relevantOpenDocReview, runtimeFallbackDispatchModel, summarizeAutoDocReview, unattendedGuide } from './doc-review.mjs';
@@ -28,7 +28,7 @@ import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, c
 async function computeDocReviewProvenanceFlags(store, records) {
   const flags = {};
   for (const record of records) {
-    if (record.type === 'doc-review' && isObservedFullDocReviewPass(record)) {
+    if (record.type === 'doc-review' && isObservedReviewPass(record)) {
       flags[record.id] = await isDocReviewLocalProvenanceVerified(store, record);
     }
   }
@@ -194,8 +194,8 @@ function docReviewLoopAction(latest, name, command) {
   if (latest?.status === 'Blocked') {
     return `Automatic ${name} review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying ${command}.`;
   }
-  if (latest?.passKind === 'focused') {
-    return `Run ${command} to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.`;
+  if (latest?.scope === 'final-3doc' && latest.passKind === 'focused' && !isObservedReviewPass(latest)) {
+    return `Run ${command} for the next full review of all three documents.`;
   }
   return null;
 }
@@ -286,7 +286,7 @@ export function nextAction(state, clock = Date, {
       }
       const latestPerDoc = latestAuthoritativeDocReview(
         records, 'per-doc', roleKey, phaseGen, docReviewSequences);
-      const perDocPassed = isObservedFullDocReviewPass(latestPerDoc);
+      const perDocPassed = isObservedReviewPass(latestPerDoc);
       const perDocSnapshotMatches = perDocPassed && snapshotMatches(latestPerDoc, roleKey);
       const perDocPassedEligible = perDocSnapshotMatches && provenanceVerified(latestPerDoc);
       if (checkpoint.phase === 'technical-design') {
@@ -294,7 +294,7 @@ export function nextAction(state, clock = Date, {
           records, checkpoint, currentSnapshots?.['technical-design'] ?? null, docReviewSequences);
         const latestFinal = finalEligibility.latestFinal;
         const finalEntryValid = perDocPassed && latestPerDoc.id === latestFinal?.entryPerDocReviewId;
-        const finalSnapshotMatches = isObservedFullDocReviewPass(latestFinal) &&
+        const finalSnapshotMatches = isObservedReviewPass(latestFinal) &&
           finalEntryValid &&
           snapshotMatches(latestFinal, 'final-3doc');
         const finalPassedEligible = finalSnapshotMatches &&
@@ -320,8 +320,8 @@ export function nextAction(state, clock = Date, {
             (!latestPerDoc || (latestFinal.finalizedSequence ?? 0) >= (latestPerDoc.finalizedSequence ?? 0))) {
           return 'Automatic final 3-doc review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying sdlc doc-review prepare --scope final-3doc.';
         }
-        if (finalEligibility.eligible && latestFinal?.passKind === 'focused') {
-          return 'Run sdlc doc-review prepare --scope final-3doc to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.';
+        if (finalEligibility.eligible && latestFinal?.passKind === 'focused' && !isObservedReviewPass(latestFinal)) {
+          return 'Run sdlc doc-review prepare --scope final-3doc for the next full review of all three documents.';
         }
         if (finalEligibility.eligible) {
           return 'Technical-design per-doc review passed; run holistic final-3doc review with sdlc doc-review prepare --scope final-3doc.';
@@ -360,8 +360,7 @@ export function nextAction(state, clock = Date, {
     if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. If a commit was just made, run this command again by itself, because the framework notes a commit only after its command has ended. Otherwise check sdlc candidate-review status and prepare a fresh impacted-scope review.';
     if (reviewed?.state === 'prepared') return 'Recover the existing candidate review dispatch and finalize its correlated verdict before starting another.';
     if (reviewed?.status === 'Blocked') return 'Resolve the blocked code-review capability or evidence before preparing another candidate review.';
-    if (reviewed?.passKind === 'focused') return 'Run sdlc candidate-review prepare for a fresh impacted-scope review on the same frozen inputs, or repeat focus if the inputs changed.';
-    return 'Select an available independent reviewer for changed code and its blast radius; run sdlc candidate-review prepare and finalize its correlated verdict.';
+    return 'Select an available independent reviewer for changed code and its blast radius, including at least callers, callees, configuration, code that shares the same data, files or settings, and the user flows that run through them; run sdlc candidate-review prepare and finalize its correlated verdict.';
   }
   const review = records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result');
   if (!reviewPassed(cycle, records, clock)) {
@@ -612,8 +611,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
     activeTask: boundedActiveTask,
     ...(session ? { autoDocReview: summarizeAutoDocReview(session) } : {}),
     cycle: full.cycle ? { id: full.cycle.id, candidateDigest: full.cycle.candidateDigest,
-      review: full.cycle.review?.passKind === 'focused' && full.cycle.review.status === 'Passed' ?
-        null : full.cycle.review?.status ?? null } : null,
+      review: full.cycle.review?.status ?? null } : null,
     revision: full.revision, inventory: Object.fromEntries(Object.entries(sections)
       .map(([kind, records]) => [kind, { count: records.length, digest: digest(records) }])),
     phaseAuthorityDigest: digest(full.phaseAuthority),
@@ -652,7 +650,7 @@ export async function resume(store, input) {
     const resumePhaseGen = currentPhaseGeneration(tx.all(), tx.checkpoint);
     const latestTdReview = tx.checkpoint.phase === 'technical-design' ?
       latestAuthoritativeDocReview(tx.all(), 'per-doc', 'technical-design', resumePhaseGen, docReviewSequences) : null;
-    const activeTdEntryId = isObservedFullDocReviewPass(latestTdReview) ? latestTdReview.id : null;
+    const activeTdEntryId = isObservedReviewPass(latestTdReview) ? latestTdReview.id : null;
     const preparedByKey = new Map();
     const ownerSessionCache = new Map();
     const loadOwnerSession = async ownerSessionId => {

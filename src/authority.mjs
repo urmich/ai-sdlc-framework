@@ -606,15 +606,18 @@ export function currentAutomaticReview(cycle, records, clock = Date) {
   const identity = candidateReviewIdentity(cycle, records, latest?.comparisonBasesDigest, clock);
   return identity && latest.candidateIdentity === identity ? latest : null;
 }
+/** The most full reviews that all three specifications together get in one work item. */
+export const MAX_FULL_SPECIFICATION_REVIEWS = 3;
+/** Whether a review passed that completes its stage. All three documents together need a full pass while one is left. */
 export function isQualifyingReviewPass(review) {
-  return review?.state === 'finalized' && review.status === 'Passed' &&
-    (review.passKind === 'full' || review.passKind === undefined);
+  return review?.state === 'finalized' && review.status === 'Passed' && (review.scope !== 'final-3doc' ||
+    review.passKind !== 'focused' || review.earlierFullReviews >= MAX_FULL_SPECIFICATION_REVIEWS);
 }
 export function reviewPassed(cycle, records, clock = Date) {
   if (cycle?.automaticReview) {
     const review = currentAutomaticReview(cycle, records, clock);
-    return isQualifyingReviewPass(review) && review.observedReview === true &&
-      review.observedPassKind === 'full';
+    return isQualifyingReviewPass(review) && review.observedReview === true && review.passKind !== undefined &&
+      review.observedPassKind === review.passKind;
   }
   if (!stagePassed(cycle, records, 'local', clock)) return false;
   const review = activeEvents(records, { cycleId: cycle?.id, clock }).find(record =>

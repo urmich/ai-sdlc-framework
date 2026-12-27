@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { choice, digest, id, object, requireThat, strings, text } from './core.mjs';
-import { validateEffect } from './authority.mjs';
+import { MAX_FULL_SPECIFICATION_REVIEWS, validateEffect } from './authority.mjs';
 import { pullRequestObservationVerification, validatePullRequestObservation,
   validateRepositoryObservation } from './repository-observations.mjs';
 import { validateCurrentExecutionIdentity, validateExecutionResultIdentity } from './provider-adapters.mjs';
@@ -26,7 +26,7 @@ const FIELDS = {
     'reviewingSessionId', 'reviewingStartupGenerationId', 'reviewingStartupConfigDigest',
     'entryPerDocReviewId', 'enteredViaChangesRequired', 'phaseGeneration',
     'candidateCycleId', 'candidateIdentity', 'comparisonBasesDigest', 'reviewer', 'observedReview',
-    'passKind', 'observedPassKind', 'findingReviewId', 'findingProof', 'focusedPassReviewId', 'dispatchPromptDigest',
+    'passKind', 'observedPassKind', 'findingReviewId', 'findingProof', 'focusedPassReviewId', 'earlierFullReviews', 'dispatchPromptDigest',
     'terminalObservationDigest'],
   operation: ['sessionId', 'repositoryId', 'bindingKey', 'class', 'action', 'target', 'status', 'correlationKey',
     'requestFingerprint', 'effectFingerprint', 'intent', 'createdAt', 'dispatchBound', 'cycleId', 'candidateDigest', 'artifactId',
@@ -206,11 +206,16 @@ export function validateRecord(record) {
           'Finding proof must bind the original candidate content');
       }
     }
-    if (record.passKind === 'focused' || record.focusedPassReviewId !== undefined) {
-      requireThat(record.findingReviewId && (record.passKind === 'focused' ?
-        record.focusedPassReviewId === undefined : record.passKind === 'full'),
-      'SCHEMA', 'Focused reviews and full confirmations must bind the latest finding set');
-    } else requireThat(record.findingReviewId === undefined, 'SCHEMA',
+    if (record.earlierFullReviews !== undefined) {
+      requireThat(record.scope === 'final-3doc' && Number.isSafeInteger(record.earlierFullReviews) &&
+        record.earlierFullReviews >= 0 && record.earlierFullReviews <= MAX_FULL_SPECIFICATION_REVIEWS &&
+        (record.passKind !== 'full' || record.earlierFullReviews < MAX_FULL_SPECIFICATION_REVIEWS),
+      'SCHEMA', 'Only a review of all three specifications counts the full reviews before it');
+    }
+    if (record.focusedPassReviewId !== undefined) {
+      requireThat(record.findingReviewId && record.passKind === 'full',
+      'SCHEMA', 'Full confirmations must bind the latest finding set');
+    } else if (record.passKind !== 'focused') requireThat(record.findingReviewId === undefined, 'SCHEMA',
       'An initial full review cannot bind a finding set');
     if (record.status === 'Passed' && record.findingReviewId) requireThat(record.observedReview === true,
       'SCHEMA', 'A focused or confirming pass requires a correlated observed result');

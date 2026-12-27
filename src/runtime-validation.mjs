@@ -404,6 +404,7 @@ export function runtimeDraftReadinessGaps(report, {
 
 export function renderRuntimeDraftReport(cycle, records, {
   repositoryId, sourceRevision, candidateCurrent, attempt, cleanup, priorCleanup, cleanupRef, stalePreparation, preparation,
+  openReview,
 }, clock = Date) {
   requireThat(typeof sourceRevision === 'string' && fullRevision.test(sourceRevision),
     'INPUT', 'A runtime draft report requires the exact committed source revision');
@@ -464,6 +465,7 @@ export function renderRuntimeDraftReport(cycle, records, {
     ...peerCleanupSummary(peers),
     '',
     `Candidate: \`${sourceRevision}\``,
+    ...(openReview ? ['', `**Document reviews:** ${openReview}`] : []),
     ...(disposition ? ['', disposition] : []),
   ].join('\n') };
 }
@@ -523,8 +525,8 @@ export async function recordRuntimeDraftReport(store, input) {
   const cleanupReason = cleanupOnly ? cleanupOnlyReason(cleanup) : undefined;
   if (!cleanupOnly) draftReasons(attempt, cleanup);
   const preparing = attempt?.status === 'Preparing';
-  const { automaticReviewMode, readDocReviewSession, validateAutomaticCandidateInputs, withSessionStartupLock } =
-    await import('./doc-review.mjs');
+  const { automaticReviewMode, openSpecificationReview, readDocReviewSession, validateAutomaticCandidateInputs,
+    withSessionStartupLock } = await import('./doc-review.mjs');
   const { committedSourceSnapshot } = await import('./validation.mjs');
   const persist = () => store.transaction(workItemId, async tx => {
     const records = tx.all();
@@ -591,9 +593,10 @@ export async function recordRuntimeDraftReport(store, input) {
         executionPreparation = inherited;
       }
     }
+    const openReview = await openSpecificationReview(store, workItemId);
     const render = (priorCleanup, cleanupRef, current = candidateCurrent && headUnchanged) => renderRuntimeDraftReport(cycle, records, {
       repositoryId, sourceRevision: preparationCurrent ? sourceRevision : preparation.sourceRevision,
-      candidateCurrent: current, attempt, cleanup, priorCleanup, cleanupRef,
+      candidateCurrent: current, attempt, cleanup, priorCleanup, cleanupRef, openReview,
       stalePreparation: current ? undefined : preparation, preparation: executionPreparation,
     }, store.clock);
     let rendered;

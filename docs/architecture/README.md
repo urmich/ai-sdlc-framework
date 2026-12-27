@@ -36,8 +36,8 @@ framework:
 | --- | --- | --- |
 | The agent merges, or pushes somewhere else | Tells it to stop at the draft and gives no credit beyond it | A protected branch, and credentials that fit the task |
 | The agent runs a harmful command | Nothing beyond the controls of your agent CLI | An isolated environment, or the tool rules of your agent CLI |
-| A reviewer misses a defect | Requires an independent full pass on exactly the final files | Your review of the draft PR |
-| A run costs more than expected | Reports progress, but does not limit the review rounds | A credit limit in the launch command |
+| A reviewer misses a defect | Requires an independent pass on exactly the final files, and one extensive review of the code | Your review of the draft PR |
+| A run costs more than expected | Reports progress and limits the full reviews, but not the focused ones | A credit limit in the launch command |
 | Two runs change the same files | Reserves one branch and worktree for each run in a repository clone | Different branches for runs on different machines |
 
 ## Limits

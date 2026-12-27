@@ -647,7 +647,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     assert.equal(await verifyDelegatedProvenance(f.store, approvalEvidence, [hostConfirmed]), 'inconsistent');
     const mismatchedAdvice = await approvalAdvice();
     await writeFile(observationPath, JSON.stringify({
-      ...JSON.parse(observation), observedPassKind: 'focused',
+      ...JSON.parse(observation), observedPassKind: 'full',
     }));
     assert.equal(await verifyDelegatedProvenance(f.store, approvalEvidence, [hostConfirmed]), 'inconsistent');
     for (const advice of [missingAdvice, mismatchedAdvice, await approvalAdvice()]) {

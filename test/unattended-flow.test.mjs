@@ -33,6 +33,10 @@ export const validationDeclarations = {
     {"id": "T-239", "selectors": [{
       "name": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review",
       "parents": []
+    }]},
+    {"id": "T-261", "selectors": [{
+      "name": "T-261 the reviews of a work item come to an end",
+      "parents": []
     }]}
   ],
   "applicability": [{
@@ -44,7 +48,8 @@ export const validationDeclarations = {
       "T-237 the code review works with a local folder as origin",
       "T-238 an unattended run tests the candidate in the DEV environment that the repository names",
       "T-238 an interactive DEV or push decision does not carry over to a new candidate",
-      "T-239 a specification changed during Coding is reviewed alone and with the others before the code review"
+      "T-239 a specification changed during Coding is reviewed alone and with the others before the code review",
+      "T-261 the reviews of a work item come to an end"
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
@@ -59,7 +64,8 @@ export const validationDeclarations = {
     {"root": "T-237 the code review works with a local folder as origin", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-238 an unattended run tests the candidate in the DEV environment that the repository names", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-238 an interactive DEV or push decision does not carry over to a new candidate", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+    {"root": "T-239 a specification changed during Coding is reviewed alone and with the others before the code review", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-261 the reviews of a work item come to an end", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ]
 };
 import test from 'node:test';
@@ -330,7 +336,6 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   await review('per-doc', 'requirements', ['Define what empty input means']);
   await register('requirements', `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`);
   await review('per-doc', 'requirements');
-  await review('per-doc', 'requirements');
   await advance('requirements', 'test-design');
   await register('test-plan', TEST_PLAN);
   await review('per-doc', 'test-plan');
@@ -340,8 +345,8 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   await assert.rejects(() => advance('technical-design', 'coding'), { code: 'PROVENANCE' });
   await review('final-3doc');
   await advance('technical-design', 'coding');
-  assert.deepEqual(reviews, ['requirements:full', 'requirements:full', 'requirements:focused', 'requirements:full',
-    'test-plan:full', 'technical-design:full', 'final-3doc:full']);
+  assert.deepEqual(reviews, ['requirements:focused', 'requirements:focused', 'requirements:focused',
+    'test-plan:focused', 'technical-design:focused', 'final-3doc:full']);
 
   assert.match(await next(), /commit the candidate before starting/u);
   await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
@@ -379,7 +384,9 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   const focused = await review('candidate');
   assert.equal(focused.passKind, 'focused');
   assert.deepEqual(focused.specificationChanges, []);
-  assert.equal((await review('candidate')).passKind, 'full');
+  // The clean focused review completes the stage. There is no second full review of the code.
+  assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.status, 'Passed');
+  assert.match(await next(), /^Recover or attempt runtime testing/u);
 
   const item = ['--work-item', f.workItemId];
   const report = await run(f, ['pr', 'runtime-report', ...item], { repositoryId: 'primary',
@@ -619,14 +626,16 @@ test('T-238 an unattended run tests the candidate in the DEV environment that th
   assert.equal(failed.settled.testingStatus, 'Failed');
   assert.match(await next(), /^Testing the running candidate failed\..*fix the affected code, design and Test Plan before the draft/u);
 
-  // The fix is a new candidate: local tests, a new full code review and a new DEV grant, all from the same launch prompt.
+  // The fix is a new candidate: local tests, a focused code review and a new DEV grant, all from the same launch prompt.
   await fs.writeFile(path.join(f.repo, 'core.txt'), 'core three\n');
   await commit('Fix the failing DEV test');
   cycle = await validate('Fix the failing DEV test');
   await assert.rejects(() => decide('dev-authorization', devAuthorization()), { code: 'EVIDENCE' });
   const push = await pushAction(f, command);
   await assert.rejects(() => decide('permission', pushPermission(push)), { code: 'ID_CONFLICT' });
-  assert.equal((await review('candidate')).passKind, 'full');
+  const fixed = await review('candidate');
+  assert.equal(fixed.passKind, 'focused');
+  assert.deepEqual(fixed.reviewedRevisions, [{ repositoryId: 'primary', revision: await f.runGit('rev-parse', 'HEAD~1') }]);
   await assert.rejects(() => decide('dev-authorization', { ...devAuthorization(), configDigest: digest('other configuration') }), { code: 'ID_CONFLICT' });
   await assert.rejects(() => decide('permission', { ...pushPermission(push), force: true }), { code: 'ID_CONFLICT' });
   const passed = await testInDev('second');
@@ -715,7 +724,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await commit('Fix the core component and its specifications');
   await validate('Fix the core component and its specifications');
   assert.match(await next(), /changed since they were last reviewed \(test-plan, technical-design\).*--scope per-doc --role test-plan/u);
-  await refused(candidate, 'EVIDENCE', /Candidate Review waits for a full pass of all three/u);
+  await refused(candidate, 'EVIDENCE', /Candidate Review waits until the review of all three has passed/u);
   await refused(() => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements' }), 'PHASE', /Coding does not repeat other reviews/u);
   await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role test-plan/u);
 
@@ -725,9 +734,6 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await plan('Core passes and rejects empty input with E1');
   await prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'test-plan' });
   assert.match(await next(), /^Complete the prepared automatic test-plan review/u);
-  await review('per-doc', 'test-plan');
-  assert.match(await next(), /--role test-plan to confirm a clean focused verdict/u);
-  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role test-plan/u);
   await review('per-doc', 'test-plan');
   await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role technical-design/u);
   const design = await review('per-doc', 'technical-design');
@@ -741,9 +747,14 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await register('requirements', REQUIREMENTS.replace('empty input', 'empty input with E1'));
   await review('final-3doc');
   await refused(candidate, 'EVIDENCE', /final-3doc/u);
-  await review('final-3doc');
-  assert.deepEqual(reviews, ['test-plan:full', 'test-plan:focused', 'test-plan:full', 'technical-design:full',
-    'final-3doc:full', 'final-3doc:focused', 'final-3doc:full']);
+  assert.match(await next(), /--scope final-3doc for the next full review of all three documents/u);
+  // The third full review of the work item, counted from before Coding. It has findings, but there is no fourth.
+  await review('final-3doc', undefined, ['The design does not name E1']);
+  await register('technical-design', `${DESIGN}\nInvalid input returns E1.\n`);
+  const last = await review('final-3doc');
+  assert.deepEqual(last.changes.map(change => change.role), ['technical-design']);
+  assert.deepEqual(reviews, ['test-plan:focused', 'test-plan:focused', 'technical-design:focused',
+    'final-3doc:full', 'final-3doc:focused', 'final-3doc:full', 'final-3doc:focused']);
 
   await commit('Align the specifications');
   await validate('Reviewed specifications');
@@ -753,7 +764,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   assert.match(await next(), /^Recover or attempt runtime testing/u);
 
   // The next edit is measured from the reviewed text, needs both reviews again, and a restart does not forget it.
-  await register('technical-design', `${DESIGN}\nThe validator returns E1.\n`);
+  await register('technical-design', `${DESIGN}\nThe validator returns E1 for empty input.\n`);
   await recover(f);
   assert.match(await next(), /last reviewed \(technical-design\).*--role technical-design/u);
   await validate('Changed design');
@@ -763,8 +774,106 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   assert.match(await next(), /technical-design artifact cannot be read \(ENOENT\)/u);
   await refused(candidate, 'STALE', /cannot be read/u);
   await fs.rename(`${designFile}.moved`, designFile);
+  // The three full reviews are used up, so the change gets focused reviews only.
+  reviews.length = 0;
   await review('per-doc', 'technical-design');
   await review('final-3doc');
   await validate('Reviewed design');
-  assert.equal((await review('candidate')).passKind, 'full');
+  await review('candidate');
+  assert.deepEqual(reviews, ['technical-design:focused', 'final-3doc:focused', 'candidate:focused']);
+  assert.match(await next(), /^Recover or attempt runtime testing/u);
+});
+
+test('T-261 the reviews of a work item come to an end', async t => {
+  const f = await worktreeFixture(t);
+  await start(f);
+  const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+  await init(f);
+  await recover(f);
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  const { reviews, review, advance, register, validate, commit } = steps(f, receipt, LAUNCH);
+  const rating = /\nRate your review from 1 to 10 for completeness, correctness and testability:[^\n]*every finding quotes the text it refers to\.$/u;
+  const codeRating = /\nRate your review from 1 to 10 for correctness, coverage of the blast radius and proof:[^\n]*one final list of proven findings\.$/u;
+  const text = async change => [change.earlierSnapshot && await fs.readFile(change.earlierSnapshot.path, 'utf8'),
+    await fs.readFile(change.currentSnapshot.path, 'utf8')];
+
+  // Each document alone: the first review covers what the branch created, each further one only the last fixes.
+  await register('requirements', REQUIREMENTS);
+  const first = await review('per-doc', 'requirements', ['Define what empty input means']);
+  assert.match(first.dispatchPlan.prompt, /Review only what this work item created, changed or deleted/u);
+  assert.match(first.dispatchPlan.prompt, rating);
+  const clear = `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`;
+  await register('requirements', clear);
+  const second = await review('per-doc', 'requirements');
+  assert.match(second.dispatchPlan.prompt, /Review only the listed findings, the changes that were made to fix them, and what these changes touch/u);
+  assert.match(second.dispatchPlan.prompt, rating);
+  assert.deepEqual(await text(second.changes[0]), [REQUIREMENTS, clear]);
+  await advance('requirements', 'test-design');
+  await register('test-plan', TEST_PLAN);
+  await review('per-doc', 'test-plan');
+  await advance('test-design', 'technical-design');
+  await register('technical-design', DESIGN);
+  await review('per-doc', 'technical-design');
+
+  // All three together: three full reviews with findings, and after each one a focused review of the fixes.
+  let design = DESIGN;
+  for (const round of [1, 2, 3]) {
+    reviews.length = 0;
+    const full = await review('final-3doc', undefined, [`Finding of round ${round}`, `Another one of round ${round}`]);
+    assert.match(full.dispatchPlan.prompt, rating);
+    assert.match(await next(), /^Address the current/u);
+    design += `\nFix ${round}.\n`;
+    await register('technical-design', design);
+    await assert.rejects(() => advance('technical-design', 'coding'), { code: 'PROVENANCE' });
+    const focused = await review('final-3doc');
+    assert.deepEqual(focused.focus.findings, [`Finding of round ${round}`, `Another one of round ${round}`]);
+    assert.equal((await text(focused.changes[0]))[1], design);
+    assert.deepEqual(reviews, ['final-3doc:full', 'final-3doc:focused']);
+    // The rule also holds if the counters were lost.
+    if (round === 2) {
+      const ledgerFile = path.join(f.store.workPath(f.workItemId), 'doc-reviews', 'sequences.json');
+      const { reviewed } = await readJson(ledgerFile);
+      await fs.rm(ledgerFile);
+      await recover(f);
+      const restored = (await readJson(ledgerFile)).reviewed['final-3doc:final-3doc'];
+      assert.deepEqual([...restored.fullReviews].sort(), [...reviewed['final-3doc:final-3doc'].fullReviews].sort());
+      assert.equal(restored.fullReviews.length, 2);
+    }
+    if (round < 3) {
+      await assert.rejects(() => advance('technical-design', 'coding'), { code: 'PROVENANCE' });
+      assert.match(await next(), /--scope final-3doc for the next full review of all three documents/u);
+    }
+  }
+  // The clean focused review after the third one is enough. The work goes on.
+  assert.match(await next(), /prepare and apply delegated technical-design -> coding approval/u);
+  await advance('technical-design', 'coding');
+
+  // The code: one extensive review, then focused ones until there are no findings.
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core\n');
+  await commit('Add the core component');
+  await validate('First candidate');
+  reviews.length = 0;
+  const code = await review('candidate', undefined, ['Empty input is not rejected']);
+  assert.match(code.dispatchPlan.prompt, /extensive review of what the frozen candidate created, changed or deleted, everything that depends on it, and the user flows/u);
+  assert.match(code.dispatchPlan.prompt, /blast radius, including at least callers, callees, configuration, code that shares the same data, files or settings, and the user flows that run through them/u);
+  assert.match(code.dispatchPlan.prompt, codeRating);
+  for (const [index, findings] of [['The new check rejects a blank'], []].entries()) {
+    const revision = await f.runGit('rev-parse', 'HEAD');
+    await fs.writeFile(path.join(f.repo, 'core.txt'), `core fix ${index}\n`);
+    await commit(`Fix ${index}`);
+    await validate(`Fix ${index}`);
+    const focused = await review('candidate', undefined, findings);
+    assert.deepEqual(focused.reviewedRevisions, [{ repositoryId: 'primary', revision }]);
+    assert.doesNotMatch(focused.dispatchPlan.prompt, /Rate your review/u);
+  }
+  assert.deepEqual(reviews, ['candidate:full', 'candidate:focused', 'candidate:focused']);
+  assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.status, 'Passed');
+
+  // The draft names what no full review has confirmed.
+  const report = await run(f, ['pr', 'runtime-report', '--work-item', f.workItemId], { repositoryId: 'primary',
+    attempt: { status: 'Blocked', reason: 'Nothing in this repository can run.' }, cleanup: { status: 'NotNeeded' } });
+  const draft = await preparePrDescription(f.store, { workItemId: f.workItemId, repositoryId: 'primary',
+    sourceRevision: await f.runGit('rev-parse', 'HEAD'), class: 'pr-create', draft: true,
+    body: 'Adds the core component.', runtimeReportId: report.runtimeReport.id });
+  assert.match(draft.body, /\*\*Document reviews:\*\* The last of 3 full reviews of all three documents had 2 findings\. The fixes got focused reviews only\./u);
 });

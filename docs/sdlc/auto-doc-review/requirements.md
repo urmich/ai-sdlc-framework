@@ -327,19 +327,23 @@ available. The authorized draft follows even if that is not possible.
   blocks sign-off. A short summary says how many entries it leaves out and where they
   are.
 
-## FR-229: Review the fixes first, then everything again
+## FR-229: Reviews that come to an end
 
-After findings, do not repeat a complete review for each fix, but confirm the result
-with a complete one.
+Review the changes thoroughly once and then only the fixes, so that the reviews find
+the real problems and still end. The framework, not the agent, decides what each review
+covers.
 
 **Definition of Done**
 
-- AC-229.1: The first review covers its complete scope: the documents, or the code
-  scope of AC-227.1. After blocking findings the next review is focused: the current
-  findings, their fixes, and what the fixes affect.
-- AC-229.2: After a focused review passes, a new independent review covers the complete
-  scope again, on the same input. Only that pass allows the next step. New findings
-  start another focused round.
+- AC-229.1: Each document alone gets only focused reviews. The first covers what was
+  created, changed or deleted in it and what depends on that. Each further one covers
+  the last fixes and what they touch, until a review has no findings.
+- AC-229.2: The review of all three documents is a full one, at most three times for each
+  work item. After findings, a focused review covers the fixes, and then the next full
+  review follows. A full review without findings ends this early. After the third, the
+  work goes on as soon as a focused review of its fixes has no findings. A document that
+  changes later gets only focused reviews. The draft then says that the last full review
+  had findings, or that the documents changed after it.
 - AC-229.3: The record tells focused from complete reviews. A review counts only if the
   reviewer received exactly the prepared prompt and read the frozen input. Findings
   are kept for the next round, with credentials removed and long entries shortened. If
@@ -348,8 +352,9 @@ with a complete one.
 - AC-229.4: The blast radius of a changed sentence, table or diagram cannot be
   traced reliably. In unattended mode, when the definition of a registered
   specification changes during Coding for any reason, however small, require an
-  observed full per-document pass for each changed role and then an observed full
-  holistic pass over all three roles, both on the current content. Refuse
+  observed per-document pass for each changed role and then an observed
+  holistic pass over all three roles, both on the current content. AC-229.1 and
+  AC-229.2 say what these reviews cover. Refuse
   candidate Review until then, and name the missing review in the next action.
   Findings of the holistic review may be fixed in any of the documents and return
   to the holistic review. Measure the next change from the content that review
@@ -363,6 +368,19 @@ with a complete one.
   carries requirements, tests or design decisions is registered under the same
   role with its own `artifactId`, so that AC-229.4 applies to its content.
   Direct specification reviewers to report an unregistered one as blocking.
+- AC-229.6: The code gets one extensive review: what was created, changed or deleted,
+  everything that depends on it and the user flows that run through it, not the whole
+  code base. After it there are only focused reviews of the fixes and what they touch,
+  without a limit of rounds. One without findings completes the review.
+- AC-229.7: Every document review and the extensive code review end with a request to the
+  reviewer to rate its own review, to close the gaps and to return one final list. This
+  adds no round. Wherever a guide or prompt says blast radius, it names at least callers,
+  callees, configuration, code that shares the same data, files or settings, and the user
+  flows that run through them.
+- AC-229.8: A focused review gets the earlier and the current version of each changed
+  document, or the commits that the last code review covered. A `Blocked` review reviewed
+  nothing: it uses up no full review, and its reasons are no findings, so the same input
+  can be reviewed again.
 
 ## FR-230: Give each unattended task its own worktree
 

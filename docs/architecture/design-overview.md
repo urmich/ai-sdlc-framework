@@ -44,7 +44,8 @@ your approvals and of the built-in review, and the run ends at a draft pull requ
   -> test the running code locally, and remotely only if a local test is not equal -> clean up
   -> push and draft PR, if you allowed them -> STOP
 
-A finding:                      fix -> focused review -> full review.
+A finding:                      fix -> focused review of the fix, until there is none.
+All three documents:            then again in full, at most three times.
 A failed test:                  fix -> local tests -> code review -> the failed test again.
 A document changed in Coding:   its own review -> review of all three -> code review.
 ```

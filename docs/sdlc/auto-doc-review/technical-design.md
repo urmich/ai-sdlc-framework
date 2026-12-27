@@ -162,7 +162,7 @@ otherwise falls back to the session's own:
 
 ### 3.1 The five reviews
 
-| Review | Scope in the CLI | Runs in | A full pass allows |
+| Review | Scope in the CLI | Runs in | A pass allows |
 |---|---|---|---|
 | R1 Requirements | `per-doc`, `requirements` | Requirements | Test Design |
 | R2 Test Plan | `per-doc`, `test-plan` | Test Design | Technical Design |
@@ -205,16 +205,36 @@ it cannot. `finalize`, and later the approval, compute the set again. An edit, a
 registration, even of identical content, or a new member repository makes the review
 stale.
 
-### 3.4 Full, focused, full
+### 3.4 Full and focused
 
-The first review covers its whole scope. After findings, the next one covers only
-those findings, their fixes and what the fixes affect. When it passes, a fresh full
-review of the same input confirms the result. Only a full pass counts for an
-approval, for R4 or for R5. There is no limit on the number of rounds.
+`reviewDispatchBreadth()` in `src/doc-review.mjs` decides what an attempt covers. The
+agent cannot ask for more or less.
+
+| Review | Full reviews for a work item | What completes it |
+|---|---|---|
+| R1 to R3 | 0 | A focused review without findings |
+| R4 | At most 3 | A full review without findings. After the third, also a focused one. |
+| R5 | 1, the first | A review without findings |
+
+- **Counter.** `reviewed` in `doc-reviews/sequences.json` keeps the last review of each
+  scope and the IDs of its full reviews. Only an observed `Passed` or `ChangesRequired`
+  counts. If the file is lost, the count is restored from the records and the archive.
+  `earlierFullReviews` in an R4 record shows whether its focused pass may open Coding.
+- **Input of a focused review.** For documents, `changes` lists each changed artifact with
+  the snapshots before and after. Before the first review, the earlier version comes from
+  the merge base with the default branch. For code, `reviewedRevisions` names the commits
+  of the last review.
+- **Rating step.** `SPECIFICATION_RATING` and `CODE_RATING` are the last line of the prompt
+  of R1 to R4 and of the full R5.
+- **Open points.** If no full R4 confirmed the last state, `openSpecificationReview()` adds
+  a line to the runtime section of the draft.
+
+The rejected alternative was a fresh full review after every clean focused one. A reviewer
+that reads everything again nearly always finds something new, so the work did not end.
 
 Findings are kept between rounds, up to 64 findings and 16 KiB. Text that looks
 like a credential is replaced, and long entries are shortened. If any detail was
-lost, or a stored finding is missing, the next review covers the full scope again.
+lost, the next focused review covers the full scope. A missing stored finding stops it.
 A finding is never dropped silently. A new cycle, an interruption or an archived
 record does not clear open findings.
 
@@ -246,8 +266,8 @@ fields, several text blocks, or a background handle first and the result later.
 ## 4. Specification changes during Coding
 
 A small change of wording can change what the code must do, and its effect cannot be
-traced as in code. So a changed specification gets full reviews again, however
-small the change is.
+traced as in code. So a changed specification is reviewed again, alone and with the
+others, however small the change is.
 
 `pendingSpecificationReview()` in `src/doc-review.mjs` decides what is missing:
 
@@ -255,7 +275,7 @@ small the change is.
    those of the approval that covered each document.
 2. **Comparison.** Each registered document is compared by content, the Test Plan
    without its recorded results, and an image by its bytes.
-3. **Own review.** Each changed document needs its own full pass, R1, R2 or R3.
+3. **Own review.** Each changed document needs its own pass, R1, R2 or R3.
 4. **R4** follows once all changed documents have passed. Its pass is the next
    baseline.
 5. **R5** is refused until then. It then compares the approved with the current
@@ -283,7 +303,7 @@ review, for Coding also the R3 review that R4 started from, and digests of each
 review and of all documents that the next phase relies on.
 
 - `prepare` and `apply` both check that the session is unattended, that the review
-  is still the latest full pass, and that nothing changed in between.
+  is still the latest pass, and that nothing changed in between.
 - A pending decision made one way cannot be applied the other way. Applying the
   same decision twice returns the first result.
 - A person can always approve a phase themselves. That needs no override and is
@@ -492,7 +512,7 @@ guidance stays short.
 | FR-226 | 3.5 | T-226, T-230 |
 | FR-227 | 8 | T-228, T-230, T-233, T-237, T-239, T-240 |
 | FR-228 | 9, 10 | T-226, T-230, T-231, T-232 |
-| FR-229 | 3.4, 4 | T-233, T-237, T-239 |
+| FR-229 | 3.4, 4 | T-233, T-237, T-239, T-261 |
 | FR-230 | 6 | T-234, T-235, T-236, T-242 |
 | FR-231 | installed instructions | T-226 |
 | FR-232 | 7 | T-226, T-240, T-241 |

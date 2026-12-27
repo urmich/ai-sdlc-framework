@@ -11,18 +11,18 @@ export function gitEnvironment(environment = process.env) {
   return { ...environment, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', LANG: 'C' };
 }
 export async function git(cwd, args, { optional = false, maxBuffer = LIMITS.artifact, trim = true,
-  localObjects = false, timeout = 5000 } = {}) {
+  localObjects = false, timeout = 5000, encoding = 'utf8' } = {}) {
   try {
     const result = await execute('git', ['--no-pager', '--no-optional-locks',
       ...(localObjects ? ['--no-replace-objects'] : []), ...args], {
-      cwd, encoding: 'utf8', maxBuffer, timeout,
+      cwd, encoding, maxBuffer, timeout,
       env: gitEnvironment(localObjects ?
         { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } : process.env),
     });
-    return trim ? result.stdout.trimEnd() : result.stdout;
+    return trim && encoding === 'utf8' ? result.stdout.trimEnd() : result.stdout;
   } catch (error) {
     if (optional && error.code === 1) return null;
-    throw new SdlcError('GIT', `Git ${args[0]} failed`, { cause: error.stderr?.trim() || error.message });
+    throw new SdlcError('GIT', `Git ${args[0]} failed`, { cause: String(error.stderr ?? '').trim() || error.message });
   }
 }
 export async function repositoryPaths(cwd, directGitDirectories = false) {

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1804" viewBox="0 0 1800 1804" role="img" aria-labelledby="title desc">
   <title id="title">AI SDLC Framework unattended mode</title>
-  <desc id="desc">An agent runs in unattended mode, in a session started with /sdlc-unattended and a launch prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. The code is implemented, committed, tested locally with unit tests first, and independently reviewed. The running candidate is then tested locally if that equals the remote environment, and otherwise partly or fully in a development, test or staging environment. Test data is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys to production. Every document review repeats fixes and focused reviews until a final full review passes. In the code path, a failed local test, a code review finding or a failed test of the running candidate each lead back to a fix, a commit, local tests and a new code review. If the work changes one of the three documents, that document is reviewed on its own and then all three are reviewed together before the code review can start.</desc>
+  <desc id="desc">An agent runs in unattended mode, in a session started with /sdlc-unattended and a launch prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. The code is implemented, committed, tested locally with unit tests first, and independently reviewed. The running candidate is then tested locally if that equals the remote environment, and otherwise partly or fully in a development, test or staging environment. Test data is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys to production. The documents alone get only focused reviews, first of the changes and then of the fixes. All three together get at most three full reviews, each followed by focused reviews of the fixes. After the third, a clean focused review is enough. The code gets one extensive review and then only focused ones. In the code path, a failed local test, a code review finding or a failed test of the running candidate each lead back to a fix, a commit, local tests and a new code review. If the work changes one of the three documents, that document is reviewed on its own and then all three are reviewed together before the code review can start.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#f8f9fa"/>
@@ -187,10 +187,10 @@
   <text x="1560" y="946" class="box-copy">Deploy and accept the release</text>
   <text x="1560" y="1012" class="note">The run never merges, and never</text>
   <text x="1560" y="1034" class="note">deploys to production.</text>
-  <text x="900" y="1104" class="panel">How each document review, R1 to R4, reaches a pass</text>
+  <text x="900" y="1104" class="panel">How the review of all three documents, R4, reaches a pass</text>
   <rect x="222" y="1134" width="240" height="92" rx="20" class="review"/>
   <text x="342" y="1176" class="box-title">Full review</text>
-  <text x="342" y="1204" class="box-copy">Complete scope</text>
+  <text x="342" y="1204" class="box-copy">At most three for each task</text>
   <rect x="532" y="1134" width="240" height="92" rx="20" class="define"/>
   <text x="652" y="1176" class="box-title">Fix the document</text>
   <text x="652" y="1204" class="box-copy">Resolve every finding</text>
@@ -199,7 +199,7 @@
   <text x="962" y="1204" class="box-copy">Only findings and their fixes</text>
   <rect x="1153" y="1134" width="240" height="92" rx="20" class="review"/>
   <text x="1273" y="1176" class="box-title">Full review again</text>
-  <text x="1273" y="1204" class="box-copy">Fresh reviewer, same files</text>
+  <text x="1273" y="1204" class="box-copy">Up to the third full review</text>
   <rect x="1463" y="1134" width="240" height="92" rx="20" class="define"/>
   <text x="1583" y="1176" class="box-title">Passed</text>
   <text x="1583" y="1204" class="box-copy">Continue to the next step</text>
@@ -211,6 +211,7 @@
   <text x="1117" y="1171" class="edge">clean</text>
   <text x="1428" y="1171" class="edge">clean</text>
   <text x="820" y="1268" class="edge">new findings: repeat</text>
+  <text x="1500" y="1268" class="edge">after the third: a clean focused review is enough</text>
   <text x="462" y="1114" class="edge">no findings</text>
   <text x="900" y="1348" class="panel">How the code reaches the draft: every fix, both test steps and R5</text>
   <rect x="222" y="1474" width="246" height="92" rx="20" class="build"/>
@@ -255,9 +256,9 @@
   <text x="679" y="1586" class="edge">test fails</text>
   <text x="953" y="1586" class="edge">findings</text>
   <text x="1283" y="1586" class="edge">test fails</text>
-  <text x="900" y="1626" class="support">Every fix is a new candidate: it is committed, tested locally and reviewed again. After R5 findings, R5 is first focused and then full.</text>
+  <text x="900" y="1626" class="support">Every fix is a new candidate: it is committed, tested locally and reviewed again. After the first R5, the reviews cover only the fixes.</text>
   <text x="900" y="1650" class="support">If step 6 is blocked, or its failure cannot be fixed in this run, the draft PR says so. A failed local test never reaches a draft.</text>
-  <text x="900" y="1698" class="support">A rejected reviewer model is retried once with the session default. If a reviewer still cannot run, the run stops and sdlc status says why.</text>
+  <text x="900" y="1698" class="support">R1 to R3 are focused: first on what changed, then on the fixes. A rejected reviewer model is retried once with the session default. If no reviewer can run, the run stops.</text>
   <rect x="150" y="1726" width="28" height="18" rx="5" class="define"/>
   <text x="190" y="1740" class="legend">Define and design</text>
   <rect x="385" y="1726" width="28" height="18" rx="5" class="test"/>

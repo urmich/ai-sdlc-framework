@@ -105,9 +105,15 @@ Each review uses a separate reviewer agent, never the one that wrote the work. T
 framework accepts a verdict only if it saw that reviewer's answer for exactly the
 files under review.
 
-**When a review finds problems,** the agent fixes them and asks for a *focused* review
-of the findings and their fixes. Then a fresh reviewer repeats the *full* review. Only
-that full pass counts.
+**When a review finds problems,** the agent fixes them and asks for a *focused* review of
+the fixes and what they touch, until a review finds nothing. Then:
+
+- **One document (R1 to R3)** and **code (R5)** are done. The code gets only one extensive
+  review, the first one. It covers what was created, changed or deleted, everything that
+  depends on it and the user flows that run through it.
+- **All three documents (R4)** get another full review, but at most three for each task.
+  After the third one the work goes on as soon as its fixes passed. The draft PR says what
+  no full review has confirmed.
 
 **When a test fails,** the agent fixes the cause and repeats the local tests, the code
 review and the failed test before it moves on.
@@ -115,11 +121,11 @@ review and the failed test before it moves on.
 **When a document changes during Coding,** it gets its own review again, and then R4
 reviews all three together. The code review waits for that. This applies to every
 change, however small, because the effect of a changed sentence, table or diagram is
-hard to trace. Test results that the framework writes into the Test Plan do not count
+hard to trace. Once the three full reviews are used up, only the change is reviewed. Test results that the framework writes into the Test Plan do not count
 as a change, and the agent can commit them after the code review without repeating it.
 
-The number of rounds is not limited, because a limit would let open findings through.
-[Limit the cost](#useful-options) instead.
+The number of focused reviews is not limited, because a limit would let open findings
+through. [Limit the cost](#useful-options) instead.
 
 ## Before you start
 
