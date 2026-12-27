@@ -156,7 +156,8 @@ otherwise falls back to the session's own:
   for a sub-agent.
 - **Model that ran.** `ranModel` of the adapter reads it from the CLI's records, not from
   the reviewer's text. It becomes `actualModel` in the review. If it is not the planned one,
-  it is also the effective model.
+  it is also the effective model. A CLI may write its record a little late, so the hook waits
+  up to two seconds for it.
 - An invalid value falls back at once, and the start message says so. If the agent CLI
   refuses a valid one for a reviewer, one retry is allowed, only after an observed
   refusal of exactly that invocation.

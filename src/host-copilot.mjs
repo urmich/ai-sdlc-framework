@@ -1,7 +1,8 @@
 // Everything that is special about GitHub Copilot CLI. No other module knows it.
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as pause } from 'node:timers/promises';
 import { UNATTENDED_COMMAND } from './unattended.mjs';
 
 // `copilot -p` hands a message over as typed. In a window, Copilot puts the text of
@@ -44,8 +45,12 @@ function typedMessage(message) {
 
 // Copilot tells its hooks no model. It writes it to a log of the session, one JSON
 // object per line, where the events of a sub-agent carry an `agentId`.
+const sessionLog = (home, sessionId) => path.join(home, 'session-state', sessionId, 'events.jsonl');
+// It writes the log in batches, up to half a second late on a busy computer.
+const LOG_DELAY_MS = 2_000;
+
 async function* sessionEvents(home, sessionId, types) {
-  const file = path.join(home, 'session-state', sessionId, 'events.jsonl');
+  const file = sessionLog(home, sessionId);
   const lines = createInterface({ input: createReadStream(file, 'utf8'), crlfDelay: Infinity });
   try {
     for await (const line of lines) {
@@ -74,13 +79,19 @@ async function sessionModel({ home, sessionId }) {
 }
 
 async function ranModel({ home, sessionId, toolCallId, agentId }) {
-  let model;
-  for await (const event of sessionEvents(home, sessionId, ['subagent.started', 'subagent.completed'])) {
-    if ((toolCallId && event.data.toolCallId === toolCallId) || (agentId && event.agentId === agentId)) {
-      model = event.data.model ?? model;
+  const deadline = performance.now() + LOG_DELAY_MS;
+  for (;;) {
+    let found = false;
+    let model;
+    for await (const event of sessionEvents(home, sessionId, ['subagent.started', 'subagent.completed'])) {
+      if ((toolCallId && event.data.toolCallId === toolCallId) || (agentId && event.agentId === agentId)) {
+        found = true;
+        model = event.data.model ?? model;
+      }
     }
+    if (found || performance.now() > deadline || !existsSync(sessionLog(home, sessionId))) return model;
+    await pause(100);
   }
-  return model;
 }
 
 // A sub-agent of Copilot has a session of its own, so a stop without an agent ends the turn.

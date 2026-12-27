@@ -196,14 +196,18 @@ test('T-262 the result of a review counts for the version that the reviewer read
   const { host } = f;
   const started = { model: 'gpt-6.2-sol', effort: 'high' };
 
-  // The agent corrects the document before it records the findings.
+  // The agent corrects the document before it records the findings. Copilot writes its log a little late.
   let attempt = await f.prepare();
-  await host.review({ prompt: attempt.dispatchPlan.prompt, ...started, output: FINDING });
+  await host.log({ type: 'session.start', data: {} });
+  await Promise.all([host.review({ prompt: attempt.dispatchPlan.prompt, ...started, ran: null, output: FINDING }),
+    pause(400).then(() => host.log({ type: 'subagent.started', agentId: 'a1', data: { toolCallId: 'call_1', model: 'gpt-6.2-sol' } }))]);
   await f.write('Core works, and an error is reported.');
   await assert.rejects(() => f.finalize(attempt), { message: /ChangesRequired/u });
   await assert.rejects(() => f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1, modelConfirmed: false }),
     { code: 'PROVENANCE', message: /modelConfirmed is true, not false.*Leave these fields out/u });
-  assert.equal((await f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1 })).status, 'ChangesRequired');
+  const corrected = await f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1 });
+  assert.equal(corrected.status, 'ChangesRequired');
+  assert.equal(corrected.actualModel, 'gpt-6.2-sol');
 
   // A pass says nothing about a version that the reviewer has not read.
   attempt = await f.prepare();
