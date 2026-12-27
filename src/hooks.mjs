@@ -414,7 +414,7 @@ export async function handleHook(store, event, payload, options = {}) {
       executionStates: ['running'], invalid: false, diagnostics: [],
     };
     const ack = /^Agent moved to background \(([^()\r\n]*)\)\. The agent is actively working \(([^()\r\n]*)\)/u.exec(text);
-    // Copilot can end an agent after its answer to free memory. The answer stays readable.
+    // An agent CLI can end a sub-agent after its answer to free memory. The answer stays readable.
     const collection = !ack && /^Agent (is [^\r\n.]+|completed|failed|was retired after completing its turn[^\r\n.]*)\. ((?=[\w ]+:)[^\r\n]+)(?:\r?\n([\s\S]*))?$/u.exec(text);
     if (!ack && !collection) return null;
     const retired = collection?.[1]?.startsWith('was retired') === true;
