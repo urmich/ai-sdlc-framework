@@ -73,6 +73,8 @@ const slowTestSeconds = new Map([
     'T-18 superseded current-cycle evidence is pruned from the active working set', 27],
   ['test/unattended-flow.test.mjs',
     'T-239 a specification changed during Coding is reviewed alone and with the others before the code review', 23],
+  ['test/unattended-flow.test.mjs',
+    'T-261 the reviews of a work item come to an end', 21],
   ['test/public-readiness-native.test.mjs',
     'T-PRD015 genuine Homebrew bootstrap records its capability and installs the complete native bottle closure', 21],
   ['test/advisory-gate.test.mjs',

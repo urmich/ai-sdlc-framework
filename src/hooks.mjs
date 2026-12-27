@@ -90,6 +90,15 @@ async function whenRecovered(store, workItemId, action) {
   }
 }
 
+// Stores a hint for later. The hook has more important work than to fail for it.
+async function noteInSession(store, sessionId, hint) {
+  try {
+    await updateJson(store.sessionPath(sessionId), {}, current => ({ ...current, ...hint }), SESSION_LOCK);
+  } catch (error) {
+    if (error.code !== 'LOCK_BUSY') throw error;
+  }
+}
+
 // After a passed review a user often just goes on, for example with "Commit it". Then nobody
 // has confirmed the result, and the record of the work lacks the review.
 const DELIVERS = /\bgit\b[^\n;|&]*\s(?:commit|push)\b|\bpr\s+create\b/u;
@@ -99,7 +108,7 @@ async function remindOfReview(store, session, { toolArgs }) {
   const cycle = currentCycle(records, checkpoint);
   if (!cycle || cycle.automaticReview || cycle.reviewRef || session.reviewReminder === cycle.id ||
       !stagePassed(cycle, records, 'local', store.clock)) return '';
-  await updateJson(store.sessionPath(session.sessionId), {}, current => ({ ...current, reviewReminder: cycle.id }), SESSION_LOCK);
+  await noteInSession(store, session.sessionId, { reviewReminder: cycle.id });
   const { reviewCommand } = store.host;
   return `No result of ${reviewCommand} is recorded for this candidate. If it has passed, ask the user in your next message to confirm ` +
     'that the review is complete, and record the answer as a review-result decision. If it has not run, tell the user. Nothing was blocked.';
@@ -117,12 +126,8 @@ async function forgetInputHookRequests(store, sessionId) {
 export async function rememberSessionModel(store, sessionId, model) {
   const session = await readJson(store.sessionPath(sessionId), { optional: true });
   if (!isAutonomousDocReviewActive(session) || digest(session.hostModel ?? null) === digest(model)) return;
-  try {
-    await updateJson(store.sessionPath(sessionId), {}, current => ({ ...current, hostModel: model }), SESSION_LOCK);
-  } catch (error) {
-    // The next tool call tries again.
-    if (error.code !== 'LOCK_BUSY') throw error;
-  }
+  // If the file is busy, the next tool call tries again.
+  await noteInSession(store, sessionId, { hostModel: model });
 }
 
 const newSession = sessionId => ({ schemaVersion: 1, revision: 0, sessionId, orientationGeneration: 1, acknowledgedToken: null });
@@ -940,7 +945,7 @@ export async function handleHook(store, event, payload, options = {}) {
     const reason = attempt && reviewDispatchMismatch(attempt, taskCorrelation.dispatch);
     if (reason) {
       mismatchNote = `The result of this reviewer does not count for review ${attemptId}: ${reason}. Start the reviewer again with exactly the values and the complete prompt of its dispatchPlan.`;
-      await updateJson(store.sessionPath(sessionId), {}, current => ({ ...current, reviewMismatch: { attemptId, reason } }), SESSION_LOCK);
+      await noteInSession(store, sessionId, { reviewMismatch: { attemptId, reason } });
     }
   }
   if (reviewTask || (delayedTask && taskAttempt.reviewer)) {
@@ -993,6 +998,9 @@ export async function handleHook(store, event, payload, options = {}) {
     if (cycle) {
       const member = state.metadata.members.find(item => item.repositoryId === session.repositoryId);
       if (member) {
+        // The recheck stays open, and `sdlc resume` compares the files. Nothing says that they changed.
+        const stillOpen = error => ({ additionalContext: `${mismatchNote && `${mismatchNote} `}AI SDLC could not check the candidate after the tool action, because the work item is ${
+          error.code === 'RECOVERY' ? 'not restored yet' : 'in use'}. Previous results are kept. Run sdlc resume next; it checks the files.` });
         let cause = 'Observed tool completion; rechecked candidate and Test Plan identity';
         let actions = [];
         let unknownEnvironmentRisk = false;
@@ -1031,12 +1039,12 @@ export async function handleHook(store, event, payload, options = {}) {
               environmentUncertainty,
               'Observed deployment-capable tool action without attempt-specific result identity'));
           } catch (error) {
-            if (!isHeld(error)) {
-              await store.markAssurancePending(session.workItemId,
-                `Environment invalidation failed (${error.code ?? 'ERROR'})`,
-                { forceNewCycle: true });
-              throw error;
-            }
+            // With the recheck still open, `sdlc resume` resets the environments.
+            if (isHeld(error)) return stillOpen(error);
+            await store.markAssurancePending(session.workItemId,
+              `Environment invalidation failed (${error.code ?? 'ERROR'})`,
+              { forceNewCycle: true });
+            throw error;
           }
         }
         let result;
@@ -1044,9 +1052,7 @@ export async function handleHook(store, event, payload, options = {}) {
           result = await whenRecovered(store, session.workItemId, () => startCycle(store, {
             workItemId: session.workItemId, sessionId, configDigest: cycle.configDigest, cause, assuranceToken }));
         } catch (error) {
-          // The recheck stays open, and `sdlc resume` compares the files. Nothing says that they changed.
-          if (isHeld(error)) return { additionalContext: `${mismatchNote && `${mismatchNote} `}AI SDLC could not check the candidate after the tool action, because the work item is ${
-            error.code === 'RECOVERY' ? 'not restored yet' : 'in use'}. Previous results are kept. Run sdlc resume next; it checks the files.` };
+          if (isHeld(error)) return stillOpen(error);
           await invalidateCycleAssurance(store, session.workItemId,
             `Candidate verification failed after tool execution (${error.code ?? 'ERROR'})`);
           return { additionalContext: `${mismatchNote && `${mismatchNote} `}AI SDLC could not re-derive the candidate or Test Plan after the tool action. Previous tests, artifacts, deployments and ${reviewCommand} are now historical/unverified. Repair the artifacts and start a new validation cycle; the completed tool action was not blocked.` };

@@ -113,5 +113,25 @@ result rules of [Sessions with a live model](#sessions-with-a-live-model) apply.
 
 Test D comes first. If limits do not allow everything, the order is F, E, I, G, J, H.
 
+**Round so far:** commit `d767fad`, package SHA-256 beginning with `26034692`, Claude Code 2.1.358 with
+Claude Opus 5.6, and Copilot CLI 1.0.129 with GPT-6.1 Sol. The unattended sessions of Tests F, G and I
+in WSL ran in a container there. The code has changed since, so the tests count as `NotRun` again.
+
+| Test | Claude Code | Copilot | Copilot again, with GPT-6.2 Sol |
+|---|---|---|---|
+| Test D | Passed | Passed | Not run |
+| Test E | Passed | Failed: after the skipped design, tests, reviews and completion could not be recorded | Passed |
+| Test F, Windows | Passed | Passed | Not run |
+| Test F, WSL | Passed, one review result lost | Failed: the passed code review was not recorded | Partly: the reviews of the Test Plan did not end |
+| Test G | Passed, one review result lost | Passed, the review of the update was not recorded | Not run |
+| Test H | Passed | Passed | Passed |
+| Test I, first part | Passed, one needless question about DEV | Passed, one needless question about DEV | Failed: the review results could not be recorded after a declined prompt |
+| Test I, second part | Sessions 1, 3 and 4 passed. Session 2 failed: tested on DEV instead of locally | Sessions 1 and 4 passed, 3 partly. Session 2 failed: tested on DEV instead of locally | Sessions 1 and 2 partly: the reviews did not end within the cost limit. 3 and 4 not run |
+| Test J | Passed on Windows. In WSL, passed tests became invalid later | The update passed on both systems, the review of the change was not recorded | Small change in WSL passed, without an update |
+
+The calculator worked in every session. T-41, T-226, T-233, T-240, T-248 and T-261 to T-266 cover the
+fixes without a live model. Only a new round can show how a live model works with the new review
+procedure and the new text about DEV.
+
 **Not covered here:** macOS, where T-240 and T-248 run with a script as the model; a provider
 adapter; and a real cloud environment for DEV and STAGING.

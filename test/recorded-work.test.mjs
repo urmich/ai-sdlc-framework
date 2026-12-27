@@ -14,6 +14,9 @@ export const validationDeclarations = {
   }, {
     "name": "T-262 the result of a review counts for the version that the reviewer read",
     "parents": []
+  }, {
+    "name": "T-262 a blocked review that version 0.6.0 recorded does not lock the work item",
+    "parents": []
   }]}, {"id": "T-263", "selectors": [{
     "name": "T-263 a command without a reported end does not cost the user a later answer",
     "parents": []
@@ -34,6 +37,7 @@ export const validationDeclarations = {
     "names": ["T-262 a Copilot reviewer gets the model and effort of the session, and the record says which model ran",
       "T-262 a Claude Code reviewer gets the model and effort of the session, and the record says which model ran",
       "T-262 the result of a review counts for the version that the reviewer read",
+      "T-262 a blocked review that version 0.6.0 recorded does not lock the work item",
       "T-263 a command without a reported end does not cost the user a later answer",
       "T-264 a decision that cannot be recorded is refused at once with the way out",
       "T-264 every rule that a check asks for can be overridden",
@@ -56,10 +60,10 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle, OVERRIDE_RULE_FAMILIES, OVERRIDE_RULES } from '../src/authority.mjs';
 import { runCli } from '../src/cli.mjs';
-import { digest } from '../src/core.mjs';
+import { digest, SdlcError } from '../src/core.mjs';
 import { applyDecision, prepareDecision } from '../src/decisions.mjs';
 import { finalizeDocReview, prepareDocReview } from '../src/doc-review.mjs';
-import { readJson, writeJson } from '../src/files.mjs';
+import { readJson, withLock, writeJson } from '../src/files.mjs';
 import { HOSTS } from '../src/hosts.mjs';
 import { resume } from '../src/recovery.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
@@ -230,6 +234,34 @@ test('T-262 the result of a review counts for the version that the reviewer read
   assert.equal((await f.finalize(attempt)).status, 'Passed');
 });
 
+test('T-262 a blocked review that version 0.6.0 recorded does not lock the work item', async t => {
+  const f = await requirementsReview(t, 'copilot');
+  const file = path.join(f.store.workPath(f.workItemId), 'doc-reviews', 'sequences.json');
+  const reasons = JSON.stringify({ verdict: 'Blocked', findingsCount: 1, findings: ['The snapshot could not be read'] });
+  const review = async (output, result) => {
+    const attempt = await f.prepare();
+    const { prompt, dispatchModel: model, dispatchReasoningEffort: effort } = attempt.dispatchPlan;
+    await f.host.review({ prompt, model, effort, output });
+    return f.finalize(attempt, result);
+  };
+  const blocked = await review(reasons, { status: 'Blocked', findingsCount: 1 });
+  const loops = { 'per-doc:requirements:0': { findingReviewId: blocked.id, findingSequence: blocked.sequence,
+    findingStatus: 'Blocked', findingsCount: 1, findingObservationDigest: digest('0.6.0') } };
+  await writeJson(file, { ...await readJson(file), reviewLoops: loops });
+  assert.equal((await review(PASSED)).status, 'Passed');
+
+  // The same after its list of reviews was lost, if the last review refers to the blocked one.
+  const last = await review(reasons, { status: 'Blocked', findingsCount: 1 });
+  await writeJson(f.store.recordPath(f.workItemId, last.id), { ...last, findingReviewId: blocked.id });
+  for (const reviewLoops of [{}, { 'per-doc:requirements:0': { findingReviewId: blocked.id, findingSequence: last.sequence,
+    recoveryReviewId: last.id } }]) {
+    await writeJson(file, { ...await readJson(file), reviewLoops });
+    await f.prepare();
+    assert.deepEqual((await readJson(file)).reviewLoops, {});
+  }
+  assert.equal((await review(PASSED)).status, 'Passed');
+});
+
 test('T-263 a command without a reported end does not cost the user a later answer', async t => {
   const f = await fixture(t);
   const host = play(f, 'copilot');
@@ -345,6 +377,18 @@ test('T-265 restoring a work item keeps passed tests while other tools run', asy
   await restore();
   await kept('An unfinished recheck of unchanged files');
 
+  // Another command holds the work item when a deployment ends. The reset of DEV and STAGING is not forgotten.
+  const { transaction } = f.store;
+  f.store.transaction = async () => {
+    f.store.transaction = transaction;
+    throw new SdlcError('LOCK_BUSY', 'The work item is in use');
+  };
+  assert.match(await host.shell('postToolUse', './deploy.sh'), /in use\. Previous results are kept\. Run sdlc resume/u);
+  await restore();
+  await kept('The local results do not depend on a deployment');
+  const restored = await f.store.load(f.workItemId);
+  assert.deepEqual(currentCycle(restored.records, restored.checkpoint).invalidatedEnvironments, ['DEV', 'STAGING']);
+
   // The real programs side by side.
   const hook = () => cli(f, ['hook', 'postToolUse', '--home', f.home], { sessionId: f.sessionId, cwd: f.repo,
     toolName: 'bash', toolArgs: { command: 'git status' }, toolResult: { resultType: 'success', textResultForLlm: '' } });
@@ -367,6 +411,10 @@ test('T-266 a commit without a recorded review result gives one reminder', async
   assert.equal(await commit(), '', 'The local tests come first');
   await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local' && item.checkpoint === 'pre-review'));
   assert.equal(await host.shell('postToolUse', 'git status'), '');
+  // Even if the framework cannot remember that it said so.
+  await withLock(`${f.store.sessionPath(f.sessionId)}.lock`, async () => {
+    assert.match(await commit(), /No result of/u);
+  });
   assert.match(await commit(), /No result of .*\/review is recorded.*ask the user .* review-result/u);
   assert.equal(await host.shell('postToolUse', 'git push origin HEAD'), '', 'It says so once');
 

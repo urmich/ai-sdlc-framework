@@ -168,6 +168,10 @@ export async function readDocReviewSequences(store, workItemId) {
   return (await readDocReviewSequenceState(store, workItemId)).sequences;
 }
 
+// Up to 0.6.0 the reasons of a blocked reviewer counted as findings. Nobody can resolve those.
+const withoutBlocked = loops => Object.fromEntries(Object.entries(loops ?? {})
+  .filter(([, loop]) => loop?.findingStatus !== 'Blocked'));
+
 async function readDocReviewSequenceState(store, workItemId) {
   const empty = {
     schemaVersion: 1,
@@ -200,7 +204,7 @@ async function readDocReviewSequenceState(store, workItemId) {
     invalidatedThrough: current.invalidatedThrough && typeof current.invalidatedThrough === 'object' ?
       { ...current.invalidatedThrough } : {},
     holisticWaiverEntryId: mergedWaivers,
-    reviewLoops: { ...retainedLoops },
+    reviewLoops: withoutBlocked(retainedLoops),
     reviewed: current.reviewed && typeof current.reviewed === 'object' && !Array.isArray(current.reviewed) ?
       { ...current.reviewed } : {},
   };
@@ -448,6 +452,14 @@ async function recoverReferencedReviewLoop(store, records, review, key, archived
   let origin;
   try {
     ({ record: origin } = await loadLocalDocReviewRecord(store, workItemId, findingReviewId, records, true));
+    if (sameReviewScope(review, origin) &&
+        (await readObservedReviewVerdict(store, workItemId, findingReviewId) ?? origin).status === 'Blocked') {
+      if (sequences.reviewLoops[oldKey]?.recoveryReviewId) {
+        delete sequences.reviewLoops[oldKey];
+        if (!archivedSequences) await writeDocReviewSequences(store, workItemId, sequences);
+      }
+      return;
+    }
     if (findingProof && sameReviewScope(review, origin) && origin.id === findingReviewId &&
         origin.sequence === findingProof.findingSequence && origin.sequence < review.sequence &&
         ['prepared', 'finalized'].includes(origin.state) &&
