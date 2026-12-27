@@ -1,0 +1,379 @@
+// What a session did must reach its records, in the order and at the moments of real sessions.
+export const validationDeclarations = {
+  "schemaVersion": 1,
+  "surfaces": [{"coverage": "direct", "paths": [
+    "src/hooks.mjs", "src/decisions.mjs", "src/authority.mjs", "src/validation.mjs", "src/recovery.mjs",
+    "src/doc-review.mjs", "src/host-copilot.mjs", "src/host-claude.mjs"
+  ]}],
+  "plannedCases": [{"id": "T-262", "selectors": [{
+    "name": "T-262 a Copilot reviewer gets the model and effort of the session, and the record says which model ran",
+    "parents": []
+  }, {
+    "name": "T-262 a Claude Code reviewer gets the model and effort of the session, and the record says which model ran",
+    "parents": []
+  }, {
+    "name": "T-262 the result of a review counts for the version that the reviewer read",
+    "parents": []
+  }]}, {"id": "T-263", "selectors": [{
+    "name": "T-263 a command without a reported end does not cost the user a later answer",
+    "parents": []
+  }]}, {"id": "T-264", "selectors": [{
+    "name": "T-264 a decision that cannot be recorded is refused at once with the way out",
+    "parents": []
+  }, {
+    "name": "T-264 every rule that a check asks for can be overridden",
+    "parents": []
+  }]}, {"id": "T-265", "selectors": [{
+    "name": "T-265 restoring a work item keeps passed tests while other tools run",
+    "parents": []
+  }]}, {"id": "T-266", "selectors": [{
+    "name": "T-266 a commit without a recorded review result gives one reminder",
+    "parents": []
+  }]}],
+  "applicability": [{
+    "names": ["T-262 a Copilot reviewer gets the model and effort of the session, and the record says which model ran",
+      "T-262 a Claude Code reviewer gets the model and effort of the session, and the record says which model ran",
+      "T-262 the result of a review counts for the version that the reviewer read",
+      "T-263 a command without a reported end does not cost the user a later answer",
+      "T-264 a decision that cannot be recorded is refused at once with the way out",
+      "T-264 every rule that a check asks for can be overridden",
+      "T-265 restoring a work item keeps passed tests while other tools run",
+      "T-266 a commit without a recorded review result gives one reminder"],
+    "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
+    "owner": "recorded-work",
+    "reason": "PR-only regression for results that real sessions lost, without starting a CLI or a model.",
+    "prerequisites": ["Node >=22", "Git"]
+  }]
+};
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { setTimeout as pause } from 'node:timers/promises';
+import { registerArtifact } from '../src/artifacts.mjs';
+import { currentCycle, OVERRIDE_RULE_FAMILIES, OVERRIDE_RULES } from '../src/authority.mjs';
+import { runCli } from '../src/cli.mjs';
+import { digest } from '../src/core.mjs';
+import { applyDecision, prepareDecision } from '../src/decisions.mjs';
+import { finalizeDocReview, prepareDocReview } from '../src/doc-review.mjs';
+import { readJson, writeJson } from '../src/files.mjs';
+import { HOSTS } from '../src/hosts.mjs';
+import { resume } from '../src/recovery.mjs';
+import { cycleTests } from '../src/validation-catalog.mjs';
+import { startCycle } from '../src/validation.mjs';
+import { artifact, cli, coding, completeReview, fixture, grant, observeFixtureRepository, recordFixtureTests } from './helpers.mjs';
+
+const TASK = 'Add CSV export and open a draft PR against main.';
+const PASSED = JSON.stringify({ verdict: 'Passed', findingsCount: 0, findings: [] });
+const FINDING = JSON.stringify({ verdict: 'ChangesRequired', findingsCount: 1, findings: ['docs/requirements.md:7: no error case'] });
+
+// Calls the hooks with what each CLI passes to them.
+function play(f, name) {
+  f.store.host = HOSTS[name];
+  const call = async (event, payload) => {
+    f.clock.advance(1);
+    const { output } = await runCli([...(event === 'gate' ? ['gate'] : ['hook', event]), '--host', name, '--home', f.home],
+      { stdin: Readable.from([JSON.stringify(payload)]) }, { createStore: () => f.store });
+    const result = JSON.parse(output.split('\n').at(-1));
+    return result.additionalContext ?? result.hookSpecificOutput?.additionalContext ?? '';
+  };
+  const receipts = async submit => {
+    await submit();
+    const { lastReceiptId } = await readJson(f.store.sessionPath(f.sessionId));
+    return readJson(path.join(f.store.runtime, 'sessions', f.sessionId, 'receipts', `${lastReceiptId}.json`));
+  };
+  const actor = { sessionId: f.sessionId, cwd: f.repo };
+  if (name === 'copilot') {
+    const events = path.join(f.home, 'session-state', f.sessionId, 'events.jsonl');
+    const log = async (...entries) => {
+      await fs.mkdir(path.dirname(events), { recursive: true });
+      await fs.appendFile(events, entries.map(entry => `${JSON.stringify(entry)}\n`).join(''));
+    };
+    return { call, receipts, log,
+      start: async prompt => {
+        await call('sessionStart', { ...actor, source: 'new', initialPrompt: prompt });
+        return call('userPromptSubmitted', { ...actor, prompt });
+      },
+      submit: prompt => call('userPromptSubmitted', { ...actor, prompt }),
+      endTurn: agent => call('agentStop', { ...actor, ...agent }),
+      shell: (event, command) => call(event, { ...actor, toolName: 'bash', toolArgs: { command },
+        ...(event === 'gate' ? {} : { toolResult: { resultType: 'success', textResultForLlm: '' } }) }),
+      session: ({ model, effort }) => log({ type: 'session.model_change', data: { newModel: model, reasoningEffort: effort } }),
+      review: async ({ prompt, model, effort, ran = model, output, toolCallId = 'call_1' }) => {
+        if (ran) await log({ type: 'subagent.started', agentId: 'a1', data: { toolCallId, model: ran } });
+        return call('postToolUse', { ...actor, toolCallId, toolName: 'task', toolArgs: { agent_type: 'code-review', prompt,
+          ...(model ? { model } : {}), ...(effort ? { reasoning_effort: effort } : {}) },
+        toolResult: { resultType: 'success', textResultForLlm: output } });
+      } };
+  }
+  const claude = { session_id: f.sessionId, cwd: f.repo };
+  let current = {};
+  const tool = (event, tool_name, tool_input, extra) => call(event, { ...claude, ...current, tool_name, tool_input, ...extra });
+  return { call, receipts,
+    start: async prompt => { await call('sessionStart', { ...claude, source: 'startup' }); return call('userPromptSubmitted', { ...claude, prompt }); },
+    submit: prompt => call('userPromptSubmitted', { ...claude, prompt }),
+    endTurn: () => call('agentStop', claude),
+    shell: (event, command) => tool(event, 'Bash', { command }, event === 'gate' ? {} : { tool_response: { stdout: '', stderr: '' } }),
+    session: async ({ model, effort }) => {
+      current = { model, effort: { level: effort } };
+      await tool('gate', 'Read', { file_path: path.join(f.repo, 'README.md') });
+      // A sub-agent has a model of its own.
+      await tool('gate', 'Read', { file_path: path.join(f.repo, 'README.md') },
+        { model: 'claude-haiku-5-5', effort: { level: 'low' }, agent_id: 'a7', agent_type: 'Explore' });
+    },
+    review: ({ prompt, model, effort, ran, output }) => tool('postToolUse', 'Agent', { description: 'Review',
+      subagent_type: 'code-reviewer', prompt, ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
+    { tool_response: { status: 'completed', agentId: 'a1', content: [{ type: 'text', text: output }],
+      ...(ran ? { resolvedModel: ran } : {}) } }) };
+}
+
+async function requirementsReview(t, name, command = '/sdlc-unattended') {
+  const f = await fixture(t, { compactPath: true, linkedWorktree: true, initialize: false });
+  const host = play(f, name);
+  await host.start(`${command} ${TASK}`);
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  await f.store.init({ ...actor, repositoryId: 'primary', cwd: f.repo });
+  const write = async condition => registerArtifact(f.store, { workItemId: f.workItemId, role: 'requirements', repositoryId: 'primary',
+    path: await artifact(f, 'requirements', `# Requirements\n\n## FR-01: Core\n\n**Definition of Done**\n\n- AC-01.1: ${condition}\n`) });
+  await write('Core works.');
+  const reviewer = { agentType: name === 'copilot' ? 'code-review' : 'code-reviewer', rationale: 'Reads the frozen snapshot' };
+  return { ...f, host, write, reviewer,
+    prepare: () => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements', reviewer }),
+    finalize: (attempt, extra) => finalizeDocReview(f.store, { ...actor, attemptId: attempt.attemptId, summary: 'Verdict',
+      status: 'Passed', findingsCount: 0, ...extra }, { requireObservedVerdict: true }) };
+}
+
+async function followsSessionModel(t, name, session, planned, others) {
+  const f = await requirementsReview(t, name);
+  const { host } = f;
+  // The user changed the model during the session.
+  await host.session({ model: others[0], effort: 'low' });
+  await host.session(session);
+  let attempt = await f.prepare();
+  const { dispatchModel: model, dispatchReasoningEffort: effort, prompt } = attempt.dispatchPlan;
+  assert.deepEqual([model, effort], [planned, 'high']);
+  const full = name === 'claude' ? 'claude-opus-5-6' : planned;
+  assert.equal(await host.review({ prompt, model, effort, ran: full, output: FINDING }), '');
+  let result = await f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1 });
+  assert.deepEqual([result.effectiveModel, result.actualModel, result.effectiveReasoningEffort, result.modelConfirmed],
+    [planned, full, 'high', true]);
+
+  // Another model ran, although the agent followed the plan. The review counts, and the record says so.
+  await f.write('Core works without input.');
+  attempt = await f.prepare();
+  assert.match(await host.review({ prompt: attempt.dispatchPlan.prompt, model, effort, ran: others[1], output: FINDING }),
+    new RegExp(`ran on ${others[1]} instead of ${planned}\\. The record says so`, 'u'));
+  result = await f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1 });
+  assert.deepEqual([result.effectiveModel, result.actualModel], [others[1], others[1]]);
+
+  // The agent left out the model. That is fine if the session's own ran, and not if another one did.
+  await f.write('Core works without input and twice.');
+  attempt = await f.prepare();
+  assert.match(await host.review({ prompt: attempt.dispatchPlan.prompt, ran: others[1], output: PASSED }),
+    new RegExp(`without model=${planned} and ran on ${others[1]}`, 'u'));
+  await assert.rejects(() => f.finalize(attempt), { code: 'STALE' });
+  attempt = await f.prepare();
+  await host.review({ prompt: attempt.dispatchPlan.prompt, ran: full, output: PASSED });
+  result = await f.finalize(attempt);
+  assert.deepEqual([result.status, result.actualModel], ['Passed', full]);
+}
+
+test('T-262 a Copilot reviewer gets the model and effort of the session, and the record says which model ran', t =>
+  followsSessionModel(t, 'copilot', { model: 'gpt-6.2-sol', effort: 'high' }, 'gpt-6.2-sol', ['claude-haiku-5-5', 'gemini-4-neon']));
+
+test('T-262 a Claude Code reviewer gets the model and effort of the session, and the record says which model ran', t =>
+  followsSessionModel(t, 'claude', { model: 'claude-opus-5-6[1m]', effort: 'high' }, 'opus', ['claude-haiku-5-5', 'claude-sonnet-5-6']));
+
+test('T-262 the result of a review counts for the version that the reviewer read', async t => {
+  const f = await requirementsReview(t, 'copilot', '/sdlc-unattended --reviewer-model gpt-6.2-sol --reviewer-effort high');
+  const { host } = f;
+  const started = { model: 'gpt-6.2-sol', effort: 'high' };
+
+  // The agent corrects the document before it records the findings.
+  let attempt = await f.prepare();
+  await host.review({ prompt: attempt.dispatchPlan.prompt, ...started, output: FINDING });
+  await f.write('Core works, and an error is reported.');
+  await assert.rejects(() => f.finalize(attempt), { message: /ChangesRequired/u });
+  await assert.rejects(() => f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1, modelConfirmed: false }),
+    { code: 'PROVENANCE', message: /modelConfirmed is true, not false.*Leave these fields out/u });
+  assert.equal((await f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1 })).status, 'ChangesRequired');
+
+  // A pass says nothing about a version that the reviewer has not read.
+  attempt = await f.prepare();
+  await host.review({ prompt: attempt.dispatchPlan.prompt, ...started, output: PASSED });
+  await f.write('Core works, and an error is reported at once.');
+  await assert.rejects(() => f.finalize(attempt), { code: 'STALE' });
+
+  // Another prompt, model, effort or agent does not count, and the agent hears why.
+  attempt = await f.prepare();
+  const { prompt } = attempt.dispatchPlan;
+  for (const [change, reason] of [[{ prompt: `${prompt}\nBe quick.` }, 'its prompt differs'],
+    [{ model: 'gpt-6-nano' }, 'its model is gpt-6-nano, planned was gpt-6.2-sol'],
+    [{ effort: 'low' }, 'its reasoning effort is low, planned was high']]) {
+    assert.match(await host.review({ prompt, ...started, ...change, output: PASSED }), new RegExp(`does not count .*${reason}`, 'u'));
+    await assert.rejects(() => f.finalize(attempt), { code: 'PROVENANCE', message: new RegExp(`A reviewer was started, but .*${reason}`, 'u') });
+  }
+
+  // Copilot can end a background agent once it has answered. The answer still counts.
+  const actor = { sessionId: f.sessionId, cwd: f.repo };
+  const read = text => host.call('postToolUse', { ...actor, toolName: 'read_agent', toolArgs: { agent_id: 'b1' },
+    toolResult: { resultType: 'success', textResultForLlm: text } });
+  await host.call('postToolUse', { ...actor, toolName: 'task', toolArgs: { agent_type: 'code-review', prompt, mode: 'background',
+    model: started.model, reasoning_effort: started.effort },
+  toolResult: { resultType: 'success', textResultForLlm: "Agent started in background with agent_id: b1. You'll be notified when it completes." } });
+  await assert.rejects(() => f.finalize(attempt), { code: 'PROVENANCE' });
+  await read('Agent was retired after completing its turn to free memory and cannot receive follow-up messages. agent_id: b1, ' +
+    `agent_type: code-review, status: completed, description: Review, elapsed: 9s, total_turns: 1, model: gpt-6.2-sol\n\n[Turn 0]\n${PASSED}`);
+  assert.equal((await f.finalize(attempt)).status, 'Passed');
+});
+
+test('T-263 a command without a reported end does not cost the user a later answer', async t => {
+  const f = await fixture(t);
+  const host = play(f, 'copilot');
+  const answer = async input => (await host.receipts(() => host.submit(input))).captureProvenance;
+  await host.shell('gate', 'npm run dev | tee dev.log');
+  assert.equal(await answer('Approve Requirements'), 'direct-uncredited');
+  const { lastReceiptId } = await readJson(f.store.sessionPath(f.sessionId));
+  await assert.rejects(() => applyDecision(f.store, { workItemId: f.workItemId, sessionId: f.sessionId, receiptId: lastReceiptId,
+    input: 'Approve Requirements', kind: 'work-completion', effect: { lifecycleStatus: 'paused' } }),
+  { code: 'PROVENANCE', message: /End the turn, let the user answer again/u });
+  // A sub-agent that ends does not end the turn.
+  await host.endTurn({ agentId: 'a1', agentType: 'explore', parentAgentId: f.sessionId });
+  assert.equal(await answer('Approve Requirements, please'), 'direct-uncredited');
+  await host.endTurn();
+  assert.equal(await answer('Approve Requirements now'), 'supported-input-hook');
+});
+
+test('T-264 a decision that cannot be recorded is refused at once with the way out', async t => {
+  const f = await coding(await fixture(t));
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const push = { grant: 'push', target: 'origin' };
+  const publication = { repositoryId: 'primary', sourceRef: 'refs/heads/feature/fixture', targetRef: 'refs/heads/main', draft: false };
+  // Without a trusted host nothing can observe the hosted repository, whatever the agent sends.
+  for (const [kind, effect] of [['permission', push], ['pr-publication', publication]]) {
+    const refusal = { code: 'ADAPTER', message: /cannot be recorded.*Do not try again.*message of the user is the permission/u };
+    await assert.rejects(() => prepareDecision(f.store, { ...actor, kind, effect }), refusal);
+    await assert.rejects(() => grant(f, kind, effect), refusal);
+  }
+  await f.runGit('add', '.');
+  await f.runGit('commit', '-qm', 'Candidate');
+  await observeFixtureRepository(f);
+  await assert.rejects(() => grant(f, 'permission', push), { code: 'INPUT',
+    message: /also needs remoteUrlDigest, sourceRef, targetRef, sourceRevision, force, delete, localRepositoryPath, remoteRepositoryURL\./u });
+  await assert.rejects(() => grant(f, 'pr-publication', publication), { code: 'INPUT',
+    message: /also needs target, localRepositoryPath, remoteRepositoryURL, sourceRepositoryURL\. The target is the name of the Git remote/u });
+
+  // The rule of a skipped stage is called "phase". Any other name left the next stage without authority.
+  const skip = (rules, from = 'coding', to = 'coding') => grant(f, 'override', { rules, reason: 'The user skips the design', transition: { from, to } });
+  await assert.rejects(() => skip(['phase-order']), { code: 'INPUT', message: /phase-order would have no effect.*use the rule "phase"/u });
+  await assert.rejects(() => skip(['local-validation']), { code: 'INPUT', message: /needs the rule "phase"/u });
+  await assert.rejects(() => grant(f, 'override', { rules: ['unit-tests-first'], reason: 'Not now' }), { code: 'INPUT', message: /Use one of: .*unit-first/u });
+
+  // A step that does not start at the current stage is refused before anybody asks the user.
+  const wrongStep = { code: 'TRANSITION', message: /is in coding, so the transition from requirements .* from coding to it/u };
+  await assert.rejects(() => prepareDecision(f.store, { ...actor, kind: 'approval',
+    effect: { transition: { from: 'requirements', to: 'test-design' } } }), wrongStep);
+  await skip(['phase'], 'coding', 'technical-design');
+  await skip(['phase'], 'technical-design', 'coding');
+  assert.equal((await startCycle(f.store, { ...actor, cause: 'Coding without a design' })).reset, true);
+});
+
+test('T-264 every rule that a check asks for can be overridden', async () => {
+  const names = new Set();
+  // These protect facts and the limits of others. An override of them has no effect.
+  const FIXED = ['external-permission', 'publication-destination', 'staging-execution-policy', 'checker'];
+  for (const file of (await fs.readdir('src')).filter(file => file.endsWith('.mjs'))) {
+    const source = await fs.readFile(path.join('src', file), 'utf8');
+    for (const [, name] of source.matchAll(/(?:\b(?:rule|report|waive)\(\s*|applicableOverride\([^,]+(?:\([^)]*\))?,\s*|\brule: )['`]([a-z][\w-]*:?)/gu)) names.add(name);
+  }
+  for (const operation of ['push', 'merge', 'auto-merge', 'policy-bypass', 'dev-authorization', 'staging-authorization',
+    'out-of-scope-execution', 'out-of-scope-documentation']) names.add(operation);
+  for (const name of FIXED) assert.ok(names.delete(name), name);
+  assert.deepEqual([...names].filter(name => !name.endsWith(':')).sort(), [...OVERRIDE_RULES].sort());
+  assert.deepEqual([...names].filter(name => name.endsWith(':')).sort(), OVERRIDE_RULE_FAMILIES.map(name => `${name}:`).sort());
+});
+
+test('T-265 restoring a work item keeps passed tests while other tools run', async t => {
+  const f = await coding(await fixture(t));
+  f.clock.now = Date.now;
+  const host = play(f, 'copilot');
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const { cycle } = await startCycle(f.store, { ...actor, cause: 'Validate the candidate' });
+  await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local' && item.checkpoint === 'pre-review'));
+  await completeReview(f, cycle);
+  const kept = async message => {
+    const { records, checkpoint, assurancePending } = await f.store.load(f.workItemId);
+    const now = currentCycle(records, checkpoint);
+    assert.deepEqual([now.id, Boolean(now.assuranceInvalidated), Boolean(now.reviewRef), assurancePending], [cycle.id, false, true, false], message);
+    assert.ok(Object.keys(now.results).length > 0, message);
+    assert.deepEqual(now.results, results, message);
+  };
+  const { records, checkpoint } = await f.store.load(f.workItemId);
+  const { results } = currentCycle(records, checkpoint);
+  const restore = () => resume(f.store, { cwd: f.repo, ...actor });
+  const read = () => host.shell('postToolUse', 'git status');
+
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  t.after(() => other.kill());
+  const byOther = async file => {
+    const marker = await readJson(file);
+    for (const item of [marker, ...(marker.obligations ?? [])]) if (item.owner) item.owner.pid = other.pid;
+    await writeJson(file, marker);
+  };
+
+  // A tool ends while another process restores the work item. Its hook waits.
+  const token = await f.store.beginRecovery(f.workItemId);
+  await byOther(f.store.recoveryPath(f.workItemId));
+  const [message] = await Promise.all([read(), pause(700).then(() => f.store.completeRecovery(f.workItemId, token))]);
+  assert.equal(message, '');
+  await kept('The hook must wait for the other process');
+
+  // The work item is restored while the hook of a tool still runs in another process.
+  const running = await f.store.markAssurancePending(f.workItemId, 'Recheck candidate after postToolUse:bash');
+  await byOther(f.store.assurancePath(f.workItemId));
+  await restore();
+  assert.deepEqual((await readJson(f.store.assurancePath(f.workItemId))).obligations.map(item => item.token), [running]);
+  await f.store.clearAssurancePending(f.workItemId, running);
+  await kept('The running hook settles its own recheck');
+
+  // The user stopped the command that restored the work item, so nobody finishes it.
+  await f.store.beginRecovery(f.workItemId);
+  assert.match(await read(), /not restored yet\. Previous results are kept\. Run sdlc resume/u);
+  await restore();
+  await kept('An unfinished recheck of unchanged files');
+
+  // The real programs side by side.
+  const hook = () => cli(f, ['hook', 'postToolUse', '--home', f.home], { sessionId: f.sessionId, cwd: f.repo,
+    toolName: 'bash', toolArgs: { command: 'git status' }, toolResult: { resultType: 'success', textResultForLlm: '' } });
+  const outcomes = await Promise.all([hook(), cli(f, ['resume', '--home', f.home, '--work-item', f.workItemId]), hook(), hook()]);
+  for (const { code, json, stderr } of outcomes) assert.deepEqual([code, json?.additionalContext], [0, undefined], stderr);
+  await kept('Real processes');
+
+  // A changed file still starts over.
+  await fs.writeFile(path.join(f.repo, 'changed.mjs'), 'export const changed = true;\n');
+  assert.match(await read(), /tests reset to NotRun/u);
+});
+
+test('T-266 a commit without a recorded review result gives one reminder', async t => {
+  const f = await coding(await fixture(t));
+  const host = play(f, 'copilot');
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const commit = () => host.shell('postToolUse', 'git commit -m "Add the export"');
+  assert.equal(await commit(), '');
+  const { cycle } = await startCycle(f.store, { ...actor, cause: 'Validate the candidate' });
+  assert.equal(await commit(), '', 'The local tests come first');
+  await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local' && item.checkpoint === 'pre-review'));
+  assert.equal(await host.shell('postToolUse', 'git status'), '');
+  assert.match(await commit(), /No result of .*\/review is recorded.*ask the user .* review-result/u);
+  assert.equal(await host.shell('postToolUse', 'git push origin HEAD'), '', 'It says so once');
+
+  await fs.writeFile(path.join(f.repo, 'changed.mjs'), 'export const changed = true;\n');
+  const { cycle: next } = await startCycle(f.store, { ...actor, cause: 'Validate the changed candidate' });
+  assert.notEqual(next.id, cycle.id);
+  await recordFixtureTests(f.store, next, cycleTests(next).filter(item => item.environment === 'local' && item.checkpoint === 'pre-review'));
+  await completeReview(f, next);
+  assert.equal(await commit(), '', 'The result is recorded');
+});

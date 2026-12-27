@@ -149,11 +149,19 @@ otherwise falls back to the session's own:
 | not set | not set | session model and effort |
 | rejected, or effort rejected | any | session model and effort, recorded as a fallback |
 
+- **Session model and effort.** Each CLI reports them in another way, so `sessionModel` of
+  its adapter supplies them. Before each command of an unattended session the hook stores
+  them in the session file as `hostModel`, because the user can change them at any time.
+  `prepare` passes them on as explicit values. Without them, a CLI may choose a smaller model
+  for a sub-agent.
+- **Model that ran.** `ranModel` of the adapter reads it from the CLI's records, not from
+  the reviewer's text. It becomes `actualModel` in the review. If it is not the planned one,
+  it is also the effective model.
 - An invalid value falls back at once, and the start message says so. If the agent CLI
   refuses a valid one for a reviewer, one retry is allowed, only after an observed
   refusal of exactly that invocation.
-- On a fallback, the parent session's model is passed explicitly if it is known and
-  was not itself refused.
+- On a fallback, the session's model is passed explicitly if it is known and was not
+  itself refused.
 - The record separates requested from effective values. `modelConfirmed` is true
   only if the CLI accepted an explicit model or reported which one ran. What the
   reviewer says about itself is not evidence.
@@ -182,9 +190,17 @@ R1 to R4 also run during Coding, for a specification that changed there
    `postToolUse` hook compares the prompt, reviewer, model and effort with the
    prepared attempt and saves the verdict that it sees. A review in the background
    is matched through its handle when the agent collects it.
+   `reviewDispatchMismatch()` names what differs. The hook tells the agent at once, and
+   `finalize` repeats it, so that a lost answer has a visible cause.
 3. **`finalize`** closes the attempt with `Passed`, `ChangesRequired` or `Blocked`.
-   It refuses a verdict that the hook did not see, changed input, a superseded
-   attempt, and a pass with findings.
+   It refuses a verdict that the hook did not see, a superseded attempt, a pass for
+   changed input, and a pass with findings. It takes model, effort and fallback from the
+   observation if the agent leaves them out.
+
+**Findings of an earlier version.** Agents often correct a finding before they record it.
+Observed findings therefore count although the documents or the code have changed. They
+approve nothing, and the next focused review covers the correction. The rejected
+alternative, `STALE`, threw away correct findings and needed one more review.
 
 The latest finalized attempt counts. A newer `ChangesRequired` or `Blocked` cancels
 an earlier pass, and any pending approval built on it, even if nothing changed.
@@ -202,7 +218,7 @@ documents.
 
 The reviewer reads the snapshots, not the working files, and returns `Blocked` if
 it cannot. `finalize`, and later the approval, compute the set again. An edit, a new
-registration, even of identical content, or a new member repository makes the review
+registration, even of identical content, or a new member repository makes a pass
 stale.
 
 ### 3.4 Full and focused
@@ -506,8 +522,8 @@ guidance stays short.
 | FR-220 | 2 | T-220, T-225, T-227, T-229, T-240, T-242 |
 | FR-221 | 3 | T-222, T-226, T-229, T-240 |
 | FR-222 | 3 | T-223, T-226, T-229, T-240 |
-| FR-223 | 2.4 | T-221, T-229 |
-| FR-224 | 3, 5 | T-222, T-223, T-224, T-225, T-228, T-229, T-240 |
+| FR-223 | 2.4 | T-221, T-229, T-240, T-262 |
+| FR-224 | 3, 5 | T-222, T-223, T-224, T-225, T-228, T-229, T-240, T-262 |
 | FR-225 | 2, 10, 11 | T-226, T-227, T-228, T-229, T-237, T-238, T-240, T-242 |
 | FR-226 | 3.5 | T-226, T-230 |
 | FR-227 | 8 | T-228, T-230, T-233, T-237, T-239, T-240 |

@@ -220,10 +220,10 @@ async function reviewFixture(t, command = '/sdlc-unattended') {
     reviewer: { agentType: 'code-reviewer', rationale: 'Reads the frozen snapshot' }, ...extra });
   f.input = (attempt, extra) => ({ description: 'Independent review', subagent_type: 'code-reviewer',
     prompt: attempt.dispatchPlan.prompt, ...extra });
-  f.finalize = (attempt, { status: outcome = 'Passed', findingsCount = 0, model = 'session-default', effort = 'session-default',
-    modelConfirmed = false, fallbackUsed = false, ...extra } = {}, options) =>
+  // What the agent leaves out about the model, the framework fills in.
+  f.finalize = (attempt, { status: outcome = 'Passed', findingsCount = 0, model, effort, ...extra } = {}, options) =>
     finalizeDocReview(f.store, { ...actor, attemptId: attempt.attemptId, status: outcome, findingsCount, summary: 'Verdict',
-      effectiveModel: model, effectiveReasoningEffort: effort, modelConfirmed, fallbackUsed, ...extra }, options);
+      ...(model ? { effectiveModel: model } : {}), ...(effort ? { effectiveReasoningEffort: effort } : {}), ...extra }, options);
   return f;
 }
 const PASSED = JSON.stringify({ verdict: 'Passed', findingsCount: 0, findings: [] });
@@ -255,7 +255,7 @@ test('T-246 a Claude Code reviewer gives the same record however it delivers its
     const attempt = await f.prepare();
     await report(attempt);
     const result = await f.finalize(attempt);
-    assert.deepEqual([result.status, result.effectiveModel], ['Passed', 'session-default']);
+    assert.deepEqual([result.status, result.effectiveModel, result.actualModel], ['Passed', 'claude-opus-5-6', 'claude-opus-5-6']);
   };
   await t.test('it runs in the background', passesWith(async attempt => {
     await f.tool('postToolUse', 'Agent', f.input(attempt, background), launched('b1'));

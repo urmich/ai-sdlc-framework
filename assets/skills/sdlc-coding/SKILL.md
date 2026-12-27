@@ -47,7 +47,10 @@ publication or DEV using conventional professional terminology. A digest of the 
 Plan that differs only because of recorded test results is expected and needs no fix.
 Resolve blocking findings through Coding; every resulting fix restarts unit-first
 local validation and `{{REVIEW_COMMAND}}`. Apply its outcome only through
-a captured receipt-bound `review-result` decision. A clean result also records
+a captured receipt-bound `review-result` decision. End the message that reports a clean
+result with the question if the review is complete, before any commit, push or
+deployment. Record the answer at once, also if it just goes on, for example with
+"Commit it". A clean result also records
 Review completion; the same response may grant candidate/cycle/configuration/
 target-bound DEV authorization. Before each remote
 operation check external access, push authority, implicit pipeline stages and

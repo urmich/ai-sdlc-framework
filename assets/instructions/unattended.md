@@ -27,11 +27,12 @@ A request to open a draft PR includes the local commits and the push of the new
 feature branch that it needs, to the remote of this checkout. You choose the branch
 name. The target is the branch the prompt names, or else the default branch.
 
-- Record a push, DEV authorization or publication with `sdlc decision apply`, that
-  `receiptId` and the complete message, including `/sdlc-unattended` if it starts
-  with the command. One receipt can carry several decisions if each has its own exact
-  `scope`. After a fix, record them again for the new reviewed candidate, changing
-  only the values that identify it.
+- Record a DEV authorization with `sdlc decision apply`, that `receiptId` and the
+  complete message, including `/sdlc-unattended` if it starts with the command. One
+  receipt can carry several decisions if each has its own exact `scope`. After a fix,
+  record them again for the new reviewed candidate, changing only the values that
+  identify it. A push and a pull request can be recorded only if a provider adapter has
+  observed the hosted repository. Without one, the message itself is the permission.
 - When a permission is missing, finish the work that is allowed, stop there and
   report what is missing. Never infer it.
 - Never merge, enable auto-merge, promote a draft, bypass a policy or deploy to
@@ -90,16 +91,18 @@ the same role with its own `artifactId`.
    for reviewers externally. If none qualifies, report the review as blocked.
    Never review your own work instead.
 2. **Prepare.** Run `sdlc doc-review prepare` or `sdlc candidate-review prepare`
-   with the reviewer, why it fits and, if known, `parentSessionModel`.
+   with the reviewer and why it fits.
 3. **Dispatch.** Pass the complete `dispatchPlan.prompt` unchanged; it already
-   carries the scope and inputs. Use the model and effort the plan reports. If
-   the host rejects them, use the reported fallback once. The reviewer returns
-   one JSON object with `verdict`, `findingsCount` and actionable findings.
-{{REVIEWER_NOTE}}4. **Finalize.** Record the matching observed verdict, count, model and effort
-   with `sdlc doc-review finalize` or `sdlc candidate-review finalize`. Without a
-   model override, record the model the host reported with `modelConfirmed: true`.
-   If it reported none, use `session-default` and `modelConfirmed: false`. An
-   acknowledgment or a claim by the reviewer is not a result.
+   carries the scope and inputs. Always pass `dispatchModel` and
+   `dispatchReasoningEffort` of the plan too, unless they are null. They are those of this
+   session or the ones that the user chose. If the host rejects them, use the reported
+   fallback once. The reviewer returns one JSON object with `verdict`, `findingsCount` and
+   actionable findings. If a hook then says that the result does not count, start the
+   reviewer again as it says.
+{{REVIEWER_NOTE}}4. **Finalize.** Record the observed verdict and count at once, before you fix anything,
+   with `sdlc doc-review finalize` or `sdlc candidate-review finalize`. The framework saw
+   which model and effort ran and adds them. An acknowledgment or a claim by the reviewer
+   is not a result.
 5. **Fix findings.** Then prepare the next review. `prepare` decides what it covers
    and returns `passKind`:
 
@@ -130,13 +133,12 @@ the rest of the command ASCII and double any apostrophe. In Windows PowerShell
 - If a registered specification must change, give the reason in that document and
   register it again. Review each changed document on its own, then all three with
   `--scope final-3doc`, because a change of meaning in a specification has no
-  reliable blast radius, including at least callers, callees, configuration, code that
-  shares the same data, files or settings, and the user flows that run through them.
-  Then repeat the local tests. Name the change in the
+  reliable blast radius. Then repeat the local tests. Name the change in the
   draft PR. Recording test results in the Test Plan is not such a change.
 - Keep the candidate frozen from the last local test to the end of the Review.
-  The first candidate review covers what was created, changed or deleted, everything
-  that depends on it and the user flows that run through it, not the whole code base.
+  The first candidate review covers what was created, changed or deleted and its blast
+  radius, not the whole code base: at least callers, callees, configuration, code that
+  shares the same data, files or settings, and the user flows that run through them.
   Later ones cover only the fixes and what they touch.
 
 ## 6. Runtime test
@@ -159,9 +161,11 @@ the first way that gives an equal test:
    the program if it needs no middleware. If this test is equal, or the repository names no
    remote environment, it is enough. Then do not test remotely.
 2. **Hybrid.** The candidate runs here and uses only the missing part, for example the
-   database, from a development, test or staging environment. Nothing is deployed there.
+   database or a web server, from a development, test or staging environment. Nothing is deployed
+   there. Reading its data over the network for the test is allowed even if the data must not be
+   copied: do not save it on this computer.
 3. **Remote.** Deploy the candidate to such an environment, because neither of the two is
-   possible.
+   possible. Putting it into a temporary folder there is a deployment too.
 
 If none of them is possible, use the closest local test and say what differs. Many projects
 have nothing that can run. Then plan no such case, say so in the Test Plan and go on.
@@ -204,13 +208,14 @@ Then test the reviewed candidate. All cases are one attempt with one report at i
 4. For the DEV case record `dev-authorization` with the launch prompt. Deploy the
    candidate directly, check that this version is running, and test it. Recording a
    pass in DEV needs a supported evidence adapter. Without one, give the result in the
-   reason of the attempt.
-5. Always clean up what the test created, such as test data, also after a blocked or
-   partial setup, and nothing else. Do not restore an earlier version in a shared
+   reason of the attempt, and say there that the framework could not confirm it.
+5. Always clean up what the test created, such as test data, temporary folders and backups,
+   also after a blocked or partial setup, and nothing else. Do not restore an earlier version in a shared
    environment, because it could replace the work of others. Say in the draft that the
    candidate is still deployed there. Verify the cleanup.
-6. Report the attempt with `cleanup.settles` set to the preparation's ID. For a hybrid or
-   remote test, the reason says why a local one was not equal. If a report
+6. Report the attempt with `cleanup.settles` set to the preparation's ID. The reason always
+   names the way: local, hybrid or remote. For a hybrid or remote test it also says why the
+   ways before it were not possible. If a report
    returns `unresolvedCleanupReportId`, carry it along; clear it only with
    `cleanup.resolves`, `status: "Passed"` and no `attempt`, in the member that owns it,
    after verifying the removal.

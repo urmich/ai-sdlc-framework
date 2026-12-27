@@ -275,7 +275,8 @@ const DESIGN = '# Technical Design\n\n## Components\n\nCore component satisfies 
 function steps(f, receipt, input, { configDigest = digest('fixture'), provider } = {}) {
   const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
   const reviews = [];
-  const review = async (scope, role, findings = [], blocked) => {
+  // `meanwhile` is what the agent does between the reviewer's answer and its record.
+  const review = async (scope, role, findings = [], blocked, meanwhile) => {
     const attempt = await prepareDocReview(f.store, { ...actor, scope, ...(role ? { role } : {}),
       ...(scope === 'candidate' ? { reviewer: { agentType: 'code-review', rationale: 'Reviews code against specifications' } } : {}) });
     reviews.push(`${role ?? scope}:${attempt.passKind}`);
@@ -283,6 +284,7 @@ function steps(f, receipt, input, { configDigest = digest('fixture'), provider }
     await handleHook(f.store, 'postToolUse', { sessionId: f.sessionId, cwd: f.repo, toolName: 'task',
       toolArgs: { agent_type: 'code-review', prompt: attempt.dispatchPlan.prompt },
       toolResult: { verdict, findingsCount: findings.length, findings } });
+    await meanwhile?.();
     await finalizeDocReview(f.store, { ...actor, attemptId: attempt.attemptId, status: verdict,
       findingsCount: findings.length, summary: blocked ?? 'Fixture review', effectiveModel: 'session-default',
       effectiveReasoningEffort: 'session-default', modelConfirmed: false, fallbackUsed: false });
@@ -853,17 +855,22 @@ test('T-261 the reviews of a work item come to an end', async t => {
   await commit('Add the core component');
   await validate('First candidate');
   reviews.length = 0;
-  const code = await review('candidate', undefined, ['Empty input is not rejected']);
+  let reviewed;
+  const fix = async name => {
+    reviewed = await f.runGit('rev-parse', 'HEAD');
+    await fs.writeFile(path.join(f.repo, 'core.txt'), `core fix ${name}\n`);
+    await commit(`Fix ${name}`);
+    await validate(`Fix ${name}`);
+  };
+  // An agent that fixes a finding before it records it loses neither the finding nor the fix.
+  const code = await review('candidate', undefined, ['Empty input is not rejected'], undefined, () => fix('first'));
   assert.match(code.dispatchPlan.prompt, /extensive review of what the frozen candidate created, changed or deleted, everything that depends on it, and the user flows/u);
   assert.match(code.dispatchPlan.prompt, /blast radius, including at least callers, callees, configuration, code that shares the same data, files or settings, and the user flows that run through them/u);
   assert.match(code.dispatchPlan.prompt, codeRating);
-  for (const [index, findings] of [['The new check rejects a blank'], []].entries()) {
-    const revision = await f.runGit('rev-parse', 'HEAD');
-    await fs.writeFile(path.join(f.repo, 'core.txt'), `core fix ${index}\n`);
-    await commit(`Fix ${index}`);
-    await validate(`Fix ${index}`);
+  for (const findings of [['The new check rejects a blank'], []]) {
+    if (!findings.length) await fix('second');
     const focused = await review('candidate', undefined, findings);
-    assert.deepEqual(focused.reviewedRevisions, [{ repositoryId: 'primary', revision }]);
+    assert.deepEqual(focused.reviewedRevisions, [{ repositoryId: 'primary', revision: reviewed }]);
     assert.doesNotMatch(focused.dispatchPlan.prompt, /Rate your review/u);
   }
   assert.deepEqual(reviews, ['candidate:full', 'candidate:focused', 'candidate:focused']);

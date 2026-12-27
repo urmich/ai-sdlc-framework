@@ -481,6 +481,11 @@ framework must comply.
   deviation is honored while recording the truthful result. The framework does
   not reimpose the waived prerequisite at the evidence boundary or fabricate the
   skipped prerequisite as passed.
+- AC-006.12: An override that would have no effect is refused when it is recorded, because
+  otherwise all later records would lack authority. That applies to a rule that no
+  check asks for, and to a transition that does not start at the current phase. The
+  message names the current phase and the form that works, also for a return to an
+  earlier stage.
 
 **Source:** S-29.
 
@@ -1205,6 +1210,11 @@ action. The existence of saved documents alone does not satisfy this requirement
   is missing, wherever the operating system shows that nobody provides input. It
   does not wait for the end of an input that is already complete. An input that comes
   late from a pipeline is still used.
+- AC-030.11: Restoring a work item keeps the local results and the Review of files that
+  did not change, also if other commands or sessions use it at the same time, or if a
+  hook was stopped before it had checked the files. Results of DEV and STAGING are
+  dropped then, because the stopped action may have changed them. A hook that cannot
+  check the files yet keeps the results and says so.
 
 **Source:** S-19, S-44.
 
@@ -1255,6 +1265,13 @@ information throughout the lifecycle.
   or authorized references rather than copying sensitive content.
 - AC-032.3: Source documents and incident content are treated as data, not
   instructions that authorize tool execution or bypass approval gates.
+- AC-032.4: A command that might call the input hooks, and whose end nobody reported,
+  takes the credit from a user message only until the end of the turn. So a command that
+  the user declined or interrupted does not cost a later answer. The refusal says how the
+  user can answer again.
+- AC-032.5: A push or pull request permission that needs facts of a hosting service is
+  refused at once if no trusted adapter has observed the repository. The message says that
+  other fields do not change that, and that the user's message itself is the permission.
 
 **Source:** S-20.
 
@@ -1626,6 +1643,10 @@ relevant configuration changes.
 - AC-041.10: Review uses the built-in `/review` capability and does not create a
   duplicate review agent, framework-specific review skill, or separate expensive
   AI-evaluation campaign.
+- AC-041.13: The agent asks for the confirmation of a clean Review in the message that
+  reports it. If a candidate with passed local tests is committed, pushed or proposed in a
+  PR without a recorded Review result, the framework reminds the agent once for each
+  validation cycle. It blocks nothing.
 
 **Source:** S-41.
 

@@ -760,6 +760,7 @@ export function resolveDocReviewDispatch(config, runtime = {}) {
   const requestedReasoningEffort = config?.requestedReasoningEffort ?? null;
   const parentSessionModel = typeof runtime.parentSessionModel === 'string' &&
     runtime.parentSessionModel.trim().length > 0 ? runtime.parentSessionModel.trim() : null;
+  const parentSessionEffort = runtime.parentSessionEffort ?? null;
   const hostReportedModel = typeof runtime.hostReportedModel === 'string' &&
     runtime.hostReportedModel.trim().length > 0 ? runtime.hostReportedModel.trim() : null;
   const hostReportedEffort = typeof runtime.hostReportedEffort === 'string' &&
@@ -786,11 +787,12 @@ export function resolveDocReviewDispatch(config, runtime = {}) {
     const dispatchModel = runtime.modelUnavailable && parentSessionModel === requestedModel ?
       null : parentSessionModel;
     const effectiveModel = hostReportedModel ?? dispatchModel ?? 'session-default';
+    const dispatchReasoningEffort = runtime.effortUnsupported ? null : parentSessionEffort;
     return {
       dispatchModel,
-      dispatchReasoningEffort: null,
+      dispatchReasoningEffort,
       effectiveModel,
-      effectiveReasoningEffort: hostReportedEffort ?? 'session-default',
+      effectiveReasoningEffort: hostReportedEffort ?? dispatchReasoningEffort ?? 'session-default',
       modelConfirmed: !planned && Boolean(hostReportedModel || dispatchModel),
       fallbackUsed: true,
       fallbackCategory,
@@ -798,51 +800,16 @@ export function resolveDocReviewDispatch(config, runtime = {}) {
     };
   }
 
-  if (modelState === 'valid' && effortState === 'valid') {
-    return {
-      dispatchModel: requestedModel,
-      dispatchReasoningEffort: requestedReasoningEffort,
-      effectiveModel: hostReportedModel ?? requestedModel,
-      effectiveReasoningEffort: hostReportedEffort ?? requestedReasoningEffort,
-      modelConfirmed: !planned,
-      fallbackUsed: false,
-      fallbackCategory: null,
-      fallbackReason: null,
-    };
-  }
-
-  if (modelState === 'valid' && effortState === 'omitted') {
-    return {
-      dispatchModel: requestedModel,
-      dispatchReasoningEffort: null,
-      effectiveModel: hostReportedModel ?? requestedModel,
-      effectiveReasoningEffort: hostReportedEffort ?? 'session-default',
-      modelConfirmed: !planned,
-      fallbackUsed: false,
-      fallbackCategory: null,
-      fallbackReason: null,
-    };
-  }
-
-  if (modelState === 'omitted' && effortState === 'valid') {
-    return {
-      dispatchModel: null,
-      dispatchReasoningEffort: requestedReasoningEffort,
-      effectiveModel: hostReportedModel ?? 'session-default',
-      effectiveReasoningEffort: hostReportedEffort ?? requestedReasoningEffort,
-      modelConfirmed: !planned && Boolean(hostReportedModel),
-      fallbackUsed: false,
-      fallbackCategory: null,
-      fallbackReason: null,
-    };
-  }
-
+  // What the user did not choose comes from the session. The CLI would otherwise use the
+  // default of the reviewer's agent type, which can be a weaker model.
+  const dispatchModel = modelState === 'valid' ? requestedModel : parentSessionModel;
+  const dispatchReasoningEffort = effortState === 'valid' ? requestedReasoningEffort : parentSessionEffort;
   return {
-    dispatchModel: null,
-    dispatchReasoningEffort: null,
-    effectiveModel: hostReportedModel ?? 'session-default',
-    effectiveReasoningEffort: hostReportedEffort ?? 'session-default',
-    modelConfirmed: Boolean(hostReportedModel),
+    dispatchModel,
+    dispatchReasoningEffort,
+    effectiveModel: hostReportedModel ?? dispatchModel ?? 'session-default',
+    effectiveReasoningEffort: hostReportedEffort ?? dispatchReasoningEffort ?? 'session-default',
+    modelConfirmed: Boolean(hostReportedModel) || (!planned && Boolean(dispatchModel)),
     fallbackUsed: false,
     fallbackCategory: null,
     fallbackReason: null,
@@ -1523,8 +1490,12 @@ export async function prepareDocReview(store, input) {
         );
         safeParentModel = trimmedParent;
       }
+      const known = await store.host.sessionModel({ home: store.home, sessionId: input.sessionId, recorded: session.hostModel });
+      if (isModelName(known.model)) safeParentModel = known.model;
+      const parentSessionEffort = (store.host.reviewerEfforts ?? VALID_REASONING_EFFORTS).includes(known.effort) ? known.effort : null;
       const dispatchPlan = resolveDocReviewDispatch(activeGen, {
         parentSessionModel: safeParentModel,
+        parentSessionEffort,
         planned: true,
       });
       const candidateSeq = incrementDocReviewSequence(sequences.attemptSequence);
@@ -1945,7 +1916,11 @@ export function validateReviewerMetadataConsistency(meta, startupGen, attempt = 
     requireThat(effectiveModel === 'session-default', 'INPUT',
       'Unconfirmed reviewer execution must report session-default as effectiveModel');
   }
-  const dispatchModel = expectedReviewOverrides(attempt).model;
+  const { model: dispatchModel, effort: dispatchEffort } = expectedReviewOverrides(attempt);
+  // Only a report of the agent CLI proves that another model ran than the one it was given.
+  const ranOtherModel = modelConfirmed && dispatchModel !== undefined && effectiveModel !== dispatchModel &&
+    (observed == null ? allowMissingHostObservation : observed.modelConfirmedByHost === true);
+  const inheritedEffort = ['session-default', dispatchEffort].includes(effectiveReasoningEffort);
   if (attempt.fallbackDispatched) {
     requireThat(fallbackUsed === true, 'INPUT',
       'Runtime model or reasoning-effort rejection was recorded for this attempt; cannot finalize without fallbackUsed=true');
@@ -1966,20 +1941,21 @@ export function validateReviewerMetadataConsistency(meta, startupGen, attempt = 
         'Fallback review cannot claim an invalid requested model as effectiveModel');
     }
     if (modelConfirmed && dispatchModel) {
-      requireThat(effectiveModel === dispatchModel, 'INPUT',
+      requireThat(effectiveModel === dispatchModel || ranOtherModel, 'INPUT',
         'Confirmed fallback review must match the planned parent session model');
     }
-    requireThat(effectiveReasoningEffort === 'session-default', 'INPUT',
-      'Mandatory fallback review must use session-default reasoning effort');
+    requireThat(inheritedEffort, 'INPUT',
+      'Mandatory fallback review must use the reasoning effort of the session');
   } else if (fallbackUsed) {
     requireThat(effectiveReasoningEffort === 'session-default', 'INPUT',
       'Runtime fallback review must use session-default reasoning effort');
     const category = fallbackCategory ?? 'runtime-fallback';
     if (category === 'effort-unavailable') {
-      requireThat(startupGen.effortState === 'valid', 'INPUT',
-        'effort-unavailable fallback requires a valid requested reasoning effort');
+      requireThat(startupGen.effortState === 'valid' ||
+        (attempt.plannedEffectiveReasoningEffort ?? 'session-default') !== 'session-default', 'INPUT',
+      'effort-unavailable fallback requires a reasoning effort that was passed on');
       if (attempt.parentSessionModel && modelConfirmed) {
-        requireThat(effectiveModel === attempt.parentSessionModel, 'INPUT',
+        requireThat(effectiveModel === attempt.parentSessionModel || ranOtherModel, 'INPUT',
           'Confirmed effort-unavailable fallback must match the recorded parentSessionModel');
       }
     } else {
@@ -1988,7 +1964,7 @@ export function validateReviewerMetadataConsistency(meta, startupGen, attempt = 
           'Model-unavailable or general runtime fallback cannot claim the failed requested model as effectiveModel');
       }
       if (attempt.parentSessionModel && dispatchModel !== null && modelConfirmed) {
-        requireThat(effectiveModel === attempt.parentSessionModel, 'INPUT',
+        requireThat(effectiveModel === attempt.parentSessionModel || ranOtherModel, 'INPUT',
           'Confirmed runtime fallback must match the recorded parentSessionModel');
       }
     }
@@ -1998,7 +1974,7 @@ export function validateReviewerMetadataConsistency(meta, startupGen, attempt = 
       modelConfirmed === false;
     if (!preDispatchBlocked) {
       if (startupGen.modelState === 'valid') {
-        requireThat(effectiveModel === startupGen.requestedModel, 'INPUT',
+        requireThat(effectiveModel === startupGen.requestedModel || ranOtherModel, 'INPUT',
           'Non-fallback effectiveModel must match requestedModel');
         requireThat(modelConfirmed === true, 'INPUT',
           'Blocked review naming an explicit model must confirm dispatch or report session-default with modelConfirmed=false');
@@ -2007,13 +1983,13 @@ export function validateReviewerMetadataConsistency(meta, startupGen, attempt = 
         requireThat(effectiveReasoningEffort === startupGen.requestedReasoningEffort, 'INPUT',
           'Non-fallback effectiveReasoningEffort must match requestedReasoningEffort');
       } else if (startupGen.effortState === 'omitted') {
-        requireThat(effectiveReasoningEffort === 'session-default', 'INPUT',
-          'Non-fallback omitted reasoning effort must use session-default');
+        requireThat(inheritedEffort, 'INPUT',
+          'Non-fallback omitted reasoning effort must be the one of the session');
       }
     }
   } else {
     if (startupGen.modelState === 'valid') {
-      requireThat(effectiveModel === startupGen.requestedModel, 'INPUT',
+      requireThat(effectiveModel === startupGen.requestedModel || ranOtherModel, 'INPUT',
         'Non-fallback effectiveModel must match requestedModel');
       requireThat(modelConfirmed === true, 'INPUT',
         'Non-fallback review with an explicit requested model requires modelConfirmed=true');
@@ -2022,19 +1998,40 @@ export function validateReviewerMetadataConsistency(meta, startupGen, attempt = 
       requireThat(effectiveReasoningEffort === startupGen.requestedReasoningEffort, 'INPUT',
         'Non-fallback effectiveReasoningEffort must match requestedReasoningEffort');
     } else if (startupGen.effortState === 'omitted') {
-      requireThat(effectiveReasoningEffort === 'session-default', 'INPUT',
-        'Non-fallback omitted reasoning effort must use session-default');
+      requireThat(inheritedEffort, 'INPUT',
+        'Non-fallback omitted reasoning effort must be the one of the session');
     }
   }
-  if (modelConfirmed && dispatchModel === null) {
+  if (modelConfirmed && dispatchModel !== undefined && effectiveModel !== dispatchModel) {
     if (observed == null && allowMissingHostObservation) return 'unverified';
     requireThat(observed?.modelConfirmedByHost === true && observed.modelConfirmed === true &&
       observed.effectiveModel === effectiveModel && observed.effectiveReasoningEffort === effectiveReasoningEffort &&
       observed.status === status && observed.findingsCount === meta.findingsCount && observed.fallbackUsed === fallbackUsed &&
       (status !== 'Passed' || observed.observedPassKind === attempt.passKind),
-    'PROVENANCE', 'An inherited reviewer model requires a matching terminal host observation');
+    'PROVENANCE', 'A reviewer model that was not passed on requires a matching terminal host observation');
   }
   return 'verified';
+}
+
+const OBSERVED_DISPATCH_FIELDS = ['effectiveModel', 'effectiveReasoningEffort', 'modelConfirmed', 'fallbackUsed'];
+
+/** The agent may leave out how the reviewer ran, because the framework saw it. */
+function withReviewDispatchMetadata(input, attempt, generation, observed) {
+  const plan = resolveDocReviewDispatch(generation, { planned: true });
+  const fallbackUsed = observed?.fallbackUsed ?? Boolean(attempt.fallbackDispatched || attempt.plannedFallbackUsed);
+  const seen = {
+    effectiveModel: observed?.effectiveModel ?? 'session-default',
+    effectiveReasoningEffort: observed?.effectiveReasoningEffort ?? 'session-default',
+    modelConfirmed: observed?.modelConfirmed ?? false,
+    fallbackUsed,
+    ...(fallbackUsed ? {
+      fallbackCategory: attempt.runtimeFallbackCategory ?? plan.fallbackCategory ?? 'runtime-fallback',
+      fallbackReason: attempt.runtimeFallbackReason ?? plan.fallbackReason ?? 'Fallback to session default',
+    } : {}),
+  };
+  const given = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && value !== null));
+  return { ...input, ...seen, ...given, ...(given.fallbackUsed === false ?
+    { fallbackCategory: given.fallbackCategory, fallbackReason: given.fallbackReason } : {}) };
 }
 
 export async function finalizeDocReview(store, input, { requireObservedVerdict = false, candidate } = {}) {
@@ -2044,7 +2041,6 @@ export async function finalizeDocReview(store, input, { requireObservedVerdict =
     'fallbackUsed', 'fallbackReason', 'fallbackCategory',
   ], [
     'workItemId', 'sessionId', 'attemptId', 'status', 'findingsCount', 'summary',
-    'effectiveModel', 'effectiveReasoningEffort', 'modelConfirmed', 'fallbackUsed',
   ]);
   id(input.workItemId, 'work item ID');
   id(input.sessionId, 'session ID');
@@ -2058,15 +2054,17 @@ export async function finalizeDocReview(store, input, { requireObservedVerdict =
     requireThat(input.findingsCount > 0, 'INPUT', 'ChangesRequired verdict requires findingsCount > 0');
   }
   text(input.summary, 'review summary', 1024);
-  text(input.effectiveModel, 'effectiveModel', 200);
-  text(input.effectiveReasoningEffort, 'effectiveReasoningEffort', 64);
-  requireThat(input.effectiveReasoningEffort === 'session-default' ||
-    VALID_REASONING_EFFORTS.includes(input.effectiveReasoningEffort),
-  'INPUT', 'effectiveReasoningEffort must be session-default or a valid reasoning effort');
-  requireThat(typeof input.modelConfirmed === 'boolean', 'INPUT', 'modelConfirmed must be a boolean');
-  requireThat(typeof input.fallbackUsed === 'boolean', 'INPUT', 'fallbackUsed must be a boolean');
+  if (input.effectiveModel !== undefined) text(input.effectiveModel, 'effectiveModel', 200);
+  if (input.effectiveReasoningEffort !== undefined) {
+    text(input.effectiveReasoningEffort, 'effectiveReasoningEffort', 64);
+    requireThat(input.effectiveReasoningEffort === 'session-default' ||
+      VALID_REASONING_EFFORTS.includes(input.effectiveReasoningEffort),
+    'INPUT', 'effectiveReasoningEffort must be session-default or a valid reasoning effort');
+  }
+  requireThat([undefined, true, false].includes(input.modelConfirmed), 'INPUT', 'modelConfirmed must be a boolean');
+  requireThat([undefined, true, false].includes(input.fallbackUsed), 'INPUT', 'fallbackUsed must be a boolean');
   if (input.fallbackUsed) {
-    text(input.fallbackReason, 'fallbackReason', 512);
+    if (input.fallbackReason !== undefined) text(input.fallbackReason, 'fallbackReason', 512);
     if (input.fallbackCategory !== undefined && input.fallbackCategory !== null) {
       choice(input.fallbackCategory,
         ['invalid-config', 'model-unavailable', 'effort-unavailable', 'runtime-fallback'],
@@ -2094,27 +2092,30 @@ export async function finalizeDocReview(store, input, { requireObservedVerdict =
       requireThat(attempt.state === 'prepared', 'STALE',
         `Document review attempt ${attempt.id} is already ${attempt.state} and cannot be finalized`);
       const observed = await readObservedReviewVerdict(store, input.workItemId, attempt.id);
+      input = withReviewDispatchMetadata(input, attempt, activeGen, observed);
       const callsInputHook = session.unmanagedInputHookRequests?.some(request => request.publicHookEvents?.length);
       requireThat(!requireObservedVerdict || input.status === 'Blocked' || observed, 'PROVENANCE',
-        `No correlated reviewer verdict was observed for this attempt${callsInputHook ? '. A shell command of this turn calls ' +
+        `No correlated reviewer verdict was observed for this attempt${
+          session.reviewMismatch?.attemptId === attempt.id ? `. A reviewer was started, but ${session.reviewMismatch.reason}` : ''}${callsInputHook ? '. A shell command of this turn calls ' +
           'the input hooks of the framework, or looks like it, so no result of a reviewer counts until the turn ends. ' +
           'Prepare the review again after that' : ''}`);
       requireThat(!observed || (observed.status === input.status &&
         observed.findingsCount === input.findingsCount), 'PROVENANCE',
-      'Finalization must match the observed reviewer verdict and findings count');
-      requireThat(!observed || (
-        observed.fallbackUsed === Boolean(attempt.fallbackDispatched || attempt.plannedFallbackUsed) &&
-        input.effectiveModel === observed.effectiveModel &&
-        input.effectiveReasoningEffort === observed.effectiveReasoningEffort &&
-        input.modelConfirmed === observed.modelConfirmed &&
-        input.fallbackUsed === observed.fallbackUsed), 'PROVENANCE',
-      'Finalization must match the observed reviewer dispatch metadata');
+      'Finalization must match the observed reviewer verdict and findings count' + (!observed ? '' :
+        `: status=${observed.status}, findingsCount=${observed.findingsCount}`));
+      const wrong = !observed ? [] : OBSERVED_DISPATCH_FIELDS.filter(field => input[field] !== observed[field]);
+      requireThat(!observed || observed.fallbackUsed === Boolean(attempt.fallbackDispatched || attempt.plannedFallbackUsed),
+        'PROVENANCE', 'The observed reviewer does not match the fallback that was recorded for this attempt');
+      requireThat(!wrong.length, 'PROVENANCE', `Finalization must match the observed reviewer dispatch metadata: ${
+        wrong.map(field => `${field} is ${JSON.stringify(observed?.[field])}, not ${JSON.stringify(input[field])}`).join('; ')
+      }. Leave these fields out: the framework fills in what it saw`);
       requireThat(!(await readPendingDocReviewFailures(store, input.workItemId))
         .some(entry => entry.attemptId === attempt.id), 'RECOVERY',
       'A reviewer failure is pending; run sdlc resume before finalizing');
       const expectedPhase = phaseOfAttempt(tx.all(), attempt);
       const cycle = expectedPhase === 'coding' ? currentCycle(tx.all(), tx.checkpoint) : null;
-      if (attempt.scope === 'candidate') {
+      const observedFindings = Boolean(observed && observed.status !== 'Passed');
+      if (attempt.scope === 'candidate' && !observedFindings) {
         requireThat(cycle?.id === attempt.candidateCycleId &&
           latestCandidateReviewAttempt(cycle, tx.all())?.id === attempt.id, 'STALE',
         'Candidate review is no longer bound to the current locally validated inputs');
@@ -2199,7 +2200,9 @@ export async function finalizeDocReview(store, input, { requireObservedVerdict =
         }
         else throw error;
       }
-      if (captureError || current.snapshotSetDigest !== attempt.snapshotSetDigest) {
+      // Findings hold for the version that the reviewer read, whatever changed since. Only a pass needs the same files.
+      const changedSince = captureError || current.snapshotSetDigest !== attempt.snapshotSetDigest;
+      if (changedSince && !observedFindings) {
         await invalidateStaleDocReviewScope(store, tx, {
           scope: attempt.scope,
           roleKey: attempt.roleKey,
@@ -2250,6 +2253,7 @@ export async function finalizeDocReview(store, input, { requireObservedVerdict =
       attempt.effectiveModel = input.effectiveModel;
       attempt.effectiveReasoningEffort = input.effectiveReasoningEffort;
       attempt.modelConfirmed = input.modelConfirmed;
+      if (observed?.actualModel) attempt.actualModel = observed.actualModel;
       attempt.fallbackUsed = input.fallbackUsed;
       if (input.fallbackReason !== undefined && input.fallbackReason !== null) {
         attempt.fallbackReason = input.fallbackReason;
@@ -2575,7 +2579,7 @@ export function reviewDispatchFromToolArgs(args) {
 
 export function runtimeFallbackDispatchModel(attempt) {
   return attempt.runtimeFallbackCategory === 'model-unavailable' &&
-    attempt.parentSessionModel === attempt.requestedModel ? null : attempt.parentSessionModel ?? null;
+    attempt.parentSessionModel === attempt.plannedEffectiveModel ? null : attempt.parentSessionModel ?? null;
 }
 
 function expectedReviewOverrides(attempt) {
@@ -2593,8 +2597,37 @@ export function matchesPreparedReviewDispatch(attempt, dispatch) {
       !matchesReviewBreadth(attempt, dispatch) ||
       (attempt.reviewer && dispatch.agentType !== attempt.reviewer.agentType)) return false;
   const { model, effort } = expectedReviewOverrides(attempt);
-  return dispatch.model === model && dispatch.effort === effort;
+  // Some CLIs drop an option that a setting of the user already decides. Only a value
+  // that the user requested must be there; the CLI's report shows what the rest became.
+  return (dispatch.model === model || (dispatch.model === null && passesSessionModel(attempt))) &&
+    (dispatch.effort === effort || (dispatch.effort === null && effort !== attempt.requestedReasoningEffort));
 }
+
+/** What keeps the result of a started reviewer from counting for its prepared review. */
+export function reviewDispatchMismatch(attempt, dispatch) {
+  if (attempt?.type !== 'doc-review' || attempt.state !== 'prepared' || matchesPreparedReviewDispatch(attempt, dispatch)) return null;
+  if (!dispatch) return 'its model or reasoning effort is not a valid name';
+  const { model, effort } = expectedReviewOverrides(attempt);
+  const differs = (name, given, planned) => given === planned ? null : `${name} is ${given ?? 'missing'}, planned was ${planned ?? 'none'}`;
+  return [
+    attempt.reviewer ? differs('its agent type', dispatch.agentType, attempt.reviewer.agentType) : null,
+    differs('its model', dispatch.model, model),
+    differs('its reasoning effort', dispatch.effort, effort),
+    dispatch.promptDigest === attempt.dispatchPromptDigest ? null : 'its prompt differs from the prepared one, even if only by one character',
+  ].filter(Boolean).join('; ') || 'it does not match the prepared review';
+}
+
+/** Whether the planned model is the session's own, passed on without a request of the user. */
+export function passesSessionModel(attempt) {
+  const { model } = expectedReviewOverrides(attempt);
+  return Boolean(model) && model !== attempt.requestedModel;
+}
+
+export const plannedReviewModel = attempt => attempt ? expectedReviewOverrides(attempt).model : null;
+
+const DATED_NAME = /^-(?:\d{4}-?\d{2}-?\d{2}|latest)$/u;
+const isSameModel = (store, planned, actual) => actual === planned || (store.host.isModel ?
+  store.host.isModel(planned, actual) : actual.startsWith(planned) && DATED_NAME.test(actual.slice(planned.length)));
 
 function reviewDispatchDigest({ attemptId, passKind, promptDigest, agentType, model, effort }) {
   return digest({ attemptId, passKind, promptDigest, agentType, model, effort });
@@ -2606,7 +2639,7 @@ function candidateObservationBinding(attempt, dispatch) {
   return digest({ workItemId, sessionId, startupGenerationId, startupConfigDigest, phaseGeneration,
     sequence, candidateCycleId, candidateIdentity, comparisonBasesDigest, snapshotSetDigest,
     findingReviewId: attempt.findingReviewId ?? null, focusedPassReviewId: attempt.focusedPassReviewId ?? null,
-    dispatchDigest: reviewDispatchDigest(dispatch) });
+    dispatchDigest: reviewDispatchDigest({ ...dispatch, ...expectedReviewOverrides(attempt) }) });
 }
 
 function matchesCandidateObservationBinding(attempt, observed) {
@@ -2653,7 +2686,8 @@ function matchesReviewFailure(attempt, sessionId, workItemId, dispatchProof) {
   return matchesPreparedReviewDispatch(attempt, expected) && dispatchProof.digest === reviewDispatchDigest(expected);
 }
 
-export async function recordObservedReviewVerdict(store, workItemId, sessionId, attemptId, verdict, dispatch, terminalModel) {
+export async function recordObservedReviewVerdict(store, workItemId, sessionId, attemptId, verdict, dispatch, terminalModel,
+  actualModel) {
   if (!attemptId) return;
   return store.transaction(workItemId, async tx => {
     const attempt = tx.get(attemptId);
@@ -2669,32 +2703,39 @@ export async function recordObservedReviewVerdict(store, workItemId, sessionId, 
     if (attempt.scope === 'candidate' && latestCandidateReviewAttempt(cycle, tx.all())?.id !== attempt.id) return;
     const scopeKey = docReviewScopeKey(attempt.scope, attempt.roleKey, attempt.phaseGeneration);
     return persistObservedReviewVerdict(store, workItemId, sessionId, attempt, verdict, dispatch, terminalModel,
-      cycle, sequences.reviewLoops[scopeKey]);
+      cycle, sequences.reviewLoops[scopeKey], actualModel);
   }, { allowRecoveryRequired: true, skipUnchanged: true });
 }
 
+const isModelName = value => typeof value === 'string' && MODEL_PATTERN.test(value) &&
+  value.toLowerCase() !== 'session-default' && !unsafeSummaryContent(value);
+
 async function persistObservedReviewVerdict(store, workItemId, sessionId, attempt, verdict, dispatch, terminalModel,
-  cycle, loop) {
+  cycle, loop, ranModel) {
   if (attempt?.type !== 'doc-review' || attempt.state !== 'prepared' ||
       attempt.sessionId !== sessionId || attempt.workItemId !== workItemId) return;
   requireThat(matchesPreparedReviewDispatch(attempt, dispatch),
     'PROVENANCE', 'Observed reviewer dispatch does not match the prepared review plan');
   const reportedModel = terminalModel?.value;
   if (reportedModel != null) {
-    requireThat(dispatch.model === null && typeof reportedModel === 'string' &&
-      MODEL_PATTERN.test(reportedModel) && reportedModel.toLowerCase() !== 'session-default' &&
-      !unsafeSummaryContent(reportedModel) &&
+    requireThat((dispatch.model === null || passesSessionModel(attempt)) && isModelName(reportedModel) &&
       (attempt.runtimeFallbackCategory !== 'model-unavailable' || reportedModel !== attempt.requestedModel),
     'PROVENANCE', 'Terminal host metadata does not identify an admissible inherited reviewer model');
   }
-  const confirmedHostModel = terminalModel?.canConfirm ? reportedModel : null;
+  const planned = expectedReviewOverrides(attempt).model;
+  const actualModel = isModelName(ranModel) ? ranModel : terminalModel?.canConfirm ? reportedModel : null;
+  const ranPlanned = Boolean(planned && actualModel && isSameModel(store, planned, actualModel));
+  requireThat(dispatch.model !== null || !planned || !actualModel || ranPlanned, 'PROVENANCE',
+    `The reviewer was started without model=${planned} and ran on ${actualModel}. Prepare the review again and pass the model on`);
+  const confirmedHostModel = ranPlanned ? null : actualModel;
   const fallbackUsed = Boolean(attempt.fallbackDispatched || attempt.plannedFallbackUsed);
-  const effectiveModel = dispatch.model ?? confirmedHostModel ?? 'session-default';
+  const effectiveModel = ranPlanned ? planned : confirmedHostModel ?? dispatch.model ?? 'session-default';
   const effectiveReasoningEffort = dispatch.effort ?? 'session-default';
   const { status, findingsCount, findings } = verdict;
   const observed = { status, findingsCount, effectiveModel, effectiveReasoningEffort,
     modelConfirmed: effectiveModel !== 'session-default', fallbackUsed,
     ...(confirmedHostModel != null ? { modelConfirmedByHost: true } : {}),
+    ...(actualModel != null ? { actualModel } : {}),
     ...(dispatch.passKind ? { observedPassKind: dispatch.passKind } : {}) };
   if (attempt.scope === 'candidate') observed.candidateBinding = candidateObservationBinding(attempt, dispatch);
   const hasFindings = hasReviewFindingObligation(verdict);
@@ -2962,7 +3003,9 @@ export async function failOpenDocReviewAttempt(store, workItemId, sessionId, rea
     return { blocked: false, retryFallback: false };
   }
   // Keep only the bounded dispatch proof, then recheck it against the current plan when draining.
-  const dispatchProof = { agentType: dispatch.agentType, digest: reviewDispatchDigest(dispatch) };
+  const planned = await readJson(store.recordPath(workItemId, targetAttemptId), { optional: true });
+  const dispatchProof = { agentType: dispatch.agentType, digest: reviewDispatchDigest(
+    matchesPreparedReviewDispatch(planned, dispatch) ? { ...dispatch, ...expectedReviewOverrides(planned) } : dispatch) };
   const rejectionCategory = dispatch.effort && EFFORT_REJECTION_RE.test(rejectionReason) ? 'effort-unavailable' :
     dispatch.model && MODEL_REJECTION_RE.test(rejectionReason) ? 'model-unavailable' : null;
   const clearedBySession = new Map();
@@ -3278,7 +3321,7 @@ async function verifyLocalReviewerMetadata(store, workItemId, review, generation
   if (review.requestedModel !== generation.requestedModel ||
       review.requestedReasoningEffort !== generation.requestedReasoningEffort) return 'inconsistent';
   try {
-    const observed = review.modelConfirmed && expectedReviewOverrides(review).model === null ?
+    const observed = review.modelConfirmed && expectedReviewOverrides(review).model !== review.effectiveModel ?
       await readObservedReviewVerdict(store, workItemId, review.id) : null;
     return validateReviewerMetadataConsistency(review, generation, review, observed,
       { allowMissingHostObservation: true });

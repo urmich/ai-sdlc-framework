@@ -47,6 +47,21 @@ in progress is kept and continues in its phase.
 - A passed review could be lost when two hooks changed the records at the same moment, and
   then had to be repeated. Hooks now wait longer for each other, also on a slow computer,
   and read again what another hook was just replacing.
+- Reviewers of an unattended run could use another model than your session, often a smaller one.
+  They now get the model and effort of your session, unless you choose others with
+  `--reviewer-model` and `--reviewer-effort`. The record names the model that really ran.
+- The result of a review was lost if the agent corrected a finding before it recorded it, or if it
+  started the reviewer in another way than planned. The findings now count, and the agent is told
+  at once what was different.
+- `sdlc resume` made passed tests invalid if another command ran at the same moment. They now stay
+  as long as no file changes.
+- "Skip the Technical Design" could be recorded in a form without effect, and later records were
+  then refused. The framework now refuses such a form at once and names the right one.
+- The agent tried again and again to record your permission for a push or a pull request, although
+  that needs a [provider adapter](docs/integrations/provider-adapters.md). It now learns at once
+  that your message is enough.
+- If a commit follows the built-in code review and its result was not recorded, the framework now
+  reminds the agent to ask you for it.
 - The result of a review was not recorded if the agent had written a text with the word "hook"
   and `sdlc` in one command, for example a Test Plan with a teardown hook.
 - Two joined commands such as `sdlc resume; sdlc receipt latest` made the orientation token
@@ -58,6 +73,8 @@ in progress is kept and continues in its phase.
 <!-- for copilot -->
 - An approval that you gave in Copilot's question dialog was refused, and you had to type it
   again as a message.
+- After you had declined a command of the agent, your later answers in that session no longer
+  counted as approvals. Now the next one counts again.
 <!-- end -->
 - In unattended mode, committing the test results that the framework had written into the Test
   Plan ended the code review, which then had to be repeated. The review now stays valid as long

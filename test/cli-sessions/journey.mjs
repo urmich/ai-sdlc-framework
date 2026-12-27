@@ -145,16 +145,22 @@ export function agent(conversation, workspace, cli) {
       yield* self.register(role);
     },
     edit: (file, before, after) => cli.edit(path.join(workspace.worktree, file), before, after),
-    // Dispatches one reviewer as a sub-agent of the CLI and records its verdict.
-    async* review(kind, scope, { background = false } = {}) {
+    // Dispatches one reviewer as a sub-agent of the CLI and records its verdict. `meanwhile` is what the agent
+    // does before that.
+    async* review(kind, scope, { background = false, meanwhile } = {}) {
       const attempt = yield* self.must(`${kind} prepare`, { ...actor, ...scope,
         reviewer: { agentType: cli.reviewerType, rationale: 'Reads the frozen snapshots and compares them' } });
-      const { output, model } = yield* cli.review(attempt.dispatchPlan.prompt, { background });
+      const { prompt, dispatchModel, dispatchReasoningEffort } = attempt.dispatchPlan;
+      assert.equal(dispatchModel, cli.model.name, 'The reviewer gets the model of the session');
+      const output = yield* cli.review(prompt, { background, model: dispatchModel, effort: dispatchReasoningEffort });
+      if (meanwhile) yield* meanwhile();
       const verdict = output.includes('"verdict"') ? readJson(output) : { verdict: 'Blocked', findingsCount: 0 };
       const result = yield* self.sdlc(`${kind} finalize`, { ...actor, attemptId: attempt.attemptId,
-        status: verdict.verdict, findingsCount: verdict.findingsCount, summary: 'Reviewer verdict',
-        effectiveModel: model ?? 'session-default', effectiveReasoningEffort: 'session-default',
-        modelConfirmed: model !== undefined, fallbackUsed: false });
+        status: verdict.verdict, findingsCount: verdict.findingsCount, summary: 'Reviewer verdict' });
+      if (!result.error) {
+        assert.equal(result.effectiveModel, cli.model.name);
+        assert.match(result.actualModel, cli.model.ran, 'The record names the model that ran');
+      }
       return { pass: attempt.passKind, status: result.status, refusal: result.error?.code };
     },
     decide: transition => self.sdlc('decision prepare --delegated', { ...actor, kind: 'approval', effect: { transition } }),
@@ -215,11 +221,12 @@ async function* deliver(self, actor, workspace, cli) {
   const requirements = { scope: 'per-doc', role: 'requirements' };
   yield* self.write('requirements', REQUIREMENTS);
   assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
-  assert.deepEqual(yield* self.review('doc-review', requirements),
-    outcome('focused', 'ChangesRequired'));
+  // The agent corrects the document before it records the finding. Neither gets lost.
+  assert.deepEqual(yield* self.review('doc-review', requirements, { async* meanwhile() {
+    yield self.edit(path.join('docs', 'requirements.md'), 'rejects empty input.\n', `rejects empty input.\n\n${CLARIFICATION}\n`);
+    yield* self.register('requirements');
+  } }), outcome('focused', 'ChangesRequired'));
   assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
-  yield self.edit(path.join('docs', 'requirements.md'), 'rejects empty input.\n', `rejects empty input.\n\n${CLARIFICATION}\n`);
-  yield* self.register('requirements');
   assert.deepEqual(yield* self.review('doc-review', requirements), outcome('focused', 'Passed'));
   yield* self.advance('requirements', 'test-design');
 

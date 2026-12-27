@@ -4,7 +4,7 @@ The detailed design of the framework itself. For an introduction, read the
 [Design Overview](../../architecture/design-overview.md) first.
 
 - [Requirements](requirements.md): FR-001 to FR-054
-- [Test Plan](test-plan.md): T-01 to T-60
+- [Test Plan](test-plan.md): T-01 to T-60 and T-263 to T-266
 
 Everything here is implemented, except [section 17](#17-third-party-oss-trust-and-supply-chain-evidence)
 (FR-054), which is a proposal. Later features have their own design:
@@ -673,7 +673,12 @@ files and hope both survive.
 
 Post-tool candidate assurance uses an independent runtime marker with one
 obligation token per concurrent callback. A callback clears only its own token;
-forced revalidation remains sticky until a new cycle is created. The marker is
+forced revalidation remains sticky until a new cycle is created. Each token names
+the process that owns it. A token without a living owner means that a hook was stopped before
+it had checked the files. Recovery then compares them itself: if they are unchanged, the
+local results and the Review stay, and only the results of DEV and STAGING are dropped. While
+another process restores the work item, a hook waits for it, and after a limit it keeps the
+results and leaves the check to the next `resume`. The marker is
 not injected into or persisted as a cycle record, so projection recovery cannot
 corrupt schemas or erase another callback's unresolved obligation.
 
@@ -761,6 +766,11 @@ natural language. The user-visible decision summary makes that interpretation
 reviewable. Plain user prompts are the fallback if a structured-response adapter
 is unsupported; no false "user-verified" record is fabricated.
 
+A receipt has no credit while a command that might call the input hooks is noted as
+running. An agent CLI does not report the end of a command that the user declined, so the
+note ends at the latest with the turn, when no command of it can still run. The hook of a
+sub-agent's end does not count as the end of the turn.
+
 Runtime receipts reduce accidental self-approval. A process able to modify the
 runtime adapter and local stores can still tamper with them; this is explicitly
 outside the claimed correctness boundary.
@@ -814,6 +824,15 @@ user's requested combination, challenge the scope change once, and do not requir
 a second request when the instruction clearly covers both. A documentation-only
 instruction does not start implementation. Preserve an out-of-scope label unless
 the user includes the item in the current scope.
+
+`OVERRIDE_RULES` in `src/authority.mjs` lists every rule that a check looks up. A new
+override of another rule is refused, because it could never apply. A transition needs the rule
+`phase` and starts at the current phase, both when the decision is prepared and when it is
+applied. Records of earlier versions stay readable.
+
+A push or pull request permission is compared with the hosted repository that a trusted
+adapter observed. `requireObservedRepository()` therefore refuses it before the user is asked if
+there is no observation. No combination of fields replaces one.
 
 An override can cover a phase, workflow, documentation, testing, or commit rule.
 It never manufactures external permissions or changes an unexecuted test into a
@@ -1050,6 +1069,10 @@ implementation content; it remains visibly unreviewed and grants no Coding,
 Review, or environment readiness. The diff uses the exact provider-resolved
 source and target commit IDs; a same-named local target branch is never
 substituted.
+
+The hook after a tool recognizes `git commit`, `git push` and `gh pr create`. If the local
+tests of the cycle passed and it has no Review result, the hook returns one reminder for
+that cycle. An unattended session gets none, because its own review comes first.
 
 After a PR exists, reviewer feedback, failed tests, or any other candidate-changing
 fix repeats `Coding -> unit-first local validation -> /review -> push`. Provider

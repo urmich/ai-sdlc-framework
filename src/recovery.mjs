@@ -440,7 +440,8 @@ export function nextAction(state, clock = Date, {
   if (!hasDev && !hasStaging) return laterCheckpointAction(cycle, records, clock) ??
     'Request user confirmation that the reviewed local-only work is complete.';
   if (hasDev) {
-    if (!devAuthorized) return 'Await DEV authorization. Local success does not queue any remote work.';
+    if (!devAuthorized) return 'Local tests and Review passed: commit, push and open a PR if the user asked for it. ' +
+      'Await DEV authorization for the DEV tests of the Test Plan. Local success does not queue any remote work.';
     if (!stagePassed(cycle, records, 'DEV')) return 'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests.';
     if (!hasStageCompletion(records, cycle, 'DEV', clock)) return 'Request current DEV completion confirmation before recommending STAGING.';
   }
@@ -625,6 +626,12 @@ export async function resume(store, input) {
   const { workItemId, member } = resolved;
   await store.indexBinding(workItemId, member, input.sessionId);
   if (!resolved.session || resolved.session.workItemId !== workItemId || resolved.session.bindingKey !== bindingKey(member)) await store.bindSession(input.sessionId, workItemId, member);
+  // A hook that still runs settles its own recheck, so this one neither does it nor reports it as open.
+  const loadSettled = async () => {
+    const loaded = await store.load(workItemId);
+    return !loaded.assurancePending || (loaded.assuranceMarker.obligations ?? [{}]).some(entry => !store.isRecheckRunning(entry)) ?
+      loaded : { ...loaded, assurancePending: false, records: loaded.records.filter(record => record.type !== 'assurance-marker') };
+  };
   const recoveryToken = await store.beginRecovery(workItemId);
   await store.transaction(workItemId, () => {}, { recoverCheckpoint: true });
   const replay = await replayAudit(store, workItemId, { persist: true, recovery: true });
@@ -824,7 +831,7 @@ export async function resume(store, input) {
   }, { allowRecoveryRequired: true });
   await clearPendingDocReviewFailures(store, workItemId, drainedPendingFailureIds);
   await clearPendingDecisionOwners(store, clearedPendingBySession);
-  let state = await store.load(workItemId);
+  let state = await loadSettled();
   await updateJson(store.sessionPath(input.sessionId), {}, session => {
     if (session.pendingDecisionId &&
         !state.records.some(r => r.type === 'pending-decision' && r.id === session.pendingDecisionId)) {
@@ -846,7 +853,7 @@ export async function resume(store, input) {
         current.cause = 'A registered Test Plan is planned but not materialized';
         tx.put(current);
       }, { allowRecoveryRequired: true });
-      state = await store.load(workItemId);
+      state = await loadSettled();
     } else {
       const sources = await candidateSnapshot(state.metadata, state.manifest);
       const contentChanged = candidateContentDigest(sources) !== cycle.candidateDigest;
@@ -881,7 +888,7 @@ export async function resume(store, input) {
             }
           }, { allowRecoveryRequired: true });
         }
-        state = await store.load(workItemId);
+        state = await loadSettled();
       }
     }
   } else if (state.assurancePending) {
@@ -890,7 +897,7 @@ export async function resume(store, input) {
   if (!pendingTestPlans) {
     await synchronizeTestPlan(store, workItemId, { allowRecoveryRequired: true });
   }
-  state = await store.load(workItemId);
+  state = await loadSettled();
   const preSession = await readDocReviewSession(store, input.sessionId);
   const preAutoMode = isAutonomousDocReviewActive(preSession);
   if (state.checkpoint.phase !== 'coding') {
@@ -901,7 +908,7 @@ export async function resume(store, input) {
       await store.transaction(workItemId, tx => {
         tx.checkpoint.activeTask = modeProjected.activeTask;
       }, { allowRecoveryRequired: true, skipUnchanged: false });
-      state = await store.load(workItemId);
+      state = await loadSettled();
     }
   }
   const delegatedProvenance = await computeDelegatedProvenanceMap(store, state.records, state.records);

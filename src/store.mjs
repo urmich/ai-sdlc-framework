@@ -3,7 +3,8 @@ import os from 'node:os';
 import * as fs from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { LIMITS, PHASES, SdlcError, budget, byteSize, choice, digest, id, newId, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
-import { atomicWrite, canonicalPath, exists, immutableJson, listJson, privateDirectory, readBytes, readJson, readJsonEntries, safePath, updateJson, withLock, writeJson } from './files.mjs';
+import { atomicWrite, canonicalPath, exists, immutableJson, isRunningElsewhere, listJson, privateDirectory, processOwner,
+  readBytes, readJson, readJsonEntries, safePath, updateJson, withLock, writeJson } from './files.mjs';
 import { DEFAULT_HOST, hostHome, HOSTS, installedHost } from './hosts.mjs';
 import { bindingKey, checkoutIdentity, git, identity, repositoryPaths, requireCompleteHistory, sameBinding, validateAutomaticWorktree, validateBinding, validateWorktreeBinding } from './git.mjs';
 import { validateManifest, validateRecord } from './schemas.mjs';
@@ -29,6 +30,9 @@ const registryLockOptions = { waitMs: 15_000, retryMs: 50 };
 // How a read fails when another process replaces or removes the file at that moment.
 const REPLACED_FILE = ['STALE', 'ENOENT', ...(process.platform === 'win32' ? ['EPERM', 'EACCES', 'EBUSY'] : [])];
 const LOAD_ATTEMPTS = 5;
+// The longest time that a hook gets, and that `sdlc resume` needs for a large work item.
+const HOOK_LIMIT_MS = 60_000;
+const RECOVERY_LIMIT_MS = 120_000;
 const checkoutKey = member => digest(member.root);
 const featureBranchKey = member => digest({ commonDir: member.commonDir, branch: member.branch });
 const rootsOverlap = (left, right) => withinNativePath(left, right) || withinNativePath(right, left);
@@ -684,6 +688,7 @@ export class Store {
         token,
         reason: text(reason, 'assurance recheck reason', 300),
         forceNewCycle,
+        owner: processOwner(this.clock),
       });
       await writeJson(file, {
         workItemId,
@@ -723,9 +728,19 @@ export class Store {
   async beginRecovery(workItemId) {
     const token = newId('recovery');
     await withLock(path.join(this.workPath(workItemId), '.lock'), async () => {
-      await writeJson(this.recoveryPath(workItemId), { workItemId, required: true, token });
+      await writeJson(this.recoveryPath(workItemId), { workItemId, required: true, token, owner: processOwner(this.clock) });
     });
     return token;
+  }
+  /** Whether another command is restoring the work item right now, not only that one has to. */
+  async isRecovering(workItemId) {
+    const marker = await readJson(this.recoveryPath(workItemId), { optional: true });
+    return isRunningElsewhere(marker?.owner, { forMs: RECOVERY_LIMIT_MS, clock: this.clock });
+  }
+  /** The recheck of a hook that is still running. Only that hook settles it. */
+  isRecheckRunning(obligation) {
+    return obligation.forceNewCycle !== true &&
+      isRunningElsewhere(obligation.owner, { forMs: HOOK_LIMIT_MS, clock: this.clock });
   }
   async completeRecovery(workItemId, token) {
     await withLock(path.join(this.workPath(workItemId), '.lock'), async () => {

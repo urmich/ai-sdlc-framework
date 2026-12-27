@@ -14,7 +14,7 @@ import { status, resume, acknowledgeContext } from './recovery.mjs';
 import { committedSourceSnapshot, startCycle, recordTest, recordTests, recordArtifact, stagingHandoff } from './validation.mjs';
 import { readTestEvidence, retainTestEvidence } from './validation-evidence.mjs';
 import { gate } from './gate.mjs';
-import { handleHook } from './hooks.mjs';
+import { handleHook, rememberSessionModel } from './hooks.mjs';
 import { check } from './checks.mjs';
 import { observeRepository, validateSelectedFetchRemote } from './repository-observations.mjs';
 import { cleanInstall, install, uninstall, doctor, selectMaintenanceSource } from './install.mjs';
@@ -199,6 +199,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     const event = command === 'gate' ? 'gate' : subcommand;
     const call = host.readHook(event, body);
     if (command === 'hook') store.lockOptions = ['postToolUse', 'postToolUseFailure'].includes(call?.event) ? TOOL_HOOK_LOCK : HOOK_LOCK;
+    if (call?.sessionModel) await rememberSessionModel(store, call.payload.sessionId, call.sessionModel);
     const result = !call ? {} : command === 'gate' ? await gate(store, call.payload) :
       await handleHook(store, call.event, call.payload, call.options);
     return { result, output: host.writeHook(event, result, advisoryText(result)), exitCode: 0 };

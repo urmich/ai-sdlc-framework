@@ -1,19 +1,22 @@
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { LIMITS, digest, fingerprint, id, now, object, requireThat, safeRecord, text } from './core.mjs';
 import { canonicalPath, immutableJson, readJson, updateJson, writeJson } from './files.mjs';
 import { classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
   normalizeHook, publicHookInvocationEvents } from './gate.mjs';
 import { pruneWork, recordOperation } from './operations.mjs';
-import { currentCycle } from './authority.mjs';
+import { currentCycle, stagePassed } from './authority.mjs';
 import { invalidateCycleAssurance, invalidateEnvironmentAssurance, startCycle } from './validation.mjs';
 import { loadConfig } from './artifacts.mjs';
 import { resolveActionEnvironment } from './policy.mjs';
 import { matchHostInvocation } from './host-invocations.mjs';
 import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionStartContext, isAutonomousDocReviewActive,
   docReviewStartupIsCurrent, extractDocReviewAttemptId, failOpenDocReviewAttempt,
-  markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, persistSessionGeneration,
-  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, unattendedGuide, withSessionStartupLock } from './doc-review.mjs';
+  markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, passesSessionModel,
+  persistSessionGeneration, plannedReviewModel,
+  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, reviewDispatchMismatch, unattendedGuide,
+  withSessionStartupLock } from './doc-review.mjs';
 import { sessionMode } from './unattended.mjs';
 
 // A CLI can run the session-start and first-prompt hooks together, and both update
@@ -21,6 +24,7 @@ import { sessionMode } from './unattended.mjs';
 // unattended mode or without the user's instruction. A busy disk can hold the lock for
 // a while. The time limits of the hooks leave room for every wait.
 const SESSION_LOCK = { waitMs: 3000 };
+const RECOVERY_WAIT_MS = 20_000;
 
 async function persistReceipt(store, input, captureProvenance) {
   object(input, ['sessionId', 'source', 'input', 'timestamp', 'pendingDecisionId', 'sourceRef'],
@@ -74,12 +78,51 @@ async function completeInputHookInvocation(store, event, hook) {
   }, SESSION_LOCK);
 }
 
+// `sdlc resume` holds the work item for a moment. A tool that ended meanwhile changed nothing by that.
+const isHeld = error => ['RECOVERY', 'LOCK_BUSY'].includes(error.code);
+async function whenRecovered(store, workItemId, action) {
+  const deadline = Date.now() + RECOVERY_WAIT_MS;
+  for (;;) {
+    try { return await action(); } catch (error) {
+      if (!isHeld(error) || Date.now() >= deadline || !await store.isRecovering(workItemId)) throw error;
+      await sleep(100);
+    }
+  }
+}
+
+// After a passed review a user often just goes on, for example with "Commit it". Then nobody
+// has confirmed the result, and the record of the work lacks the review.
+const DELIVERS = /\bgit\b[^\n;|&]*\s(?:commit|push)\b|\bpr\s+create\b/u;
+async function remindOfReview(store, session, { toolArgs }) {
+  if (!DELIVERS.test(toolArgs?.command ?? '')) return '';
+  const { records, checkpoint } = await store.load(session.workItemId);
+  const cycle = currentCycle(records, checkpoint);
+  if (!cycle || cycle.automaticReview || cycle.reviewRef || session.reviewReminder === cycle.id ||
+      !stagePassed(cycle, records, 'local', store.clock)) return '';
+  await updateJson(store.sessionPath(session.sessionId), {}, current => ({ ...current, reviewReminder: cycle.id }), SESSION_LOCK);
+  const { reviewCommand } = store.host;
+  return `No result of ${reviewCommand} is recorded for this candidate. If it has passed, ask the user in your next message to confirm ` +
+    'that the review is complete, and record the answer as a review-result decision. If it has not run, tell the user. Nothing was blocked.';
+}
+
 // No command of the turn is running any more, although nobody reported its end.
 async function forgetInputHookRequests(store, sessionId) {
   const file = store.sessionPath(sessionId);
   const session = await readJson(file, { optional: true });
   if (!session?.unmanagedInputHookRequests?.length && !session?.unmanagedInputHookOverflow) return;
   await updateJson(file, newSession(sessionId), ({ unmanagedInputHookRequests, unmanagedInputHookOverflow, ...rest }) => rest, SESSION_LOCK);
+}
+
+// Only an unattended session starts reviewers, and it can change its model at any time.
+export async function rememberSessionModel(store, sessionId, model) {
+  const session = await readJson(store.sessionPath(sessionId), { optional: true });
+  if (!isAutonomousDocReviewActive(session) || digest(session.hostModel ?? null) === digest(model)) return;
+  try {
+    await updateJson(store.sessionPath(sessionId), {}, current => ({ ...current, hostModel: model }), SESSION_LOCK);
+  } catch (error) {
+    // The next tool call tries again.
+    if (error.code !== 'LOCK_BUSY') throw error;
+  }
 }
 
 const newSession = sessionId => ({ schemaVersion: 1, revision: 0, sessionId, orientationGeneration: 1, acknowledgedToken: null });
@@ -366,9 +409,11 @@ export async function handleHook(store, event, payload, options = {}) {
       executionStates: ['running'], invalid: false, diagnostics: [],
     };
     const ack = /^Agent moved to background \(([^()\r\n]*)\)\. The agent is actively working \(([^()\r\n]*)\)/u.exec(text);
-    const collection = !ack && /^Agent (is [^\r\n.]+|completed|failed)\. ((?=[\w ]+:)[^\r\n]+)(?:\r?\n([\s\S]*))?$/u.exec(text);
+    // Copilot can end an agent after its answer to free memory. The answer stays readable.
+    const collection = !ack && /^Agent (is [^\r\n.]+|completed|failed|was retired after completing its turn[^\r\n.]*)\. ((?=[\w ]+:)[^\r\n]+)(?:\r?\n([\s\S]*))?$/u.exec(text);
     if (!ack && !collection) return null;
-    const prefix = collection?.[1]?.replace(/^is /u, '');
+    const retired = collection?.[1]?.startsWith('was retired') === true;
+    const prefix = retired ? 'completed' : collection?.[1]?.replace(/^is /u, '');
     const prefixStatus = ack || /^(?:(?:currently|actively) )?working\b/u.test(prefix ?? '') ?
       'running' : prefix?.split(/[\s(]/u, 1)[0];
     const executionStates = [reviewExecutionState(prefixStatus)];
@@ -394,7 +439,7 @@ export async function handleHook(store, event, payload, options = {}) {
     if (!fields.agentId || (collection && (!fields.agentType || !reviewExecutionState(fields.status)))) invalid = true;
     if (ack && Object.hasOwn(fields, 'status') && !reviewExecutionState(fields.status)) invalid = true;
     const turn = nativeTurnFrame.exec(collection?.[3] ?? '');
-    const terminalCollection = (collection?.[1] === 'completed' && COMPLETED_REVIEW_STATUSES.has(fields.status)) ||
+    const terminalCollection = ((collection?.[1] === 'completed' || retired) && COMPLETED_REVIEW_STATUSES.has(fields.status)) ||
       (/^is idle(?: \([^\r\n]+\))?$/u.test(collection?.[1] ?? '') && fields.status === 'idle');
     return {
       fields, ack: Boolean(ack), status: ack ? 'running' : fields.status, executionStates, invalid,
@@ -768,7 +813,13 @@ export async function handleHook(store, event, payload, options = {}) {
     return attempt?.sessionId === sessionId && attempt.workItemId === session.workItemId &&
       matchesPreparedReviewDispatch(attempt, correlation.dispatch) ? attempt : null;
   };
+  const actualModelOf = async ({ collectionAgentId, ranModel }) => ranModel ?? options.ranModel ??
+    store.host.ranModel?.({ home: store.home, sessionId, toolCallId: payload.toolCallId, agentId: collectionAgentId });
+  // If the framework passed on the session's own model, the CLI's report may name another one.
+  const readEnvelope = (correlation, attempt) => normalizeReviewEnvelope(normalized.toolResult,
+    attempt && passesSessionModel(attempt) ? { ...correlation, dispatch: { ...correlation.dispatch, model: null } } : correlation);
   const settleCompletedReviewResult = async (envelope, correlation) => {
+    let conflict;
     const {
       verdict,
       terminalModel,
@@ -792,7 +843,8 @@ export async function handleHook(store, event, payload, options = {}) {
           const map = current.backgroundDocReviewAgents && typeof current.backgroundDocReviewAgents === 'object' ?
             { ...current.backgroundDocReviewAgents } : {};
           if (Object.hasOwn(map, bgAgentId)) return current;
-          map[bgAgentId] = { attemptId, dispatch: correlation.dispatch };
+          map[bgAgentId] = { attemptId, dispatch: correlation.dispatch,
+            ...(options.ranModel ? { ranModel: options.ranModel } : {}) };
           const keys = Object.keys(map);
           while (keys.length > 32) delete map[keys.shift()];
           current.backgroundDocReviewAgents = map;
@@ -818,17 +870,24 @@ export async function handleHook(store, event, payload, options = {}) {
           entry?.attemptId === attemptId && matchesPreparedReviewDispatch(currentAttempt, entry.dispatch))) return null;
       }
       try {
-        const observed = await recordObservedReviewVerdict(
-          store, session.workItemId, sessionId, attemptId, verdict, correlation.dispatch, terminalModel);
+        const observed = await recordObservedReviewVerdict(store, session.workItemId, sessionId, attemptId, verdict,
+          correlation.dispatch, terminalModel, await actualModelOf(correlation));
+        const planned = observed?.modelConfirmedByHost && plannedReviewModel(preparedReviewAttempt(correlation));
+        const otherModel = planned ? `The reviewer of ${attemptId} ran on ${observed.actualModel} instead of ${planned}. The record says so. ` : '';
+        if (otherModel && !observed.findingsPartial) {
+          await store.clearAssurancePending(session.workItemId, assuranceToken);
+          return { additionalContext: otherModel.trim() };
+        }
         if (observed?.findingsPartial) {
           await store.clearAssurancePending(session.workItemId, assuranceToken);
           return {
-            additionalContext: `Review ${attemptId} reported ${observed.findingsCount} blocking findings, but some details could not be retained (${observed.findingsOmitted} omitted; others may be redacted or shortened). Fix every finding from the reviewer's reply now. The next review covers the complete scope.`,
+            additionalContext: `${otherModel}Review ${attemptId} reported ${observed.findingsCount} blocking findings, but some details could not be retained (${observed.findingsOmitted} omitted; others may be redacted or shortened). Fix every finding from the reviewer's reply now. The next review covers the complete scope.`,
           };
         }
         return null;
       } catch (error) {
         if (!['ID_CONFLICT', 'PROVENANCE'].includes(error.code)) throw error;
+        conflict = error.message;
       }
     }
     if (attemptId) {
@@ -838,14 +897,14 @@ export async function handleHook(store, event, payload, options = {}) {
         sessionId,
         !identityMatches ? 'Review subagent identity conflicted with the correlated review' :
           isBackgroundDispatch ? 'Review subagent returned no collectable background handle' :
-          verdict ? 'Reviewer dispatch or verdict conflicted with the prepared attempt' :
+          verdict ? conflict ?? 'Reviewer dispatch or verdict conflicted with the prepared attempt' :
           'Review subagent completed without a valid verdict (Passed|ChangesRequired|Blocked)',
         correlation,
       );
       if (failed?.blocked) {
         await store.clearAssurancePending(session.workItemId, assuranceToken);
         return {
-          additionalContext: `Automatic document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch and was recorded as Blocked; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
+          additionalContext: `Automatic document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch and was recorded as Blocked${conflict ? ` (${conflict})` : ''}; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
         };
       }
       if (failed?.queuedForRecovery) {
@@ -874,8 +933,18 @@ export async function handleHook(store, event, payload, options = {}) {
   } : null;
   const taskAttempt = taskCorrelation && preparedReviewAttempt(taskCorrelation);
   const delayedTask = Boolean(taskAttempt && !isCurrentReviewAttempt(taskAttempt));
+  let mismatchNote = '';
+  if (event === 'postToolUse' && taskCorrelation && !taskAttempt) {
+    const attemptId = extractDocReviewAttemptId(taskCorrelation.attemptId, taskCorrelation.prompt);
+    const attempt = state.records.find(record => record.id === attemptId && record.sessionId === sessionId);
+    const reason = attempt && reviewDispatchMismatch(attempt, taskCorrelation.dispatch);
+    if (reason) {
+      mismatchNote = `The result of this reviewer does not count for review ${attemptId}: ${reason}. Start the reviewer again with exactly the values and the complete prompt of its dispatchPlan.`;
+      await updateJson(store.sessionPath(sessionId), {}, current => ({ ...current, reviewMismatch: { attemptId, reason } }), SESSION_LOCK);
+    }
+  }
   if (reviewTask || (delayedTask && taskAttempt.reviewer)) {
-    const envelope = normalizeReviewEnvelope(normalized.toolResult, taskCorrelation);
+    const envelope = readEnvelope(taskCorrelation, taskAttempt);
     if (event === 'postToolUse') {
       const settled = await settleCompletedReviewResult(envelope, { ...taskCorrelation, failureOnly: delayedTask });
       if (settled) return settled;
@@ -898,7 +967,7 @@ export async function handleHook(store, event, payload, options = {}) {
     if (attempt) {
       const failureOnly = !isCurrentReviewAttempt(attempt);
       const correlation = { ...bgEntry, collectionAgentId: readAgentId, failureOnly };
-      const envelope = normalizeReviewEnvelope(normalized.toolResult, correlation);
+      const envelope = readEnvelope(correlation, attempt);
       // A failed collection call does not prove an old-generation agent itself failed.
       const admissible = failureOnly ? envelope.identityMatches && envelope.correlatedHostFailure :
         envelope.identityMatches || (event === 'postToolUse' && !envelope.reportedFailure);
@@ -958,32 +1027,39 @@ export async function handleHook(store, event, payload, options = {}) {
             (!operation?.environmentBoundaryApplied ||
               unknownEnvironmentRisk)) {
           try {
-            await invalidateEnvironmentAssurance(store, session.workItemId,
+            await whenRecovered(store, session.workItemId, () => invalidateEnvironmentAssurance(store, session.workItemId,
               environmentUncertainty,
-              'Observed deployment-capable tool action without attempt-specific result identity');
+              'Observed deployment-capable tool action without attempt-specific result identity'));
           } catch (error) {
-            await store.markAssurancePending(session.workItemId,
-              `Environment invalidation failed (${error.code ?? 'ERROR'})`,
-              { forceNewCycle: true });
-            throw error;
+            if (!isHeld(error)) {
+              await store.markAssurancePending(session.workItemId,
+                `Environment invalidation failed (${error.code ?? 'ERROR'})`,
+                { forceNewCycle: true });
+              throw error;
+            }
           }
         }
         let result;
         try {
-          result = await startCycle(store, { workItemId: session.workItemId, sessionId,
-            configDigest: cycle.configDigest, cause, assuranceToken });
+          result = await whenRecovered(store, session.workItemId, () => startCycle(store, {
+            workItemId: session.workItemId, sessionId, configDigest: cycle.configDigest, cause, assuranceToken }));
         } catch (error) {
+          // The recheck stays open, and `sdlc resume` compares the files. Nothing says that they changed.
+          if (isHeld(error)) return { additionalContext: `${mismatchNote && `${mismatchNote} `}AI SDLC could not check the candidate after the tool action, because the work item is ${
+            error.code === 'RECOVERY' ? 'not restored yet' : 'in use'}. Previous results are kept. Run sdlc resume next; it checks the files.` };
           await invalidateCycleAssurance(store, session.workItemId,
             `Candidate verification failed after tool execution (${error.code ?? 'ERROR'})`);
-          return { additionalContext: `AI SDLC could not re-derive the candidate or Test Plan after the tool action. Previous tests, artifacts, deployments and ${reviewCommand} are now historical/unverified. Repair the artifacts and start a new validation cycle; the completed tool action was not blocked.` };
+          return { additionalContext: `${mismatchNote && `${mismatchNote} `}AI SDLC could not re-derive the candidate or Test Plan after the tool action. Previous tests, artifacts, deployments and ${reviewCommand} are now historical/unverified. Repair the artifacts and start a new validation cycle; the completed tool action was not blocked.` };
         }
         if (result.reset) return { additionalContext: result.cycle.automaticReview ?
           'Validation inputs changed: run the unit-first local checkpoint and independently review the new candidate. Previous results are historical; no remote pipelines were queued.' :
           `Candidate or Test Plan changed: current tests reset to NotRun and prior ${reviewCommand} evidence is stale. Run the full local unit suite first, then remaining local tests and ${reviewCommand}. No remote pipelines were queued.` };
+        const reminder = event === 'postToolUse' && await remindOfReview(store, session, normalized);
+        if (reminder) return { additionalContext: `${mismatchNote && `${mismatchNote} `}${reminder}` };
       }
     } else {
       await store.clearAssurancePending(session.workItemId, assuranceToken);
     }
   }
-  return {};
+  return mismatchNote ? { additionalContext: mismatchNote } : {};
 }

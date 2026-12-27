@@ -29,18 +29,20 @@ const cli = {
   shells: ['bash', 'powershell'],
   sessionVariable: 'COPILOT_AGENT_SESSION_ID',
   reviewerType: 'code-review',
+  model: { name: 'scripted', ran: /^scripted$/u },
   create: (file, contents) => ({ tool: 'create', args: { path: file, file_text: contents } }),
   edit: (file, before, after) => ({ tool: 'edit', args: { path: file, old_str: before, new_str: after } }),
   read: file => ({ tool: 'view', args: { path: file } }),
   loadsSkill: () => true,
   finish: summary => ({ tool: 'task_complete', args: { summary }, done: true }),
-  async* review(prompt, { background }) {
-    const output = yield { tool: 'task', args: { agent_type: 'code-review', name: 'independent-review',
-      description: 'Independent review', prompt, mode: background ? 'background' : 'sync' } };
-    if (!background) return { output };
+  async* review(prompt, { background, model, effort }) {
+    const output = yield { tool: 'task', args: { agent_type: 'code-review', name: 'independent-review', model,
+      description: 'Independent review', prompt, mode: background ? 'background' : 'sync',
+      ...(effort ? { reasoning_effort: effort } : {}) } };
+    if (!background) return output;
     const agentId = /agent_id:?\s*["']?([\w-]+)/iu.exec(output)?.[1];
     assert.ok(agentId, `Copilot did not start a background agent: ${output}`);
-    return { output: yield { tool: 'read_agent', args: { agent_id: agentId, wait: true, timeout: 60 } } };
+    return yield { tool: 'read_agent', args: { agent_id: agentId, wait: true, timeout: 60 } };
   },
 };
 

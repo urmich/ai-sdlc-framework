@@ -4,7 +4,7 @@ import { readBytes, readJson, updateJson } from './files.mjs';
 import { currentTestSpecification, loadConfig, requireReadableDocuments, snapshots,
   synchronizeTestPlan } from './artifacts.mjs';
 import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence,
-  hasStageCompletion, matchesScope, phaseAuthority, reviewPassed, stagePassed,
+  hasStageCompletion, isPublicationDecision, matchesScope, phaseAuthority, requireObservedRepository, reviewPassed, stagePassed,
   validateEffect } from './authority.mjs';
 import { activeStartupGeneration, captureDocReviewSnapshotSet, clearPendingDecisionOwners,
   computeDelegatedProvenanceMap, invalidateStaleDocReviewScope, isSnapshotStaleError,
@@ -24,8 +24,7 @@ import { currentDeployment, publicationDestination, requireCurrentCandidateRevis
   requireCurrentRepositoryEvidence } from './current-evidence.mjs';
 
 async function validatePublicationDecision(kind, effect, tx) {
-  if (kind !== 'pr-publication' &&
-      !(kind === 'permission' && effect.grant === 'push')) return;
+  if (!isPublicationDecision(kind, effect)) return;
   const repositoryId = kind === 'pr-publication' ?
     effect.repositoryId : effect.scope?.repositoryIds?.length === 1 ?
       effect.scope.repositoryIds[0] :
@@ -71,7 +70,7 @@ async function validatePublicationDecision(kind, effect, tx) {
     const selected = await selectedPushRemote(member, undefined, effect.target);
     selectedUrl = validateSelectedPushRemote(selected);
     requireThat(effect.remoteUrlDigest === digest(selected.pushURLs), 'EVIDENCE',
-      'Push permission must bind the actual current Git push URL');
+      'remoteUrlDigest must be the SHA-256 of the JSON list of the current push URLs, for example ["https://host/owner/name"]');
     if (effect.delete !== true) requireThat(
       (await validateBinding(member)).head === effect.sourceRevision,
       'STALE', 'Push consent must name the current full commit');
@@ -83,6 +82,13 @@ async function validatePublicationDecision(kind, effect, tx) {
       ...(kind === 'permission' ? { remoteUrlDigest: effect.remoteUrlDigest } : {}),
     }, { push: kind === 'permission' }),
   'EVIDENCE', 'Publication consent requires a current observation of its exact hosted URL');
+}
+
+// Refuses before the user is asked for something that cannot be recorded.
+function requireCurrentPhase(effect, { phase }) {
+  requireThat(!effect.transition || effect.transition.from === phase, 'TRANSITION',
+    `The work item is in ${phase}, so the transition from ${effect.transition?.from} does not start at the current phase. ` +
+    `If the user wants to return to an earlier stage, use an override of the rule "phase" with the transition from ${phase} to it`);
 }
 
 export { captureReceipt } from './hooks.mjs';
@@ -100,11 +106,15 @@ export async function prepareDecision(store, input) {
       'Delegated approval is restricted to specification-phase transitions (requirements -> test-design -> technical-design -> coding)',
     );
   }
+  if (isPublicationDecision(input.kind, input.effect)) {
+    requireObservedRepository(input.kind, input.effect, await store.records(id(input.workItemId)));
+  }
   validateEffect(input.kind, input.effect, { strict: true, host: store.host });
   const requestedId = input.id ? id(input.id) : null;
   requireThat(!requestedId || requestedId.length <= 94, 'INPUT',
     'Decision ID must leave room for the durable event prefix');
   const runPrepare = () => store.transaction(input.workItemId, async tx => {
+    requireCurrentPhase(input.effect, tx.checkpoint);
     await validatePublicationDecision(input.kind, input.effect, tx);
     if (input.kind === 'approval' && input.effect.transition?.from &&
         input.effect.transition.from !== 'requirements') {
@@ -407,7 +417,8 @@ export async function applyDecision(store, input) {
     requireThat(receipt.sessionId === input.sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
       holdsInput(store.host, receipt, input.input), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
     requireThat(receipt.captureProvenance !== 'direct-uncredited', 'PROVENANCE',
-      'Direct receipt capture is uncredited; use the actual supported user input hook');
+      'This message does not count as the user\'s decision, because a command that might call the input hooks was still noted as ' +
+      'running when it arrived. End the turn, let the user answer again in an ordinary message, and use the receipt of that one');
   }
   const runApply = () => store.transaction(input.workItemId, async tx => {
     requireThat(!tx.checkpointMissing, 'RECOVERY',
@@ -435,6 +446,7 @@ export async function applyDecision(store, input) {
       'PROVENANCE', 'Prepared decision is unavailable');
     const kind = preliminaryKind ?? existing?.kind;
     const effect = preliminaryEffect ?? existing?.effect;
+    if (!existing) requireObservedRepository(kind, effect, tx.all());
     validateEffect(kind, effect, existing ? {} : { strict: true, host: store.host });
     if (!existing) {
       if (!isDelegated) {
@@ -635,7 +647,7 @@ export async function applyDecision(store, input) {
     } else {
       requireThat(!isDelegated && kind !== 'approval', 'PROVENANCE', 'Phase approvals require decision prepare and retrievable snapshots');
     }
-    if (effect.transition) requireThat(effect.transition.from === tx.checkpoint.phase, 'TRANSITION', 'Transition does not start at the current phase');
+    requireCurrentPhase(effect, tx.checkpoint);
     if (kind === 'approval' && effect.transition?.from && effect.transition.from !== 'requirements') {
       const delegatedProvenance = await computeDelegatedProvenanceMap(store, tx.all(), tx.all());
       requireThat(phaseAuthority(tx.all(), tx.checkpoint, null, {

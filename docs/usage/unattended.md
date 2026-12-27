@@ -214,7 +214,7 @@ In the Claude Code CLI the model is `opus`, `sonnet`, `haiku` or `fable`.
 <!-- end -->
 
 Without them, reviewers use the model and effort of the session. They also do so if they
-cannot run with your choice, and the record says that.
+cannot run with your choice, and the record says that. It also names the model that really ran.
 
 ## Check on a run
 
@@ -265,9 +265,12 @@ first way that gives an equal test:
 1. **Local:** everything runs on this computer, for example with Docker Compose, or just the
    program if it needs nothing else. Then the agent does not test remotely.
 2. **Hybrid:** the program runs on this computer and uses only the missing part, for example the
-   database, from a development, test or staging environment that this computer reaches directly.
+   database or a web server, from a development, test or staging environment that this computer
+   reaches directly. The test reads its data over the network and saves none of it here.
 3. **Remote:** the agent deploys the reviewed code to such an environment, directly from this
-   computer.
+   computer. A copy in a temporary folder there counts as a deployment too.
+
+The draft PR names the way that the agent took and why.
 
 If none of them is possible, it uses the closest local test, and the draft PR says what differs. If
 nothing can run at all, it skips the test and goes on, and the draft PR says that.

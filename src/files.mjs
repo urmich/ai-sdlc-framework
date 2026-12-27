@@ -198,6 +198,11 @@ function confirmedDead(owner) {
   try { process.kill(owner.pid, 0); return false; }
   catch (error) { if (error.code === 'ESRCH') return true; if (error.code === 'EPERM') return false; throw error; }
 }
+export const processOwner = clock => ({ token: newId('owner'), host: os.hostname(), pid: process.pid,
+  acquiredAt: new Date(clock.now()).toISOString() });
+/** Whether another process of this computer took this on at most `forMs` ago and still runs. */
+export const isRunningElsewhere = (owner, { forMs, clock = Date }) => Boolean(owner?.host === os.hostname() &&
+  owner.pid !== process.pid && clock.now() - Date.parse(owner.acquiredAt) < forMs && !confirmedDead(owner));
 function competingWindowsLockRead(error) {
   return process.platform === 'win32' &&
     ['EACCES', 'EBADF', 'EBUSY', 'EPERM', 'PATH'].includes(error.code);
@@ -308,7 +313,7 @@ export async function withLock(file, action, {
 } = {}) {
   await privateDirectory(path.dirname(file));
   requireThat(sameNativePath(await canonicalPath(file), path.resolve(file)), 'PATH', 'Lock path is a symlink');
-  const owner = { token: newId('owner'), host: os.hostname(), pid: process.pid, acquiredAt: new Date(clock.now()).toISOString() };
+  const owner = processOwner(clock);
   const deadline = clock.now() + waitMs;
   const candidate = `${file}.${owner.token}.candidate`;
   let published = false;

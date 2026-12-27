@@ -294,10 +294,10 @@ twice changes nothing. One answer can carry several decisions.
 | Kind | Required effect |
 | --- | --- |
 | `approval` | `transition:{from,to}` to the next phase |
-| `override` | `rules:[rule-ID]`, `reason`; optional `transition` |
+| `override` | `rules:[rule-ID]`, `reason`; optional `transition:{from,to}`, which needs the rule `phase` |
 | `stage-completion` | The cycle, and `completedStage`: `local`, `review`, `DEV` or `STAGING`. DEV and STAGING also need the current `deploymentId`. |
-| `permission` | `grant`: `push`, `merge`, `auto-merge`, `policy-bypass`, `prod-execution` or `artifact-location`. A push also needs `target`, `remoteUrlDigest`, `sourceRef`, `targetRef` and the booleans `force` and `delete`; optional `sourceRevision`. |
-| `pr-publication` | `repositoryId`, `sourceRef`, `targetRef`, `draft` |
+| `permission` | `grant`: `push`, `merge`, `auto-merge`, `policy-bypass`, `prod-execution` or `artifact-location`. For a push, see [below](#push-and-pull-request). |
+| `pr-publication` | See [below](#push-and-pull-request) |
 | `review-result` | The cycle, `status`, `evidenceRef`, `summary`, `blockingFindings`. `Passed` also needs `completedStage: "review"`. |
 | `dev-authorization` | The cycle and `target`, after a passed code review |
 | `staging-promotion` | The cycle and `target`; optional `completedStage: "DEV"` with the current `deploymentId` |
@@ -316,6 +316,30 @@ twice changes nothing. One answer can carry several decisions.
 - **Lifetime.** A decision holds for the work item. Narrow it with
   `lifetime:{kind:"cycle",cycleId}`, `{kind:"until",expiresAt}` or `{kind:"once"}`.
 - **Revocation** stops later actions, not one that has already been sent.
+- **Leaving out a stage.** If the user says "Skip the Technical Design", use an `override` with
+  the rule `phase` and the transition from the current phase to the one after it. The same rule
+  leads back to an earlier stage. The command refuses a rule that no check asks for and lists the
+  valid ones, and a transition that does not start at the current phase.
+- **A message that arrived too early.** If a command that might call the input hooks was still
+  noted as running when the user answered, the answer does not count as a decision. The command
+  says so. The agent ends its turn, and the user answers again.
+
+#### Push and pull request
+
+The framework can record these two permissions only after a
+[trusted host](#which-commands-need-an-adapter) has observed the hosted repository. The installed
+CLI alone answers `ADAPTER`. Then the user's message is the permission: the agent does exactly
+what it allows and says that the framework has no record of it.
+
+With a trusted host, the effect needs all of these fields:
+
+| Permission | Fields |
+| --- | --- |
+| Push: `permission` with `grant: "push"` | `target`, `remoteUrlDigest`, `sourceRef`, `targetRef` and the booleans `force` and `delete`; optional `sourceRevision` |
+| Pull request: `pr-publication` | `repositoryId`, `localRepositoryPath`, `target`, `remoteRepositoryURL`, `sourceRepositoryURL`, `sourceRef`, `targetRef`, `draft` |
+
+`target` is the name of the Git remote, for example `origin`. `remoteUrlDigest` is the SHA-256 of
+the JSON list of its push URLs, for example of `["https://host/owner/name"]`.
 
 **`--delegated`** applies a phase approval in unattended mode. It works only for the
 three steps from Requirements to Coding, and only after the framework saw a pass
@@ -472,8 +496,8 @@ In unattended mode separate reviewer agents take the place of your approvals.
 1. **`prepare`** freezes the input and returns a `dispatchPlan`.
 2. The agent starts the reviewer with `dispatchPlan.prompt` exactly as returned.
 3. The hook sees the reviewer's answer.
-4. **`finalize`** records the verdict, if it matches that answer and the files have not
-   changed.
+4. **`finalize`** records the verdict, if it matches that answer. A pass counts only for files
+   that have not changed. Findings also count if the agent has already started to fix them.
 
 **`status`** shows the latest reviews and any open attempt.
 
@@ -481,7 +505,7 @@ In unattended mode separate reviewer agents take the place of your approvals.
 | --- | --- |
 | `doc-review prepare` | `{workItemId,sessionId,scope,role?,parentSessionModel?,reviewer?}`. `scope` is `per-doc` with a `role`, or `final-3doc`. Also as `--scope` and `--role`. |
 | `candidate-review prepare` | `{workItemId,sessionId,reviewer,parentSessionModel?}` |
-| `doc-review finalize`, `candidate-review finalize` | `{workItemId,sessionId,attemptId,status,findingsCount,summary,effectiveModel,effectiveReasoningEffort,modelConfirmed,fallbackUsed,fallbackCategory?,fallbackReason?}` |
+| `doc-review finalize`, `candidate-review finalize` | `{workItemId,sessionId,attemptId,status,findingsCount,summary,effectiveModel?,effectiveReasoningEffort?,modelConfirmed?,fallbackUsed?,fallbackCategory?,fallbackReason?}` |
 | `doc-review status`, `candidate-review status` | `{workItemId,sessionId?}` |
 
 **When `prepare` is allowed**
@@ -498,8 +522,9 @@ framework writes into the Test Plan do not count as a change.
 
 **Reviewer.** `reviewer` is `{agentType,rationale}`: a separate agent that suits the
 review, can read the files and returns its result. `dispatchPlan` names the model in
-`dispatchModel` and the effort in `dispatchReasoningEffort`. The agent passes them to the tool
-that starts the reviewer, and leaves out a value that is null.
+`dispatchModel` and the effort in `dispatchReasoningEffort`. They are the ones that the user chose
+with an [option](#unattended-mode), otherwise those of the session. The agent passes both to the
+tool that starts the reviewer. A value is null only if the framework does not know it.
 
 <!-- for copilot -->
 In GitHub Copilot CLI that is the `task` tool with `agent_type`, `model` and
@@ -544,12 +569,16 @@ was left out, the next review covers the full scope again.
 
 - `status` is `Passed`, `ChangesRequired` or `Blocked`. The verdict, the number of
   findings, the model and the effort must match what the hook saw.
-- Without a confirmed model, use `session-default` and `modelConfirmed: false`. Use the
-  same values for a `Blocked` review without an answer.
-- If the CLI refused the model or effort, repeat the same attempt as the hook or
-  `resume` says. Then set `fallbackUsed: true` with a `fallbackReason` and the
-  `fallbackCategory` that was recorded: `model-unavailable`, `effort-unavailable`,
-  `invalid-config` or `runtime-fallback`.
+- Leave out the model, the effort and the fallback. The framework saw them and adds them. If you
+  give one of them, it must match.
+- `effectiveModel` is the model of the review, and `actualModel` the full name of the one that ran,
+  if the agent CLI reported it. If another model ran than planned, both name that one.
+  `session-default` means that the agent CLI did not say it.
+- If the CLI refused the model or effort, repeat the same attempt as the hook or `resume` says. The
+  record gives the reason in `fallbackReason` and `fallbackCategory`: `model-unavailable`,
+  `effort-unavailable`, `invalid-config` or `runtime-fallback`.
+- If the agent started a reviewer with another type, model, effort or prompt than the plan, its
+  answer does not count. The hook says what differed, and so does `finalize`.
 
 A passed code review completes the review step. It gives no permission to publish.
 

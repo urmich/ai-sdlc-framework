@@ -27,7 +27,7 @@ const FIELDS = {
     'entryPerDocReviewId', 'enteredViaChangesRequired', 'phaseGeneration',
     'candidateCycleId', 'candidateIdentity', 'comparisonBasesDigest', 'reviewer', 'observedReview',
     'passKind', 'observedPassKind', 'findingReviewId', 'findingProof', 'focusedPassReviewId', 'earlierFullReviews', 'dispatchPromptDigest',
-    'terminalObservationDigest'],
+    'terminalObservationDigest', 'actualModel'],
   operation: ['sessionId', 'repositoryId', 'bindingKey', 'class', 'action', 'target', 'status', 'correlationKey',
     'requestFingerprint', 'effectFingerprint', 'intent', 'createdAt', 'dispatchBound', 'cycleId', 'candidateDigest', 'artifactId',
     'retryOverrideId', 'priorUncertainOperationId', 'dispatchStartedAt', 'handle', 'evidenceRef', 'expectedMet', 'providerStatus', 'updatedAt', 'candidateStamp',
@@ -233,6 +233,7 @@ export function validateRecord(record) {
       }
       text(record.effectiveModel, 'effectiveModel', 200);
       text(record.effectiveReasoningEffort, 'effectiveReasoningEffort', 64);
+      if (record.actualModel !== undefined) text(record.actualModel, 'actualModel', 200);
       requireThat(typeof record.modelConfirmed === 'boolean', 'SCHEMA', 'modelConfirmed must be a boolean');
       requireThat(typeof record.fallbackUsed === 'boolean', 'SCHEMA', 'fallbackUsed must be a boolean');
       id(record.reviewingSessionId, 'reviewingSessionId');

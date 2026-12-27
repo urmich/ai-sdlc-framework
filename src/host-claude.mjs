@@ -41,13 +41,12 @@ const failureText = value => typeof value === 'string' && MODEL_REFUSAL.test(val
   `The model is not available: ${value}` : value;
 
 // The Agent tool takes a short name and answers with a full one. A full name that
-// contains the short name confirms it. A different name stays visible. Without a
-// request nothing is reported, because the agent itself does not see the name.
+// contains the short name confirms it. A different name stays visible.
+const shortName = model => typeof model !== 'string' ? undefined :
+  model.toLowerCase().split(/[^a-z]+/u).find(word => CLAUDE_MODELS.includes(word));
 function reportedModel(requested, resolved) {
   if (requested === undefined || typeof resolved !== 'string') return undefined;
-  const words = resolved.toLowerCase().split(/[^a-z]+/u);
-  const other = CLAUDE_MODELS.some(name => name !== requested && words.includes(name));
-  return other ? resolved : requested;
+  return [undefined, requested].includes(shortName(resolved)) ? requested : resolved;
 }
 
 function claudeToolArguments(name, input) {
@@ -105,7 +104,12 @@ function readClaudeHook(event, payload) {
     }
     const toolResult = toolName === 'task' ? claudeAgentResult(input, payload.tool_response) : undefined;
     if (toolResult?.status === 'completed') options.reportOf = toolResult.agent_id;
-    return { event, options, payload: { ...base, toolName, toolArgs: claudeToolArguments(toolName, input),
+    if (toolResult) options.ranModel = fields(payload.tool_response).resolvedModel;
+    return { event, options,
+      // Claude Code names the model with every tool call. That of a sub-agent is its own.
+      ...(agentId === undefined && typeof payload.model === 'string' ?
+        { sessionModel: { model: payload.model, effort: fields(payload.effort).level } } : {}),
+      payload: { ...base, toolName, toolArgs: claudeToolArguments(toolName, input),
       ...(toolResult ? { toolResult } : {}),
       ...(payload.error === undefined ? {} : { error: failureText(payload.error) }) } };
   }
@@ -157,12 +161,15 @@ then ask for that stage's approval as usual.
     QUESTION_RULE: `Do not ask with
 \`AskUserQuestion\`: its answers do not count.`,
     REVIEWER_NOTE: `   Start the reviewer with the \`Agent\` tool. Pass the agent type as
-   \`subagent_type\`, the model as \`model\` and the effort as \`effort\`, and leave out
-   what the plan leaves out. Set \`run_in_background\` to \`false\`. If the reviewer
+   \`subagent_type\`, \`dispatchModel\` as \`model\` and \`dispatchReasoningEffort\` as
+   \`effort\`. Set \`run_in_background\` to \`false\`. If the reviewer
    runs in the background anyway, wait for its task notification.
 `,
     END_TURN: 'end your turn',
   },
+  // The agent type decides the version: a short name keeps the one of the session.
+  sessionModel: async ({ recorded }) => ({ model: shortName(recorded?.model), effort: recorded?.effort }),
+  isModel: (name, model) => shortName(model) === name,
   typedMessage: message => message,
   typedAnswer: answer => answer,
   isOwnMessage: () => false,

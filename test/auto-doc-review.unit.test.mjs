@@ -295,7 +295,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   }
 
   // Complete 3x3 fallback matrix
-  // 1. (valid model, omitted effort) -> (requestedModel, session-default)
+  // 1. (valid model, omitted effort) -> (requestedModel, effort of the session)
+  assert.equal(resolveDocReviewDispatch(parseReviewerSettings({ unattended: true, model: 'gpt-6.3-astra' }),
+    { parentSessionModel: 'gemini-4-neon', parentSessionEffort: 'high' }).dispatchReasoningEffort, 'high');
   const validModelOmittedEffort = resolveDocReviewDispatch(
     parseReviewerSettings({ unattended: true, model: 'gpt-6.3-astra' }),
     { parentSessionModel: 'gemini-4-neon' },
@@ -306,16 +308,16 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   assert.equal(validModelOmittedEffort.effectiveReasoningEffort, 'session-default');
   assert.equal(validModelOmittedEffort.fallbackUsed, false);
 
-  // 2. (omitted model, valid effort) -> effort-only override without forcing model override
+  // 2. (omitted model, valid effort) -> (model of the session, requestedEffort)
   const omittedModelValidEffort = resolveDocReviewDispatch(
     parseReviewerSettings({ unattended: true, reasoningEffort: 'high' }),
     { parentSessionModel: 'gemini-4-neon' },
   );
-  assert.equal(omittedModelValidEffort.dispatchModel, null);
+  assert.equal(omittedModelValidEffort.dispatchModel, 'gemini-4-neon');
   assert.equal(omittedModelValidEffort.dispatchReasoningEffort, 'high');
-  assert.equal(omittedModelValidEffort.effectiveModel, 'session-default');
+  assert.equal(omittedModelValidEffort.effectiveModel, 'gemini-4-neon');
   assert.equal(omittedModelValidEffort.effectiveReasoningEffort, 'high');
-  assert.equal(omittedModelValidEffort.modelConfirmed, false);
+  assert.equal(omittedModelValidEffort.modelConfirmed, true);
   assert.equal(omittedModelValidEffort.fallbackUsed, false);
 
   // 2b. (omitted model, valid effort) with effortUnsupported at runtime -> fallback to (parentSessionModel, session-default)

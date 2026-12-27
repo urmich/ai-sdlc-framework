@@ -1,4 +1,7 @@
 // Everything that is special about GitHub Copilot CLI. No other module knows it.
+import { createReadStream } from 'node:fs';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { UNATTENDED_COMMAND } from './unattended.mjs';
 
 // `copilot -p` hands a message over as typed. In a window, Copilot puts the text of
@@ -39,6 +42,51 @@ function typedMessage(message) {
   return found ? rest || UNATTENDED_COMMAND : message;
 }
 
+// Copilot tells its hooks no model. It writes it to a log of the session, one JSON
+// object per line, where the events of a sub-agent carry an `agentId`.
+async function* sessionEvents(home, sessionId, types) {
+  const file = path.join(home, 'session-state', sessionId, 'events.jsonl');
+  const lines = createInterface({ input: createReadStream(file, 'utf8'), crlfDelay: Infinity });
+  try {
+    for await (const line of lines) {
+      if (!types.some(type => line.includes(type))) continue;
+      let event = null;
+      try { event = JSON.parse(line); } catch { /* A line that is still being written. */ }
+      if (types.includes(event?.type) && event.data) yield event;
+    }
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'EBUSY'].includes(error.code)) throw error;
+  }
+}
+
+async function sessionModel({ home, sessionId }) {
+  let selected = {};
+  let answered;
+  for await (const { type, agentId, data } of sessionEvents(home, sessionId,
+    ['session.start', 'session.resume', 'session.model_change', 'assistant.message'])) {
+    if (agentId) continue;
+    if (type === 'assistant.message') answered = data.model ?? answered;
+    else selected = { model: data.newModel ?? data.selectedModel, effort: data.reasoningEffort };
+  }
+  // With `auto`, Copilot chooses the model for each message.
+  const { model, effort } = selected;
+  return { model: !model || model === 'auto' ? answered : model, effort };
+}
+
+async function ranModel({ home, sessionId, toolCallId, agentId }) {
+  let model;
+  for await (const event of sessionEvents(home, sessionId, ['subagent.started', 'subagent.completed'])) {
+    if ((toolCallId && event.data.toolCallId === toolCallId) || (agentId && event.agentId === agentId)) {
+      model = event.data.model ?? model;
+    }
+  }
+  return model;
+}
+
+// A sub-agent of Copilot has a session of its own, so a stop without an agent ends the turn.
+const readHook = (event, payload) => ({ event, payload,
+  options: event === 'agentStop' && payload?.agentId === undefined ? { turnEnded: true } : {} });
+
 export const copilot = Object.freeze({
   id: 'copilot',
   name: 'Copilot',
@@ -73,7 +121,9 @@ itself.`,
   typedAnswer: answer => answer.replace(ANSWER, '').trim(),
   isOwnMessage: message => CONTINUATION.test(message),
   isOwnAnswer: answer => OWN_ANSWER.test(answer),
-  readHook: (event, payload) => ({ event, payload, options: {} }),
+  sessionModel,
+  ranModel,
+  readHook,
   writeHook: (event, result, advisory) => {
     if (event !== 'gate' || !(result.advisory || result.unmanaged)) return JSON.stringify(result);
     return advisory ? `${JSON.stringify({ type: 'progress', message: advisory })}\n{}` : '{}';

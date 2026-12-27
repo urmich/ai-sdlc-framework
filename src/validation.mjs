@@ -213,8 +213,9 @@ export async function startCycle(store, input, transactionOptions = {}) {
     const specification = await resolveTestSpecification(store, input.workItemId, input.tests);
     validateTestDefinitions(specification.tests, { inline: specification.tests.length <= 100 });
     const marker = tx.all().find(record => record.type === 'assurance-marker');
-    assuranceTokens = input.assuranceToken ? [input.assuranceToken] :
-      (marker?.obligations ?? []).map(obligation => obligation.token);
+    // A hook that still runs settles its own recheck.
+    assuranceTokens = input.assuranceToken ? [input.assuranceToken] : (marker?.obligations ?? [])
+      .filter(obligation => !store.isRecheckRunning(obligation)).map(obligation => obligation.token);
     requireThat(tx.checkpoint.phase === 'coding', 'PHASE', 'Validation cycles require Coding authority');
     const sources = await candidateSnapshot(tx.metadata, tx.manifest);
     const candidateDigest = candidateContentDigest(sources);
@@ -229,8 +230,9 @@ export async function startCycle(store, input, transactionOptions = {}) {
       await candidateReviewSpecDigests(store, input.workItemId, testSpecDigest) ?? {} : {};
     const assuranceMarker = tx.all().find(record => record.type === 'assurance-marker');
     const assuranceMarkerPending = Boolean(assuranceMarker);
-    const assuranceForceNewCycle = assuranceMarker?.forceNewCycle === true ||
-      (assuranceMarkerPending && !input.assuranceToken);
+    const assuranceForceNewCycle = assuranceMarker?.forceNewCycle === true;
+    // Nobody checked what this tool did. The files show the candidate, but not an environment.
+    const uncheckedTool = !input.assuranceToken && assuranceTokens.length > 0;
     const unchangedCycle = Boolean(previous && !previous.assuranceInvalidated &&
         !assuranceForceNewCycle &&
         previous.candidateDigest === candidateDigest &&
@@ -243,17 +245,21 @@ export async function startCycle(store, input, transactionOptions = {}) {
       clock: store.clock,
       delegatedProvenance,
     }).active, 'AUTHORITY',
-    'Current Coding phase authority is unverified, revoked, or expired; locally confirm or re-establish phase authority before starting a validation cycle');
+    'Current Coding phase authority is unverified, revoked, or expired; locally confirm or re-establish phase authority before starting a validation cycle. ' +
+    'If the user decided to leave out a stage, record that as an override of the rule "phase" with the transition from coding to coding');
     await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic: automaticReview });
     if (unchangedCycle) {
       requireCatalogSpecification(previous, specification);
-      if (digest(previous.sources) !== digest(sources)) {
+      const sourcesChanged = digest(previous.sources) !== digest(sources);
+      if (sourcesChanged || uncheckedTool) {
         const revisionChanged = previous.sources.some(source =>
           sources.find(current => current.repositoryId === source.repositoryId)?.revision !== source.revision);
         if (revisionChanged) {
           const earlier = automaticReview ? await earlierRevisions(tx, previous, sources) : null;
           if (earlier) previous.earlierRevisions = earlier;
           else delete previous.earlierRevisions;
+        }
+        if (revisionChanged || uncheckedTool) {
           previous.artifacts = {};
           previous.deployments = {};
           resetCycleResults(tx, previous, test => test.environment !== 'local');

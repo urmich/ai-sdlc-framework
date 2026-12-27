@@ -981,7 +981,7 @@ test('T-41 concurrent assurance obligations clear only their own callback token'
   assert.equal((await f.store.load(f.workItemId)).assurancePending, false);
 });
 
-test('T-41 recovery treats an unfinished callback obligation as a forced new cycle', async t => {
+test('T-41 recovery after an unfinished callback keeps only what the unchanged files prove', async t => {
   const f = await coding(await fixture(t));
   const { cycle } = await startCycle(f.store, {
     workItemId: f.workItemId,
@@ -996,8 +996,16 @@ test('T-41 recovery treats an unfinished callback obligation as a forced new cyc
     workItemId: f.workItemId,
   });
   const state = await f.store.load(f.workItemId);
-  assert.notEqual(currentCycle(state.records, state.checkpoint).id, cycle.id);
+  const current = currentCycle(state.records, state.checkpoint);
+  assert.equal(current.id, cycle.id);
+  assert.deepEqual(current.invalidatedEnvironments, ['DEV', 'STAGING'], 'The files say nothing about an environment');
   assert.equal(state.assurancePending, false);
+
+  // A recheck that failed for another reason starts over.
+  await f.store.markAssurancePending(f.workItemId, 'The candidate could not be read', { forceNewCycle: true });
+  await resume(f.store, { cwd: f.repo, sessionId: f.sessionId, workItemId: f.workItemId });
+  const restarted = await f.store.load(f.workItemId);
+  assert.notEqual(currentCycle(restarted.records, restarted.checkpoint).id, cycle.id);
 });
 
 test('T-44 an unrecorded stage advisory never binds managed operation credit', async t => {

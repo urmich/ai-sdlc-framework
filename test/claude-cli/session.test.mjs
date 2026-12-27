@@ -38,20 +38,21 @@ const cli = {
   shells: ['Bash', 'PowerShell'],
   sessionVariable: 'CLAUDE_CODE_SESSION_ID',
   reviewerType: 'general-purpose',
+  model: { name: 'opus', ran: /^claude-opus-/u },
   create: (file, contents) => ({ tool: 'Write', args: { file_path: file, content: contents } }),
   edit: (file, before, after) => ({ tool: 'Edit', args: { file_path: file, old_string: before, new_string: after } }),
   read: file => ({ tool: 'Read', args: { file_path: file } }),
   loadsSkill: prompt => prompt.startsWith('/'),
   finish: summary => ({ text: summary, done: true }),
-  async* review(prompt, { background }) {
+  async* review(prompt, { background, model, effort }) {
     const output = yield { tool: 'Agent', args: { subagent_type: 'general-purpose', description: 'Independent review',
-      prompt, run_in_background: background } };
-    if (!background) return { output };
+      prompt, model, run_in_background: background, ...(effort ? { effort } : {}) } };
+    if (!background) return output;
     const agentId = /agentId:\s*([\w-]+)/u.exec(output)?.[1];
     assert.ok(agentId, `Claude Code did not start a background agent: ${output}`);
     // A quick reviewer has already reported when the agent learns that it was started.
     const report = notificationOf(agentId, output.includes('<task-notification>') ? output : yield { text: 'I wait for the reviewer.' });
-    return { output: unescape(/<result>([\s\S]*)<\/result>/u.exec(report)?.[1] ?? '') };
+    return unescape(/<result>([\s\S]*)<\/result>/u.exec(report)?.[1] ?? '');
   },
 };
 

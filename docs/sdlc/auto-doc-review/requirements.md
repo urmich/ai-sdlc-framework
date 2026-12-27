@@ -125,6 +125,12 @@ unsupported, or unavailable.
   reason for a fallback, and whether the agent CLI confirmed the model. A model that
   was refused, unused or only claimed by the reviewer is never recorded as the one
   that ran.
+- AC-223.5: If the user chose no model or effort, the reviewer gets the ones that the
+  session uses at that moment, also after the user changed them. The agent CLI's own
+  records supply them. The framework supports another model, but does not demand or
+  recommend one. The record names the model that really ran. If it is not the planned
+  one, the record and a message to the agent say so. A reviewer that the agent started
+  without the planned model counts only if that model ran anyway.
 
 ## FR-224: Record an approval by review truthfully
 
@@ -135,9 +141,13 @@ user input or widening any permission.
 
 - AC-224.1: `doc-review prepare` opens an attempt on frozen input, and
   `doc-review finalize` closes it with `Passed`, `ChangesRequired` or `Blocked`. A
-  result is refused if the attempt is closed or superseded, if a document, its
-  registration or the set of repositories changed, or if a pass has findings. Old
-  attempts are archived, so any number of rounds stays within the storage limits.
+  result is refused if the attempt is closed or superseded, if no reviewer's answer
+  was observed, or if a pass has findings. A pass is also refused if a document, its
+  registration or the set of repositories changed. Findings then still count, for the
+  version that was reviewed. If the agent started a reviewer in another way than
+  planned, the hook and `finalize` say what differed. The agent does not have to report
+  the model and effort, because the framework saw them. Old attempts are archived, so
+  any number of rounds stays within the storage limits.
 - AC-224.2: `decision prepare --delegated` and `decision apply --delegated` approve only
   the three specification transitions. The event names the approving session, its
   stored mode and the review, and contains no receipt. `sdlc check`,
@@ -206,10 +216,13 @@ run and an agent complete it.
        program alone if it needs no middleware. An equal local test is enough, and nothing is
        tested remotely. This also applies if the repository names no remote environment.
     2. Hybrid: the candidate runs on this computer and uses only the missing part, such as
-       the database, from a development, test or staging environment.
-    3. Remote: the candidate is deployed to such an environment.
+       the database or a web server, from a development, test or staging environment. The
+       test may read data that must not be copied, but saves none of it on this computer.
+    3. Remote: the candidate is deployed to such an environment. A temporary folder there
+       is a deployment too.
 
-    If none is possible, the agent uses the closest local test and says what differs.
+    If none is possible, the agent uses the closest local test and says what differs. The
+    draft names the way and its reason.
   - **Direct access only.** The agent checks with a read-only command that this computer
     reaches the environment with its own sign-ins, and deploys directly from this
     computer. It starts no pipeline or workflow for it, because that can reach other
@@ -221,7 +234,7 @@ run and an agent complete it.
     candidate review. It is bound to the launch prompt, and recorded as DEV whatever the
     name of the environment. A delegated decision does not authorize it.
   - **Shared environments.** The agent changes no data of others and no structure of a
-    shared database. It removes only the test data that it created. It does not
+    shared database. It removes only what the test created. It does not
     restore an earlier version, and the draft says that the candidate is still
     deployed.
   - **Best effort.** If nothing can run, the agent records why and continues with the

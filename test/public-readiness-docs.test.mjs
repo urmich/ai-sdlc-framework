@@ -745,8 +745,8 @@ test('T-PRD088 RC66 DOC03 integration readers use the finite unit-first local ga
 test('T-PRD088 RC66 DOC04 canonical core definitions pass catalog and cycle definition admission', async t => {
   const contents = await fs.readFile(path.join(source, 'docs/sdlc/core-framework/test-plan.md'), 'utf8');
   const parsed = parseTestPlan(contents);
-  assert.equal(parsed.length, 60);
-  assert.equal(new Set(parsed.map(item => item.id)).size, 60);
+  assert.equal(parsed.length, 64);
+  assert.equal(new Set(parsed.map(item => item.id)).size, 64);
   const f = await frameworkFixture(t);
   const relative = 'docs/sdlc/core-framework/test-plan.md';
   await write(f.repo, relative, contents);
@@ -886,7 +886,7 @@ test('T-PRD088 RC66 followup T52 separates automated provider work from manual u
   assert.match(requirements, /Semi-automated means that the agent drives an instruction-defined flow, not that\s+the user performs part of the scenario/u);
   const contents = await fs.readFile(path.join(source, 'docs/sdlc/core-framework/test-plan.md'), 'utf8');
   const parsed = parseTestPlan(contents);
-  assert.equal(parsed.length, 60, 'Keep the existing canonical case identities without duplicate component cases');
+  assert.equal(parsed.length, 64, 'Keep the existing canonical case identities without duplicate component cases');
   assert.equal(parsed.filter(item => item.id === 'T-52').length, 1);
   const tests = parsed.map(normalizeTestDefinition);
   assert.doesNotThrow(() => validateTestDefinitions(tests));
