@@ -511,8 +511,9 @@ enforces the order of the stages there, and it gives the reviewers their task it
   next step. Before Coding the agent can change only the registered documents of its work
   and `.sdlc/config.json`. Files outside the project stay free. A pull request is refused
   until the code review has passed, and the code review until the local tests have passed.
-  This also holds for a session without a work item, and for a command that begins with an
-  option, a variable or a path or stands inside another command.
+  A pull request is also refused in a session without a work item, and if the command names the
+  program by its path, sets a variable or an option before the action, or stands inside another
+  command.
 - AC-238.2: After each command the framework compares the files, because a shell command can
   write them too. If a project file changed too early, every further step is refused until
   the change is undone. A commit does not hide it. What was there before the run, and what a

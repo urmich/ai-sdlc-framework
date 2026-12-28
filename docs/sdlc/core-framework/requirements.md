@@ -667,7 +667,7 @@ the solution and its implementation and testing become more concrete.
   document. The framework keeps them with the validation cycle and takes them over
   into the next one. Only the owner and location of a STAGING test come from the
   environment contract as it is then, so a change of that contract holds from the next
-  cycle on.
+  cycle on, or as soon as the test is set apart for STAGING again.
 - AC-014.7: For deployment work, the plan names the behavior and the expected outcomes
   that are used for promotion and user confirmation.
 - AC-014.8: The unit-first local sequence is repeated after every fix. The separate
@@ -2065,6 +2065,10 @@ role.
   applicable, and deterministic ordering. When the bounded resume summary
   cannot include full digests, it retains every identity plus
   pending/materialized state and directs the caller to full status details.
+  To make room, it first leaves out what tells the agent least: empty counts, general notes and
+  the details of the repositories. Only if the list still does not fit, it gives the number of
+  documents of each role instead. The guides of AC-043.11 stay in both cases, and are left out
+  only if the next action would not fit otherwise.
 - AC-047.6: Artifact checks validate every registered artifact and aggregate all
   Requirements and Test Plan documents. Requirement IDs and test IDs remain
   globally unique within the work item, and coverage may link requirements and

@@ -539,6 +539,16 @@ orientation/resume budget is exceeded, the compact result still lists every
 role/repository/artifact ID with pending/materialized state and points to
 `sdlc status` for full locators and digests.
 
+`resume()` shortens in this order, and stops as soon as the result fits:
+
+1. An empty reconciliation and the long form of the general note.
+2. Locators, digests, and the revisions of the repositories.
+3. The repositories. One notice then points to all details.
+4. The general note and counts that are zero.
+5. The list of the documents, which becomes a number for each role and one digest.
+6. Everything except the identity, the phase, the token, the next action, the counts, the
+   guides and the review mode. The guides are the last of these to go.
+
 Requirements and Test Plan checks aggregate all registered member documents.
 FR/AC and test IDs are globally unique in the work item, while coverage links
 may cross document/repository boundaries. A role is due when the lifecycle

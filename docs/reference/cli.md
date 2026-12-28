@@ -457,7 +457,8 @@ Use `--kind DEV` or `--kind STAGING` for a test in that environment. This is ref
 test that failed on the current candidate. The next cycle keeps the decision, and so does a run
 that includes the test, unless you name it with `--kind` and `--test`. Leave such a test out of the
 commands that run before the review. For `STAGING`, the owner and the location come from the
-[configuration](#configuration), and a change there applies from the next cycle.
+[configuration](#configuration), and a change there applies from the next cycle, or when you
+repeat `test later`.
 
 **A test that cannot be automated** is recorded with what was done and seen:
 

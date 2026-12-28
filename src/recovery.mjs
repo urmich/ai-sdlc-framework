@@ -999,13 +999,13 @@ export async function resume(store, input) {
   }
   if (outputBytes() > LIMITS.context) {
     delete result.repositories;
-    result.repositoryDetailNotice = 'Use detailCommand --offset 0 --limit 100 for repository identities.';
+    delete result.repositoryDetailNotice;
+    result.detailNotice = 'Use detailCommand --offset 0 --limit 100 for locators, digests, operations and repositories.';
   }
-  // The names of the documents and of the guides say more than these.
+  // The state of each document and the names of the guides say more than these.
   if (outputBytes() > LIMITS.context) {
     delete result.limits;
     for (const count of ['pendingOperations', 'historyGaps']) if (result[count] === 0) delete result[count];
-    for (const artifact of result.artifacts) if (artifact.state === 'materialized') delete artifact.state;
   }
   if (outputBytes() > LIMITS.context) {
     const inventory = state.manifest.artifacts.map(artifact => ({
