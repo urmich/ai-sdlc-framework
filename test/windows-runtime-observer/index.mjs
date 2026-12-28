@@ -217,7 +217,7 @@ export async function startWindowsRuntimeObserver({ directory, ownerPid, expecte
       if (preparationMs) {
         const compiling = await startupPhase(files.startupCompiling, 'compiling');
         if (performance.now() < deadline && compiling.status === 'verified') {
-          // Bound shell/module preparation separately from the unchanged
+          // Bound shell/module preparation separately from the
           // compilation/readiness window; this fact is not readiness proof.
           preparationMs = 0;
           deadline = performance.now() + timeoutMs;
@@ -316,7 +316,8 @@ export async function startWindowsRuntimeObserver({ directory, ownerPid, expecte
     return { observation, observerExit, compilerSettled: await refreshCompilerSettlement() };
   });
   let isReady = false;
-  const ready = marker('ready', 5000, { preparationMs: 15000 }).then(async value => {
+  // The compilation takes about a second, but a busy runner has needed more than five.
+  const ready = marker('ready', 15000, { preparationMs: 15000 }).then(async value => {
     const valid = exactKeys(value, ['schema', 'ownerHandlePinned', 'compilerSandboxed'])
       && value.schema === 2 && value.ownerHandlePinned === true && value.compilerSandboxed === true;
     const settled = valid && await refreshCompilerSettlement() && compilerReceipt === 'verified';

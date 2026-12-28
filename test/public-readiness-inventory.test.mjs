@@ -1091,7 +1091,7 @@ test('T-PRD018 Windows observer readiness retains published proof when its polli
         }));
         probes[0].release.resolve();
         await probes[1].entered.promise;
-        now = mode === 'readiness-expired' ? 17001 : 16000;
+        now = mode === 'readiness-expired' ? 27001 : 26999;
         probes[1].release.resolve();
         if (mode === 'prepared' || mode === 'readiness-expired') {
           assert.equal(await Promise.race([
@@ -1110,7 +1110,7 @@ test('T-PRD018 Windows observer readiness retains published proof when its polli
         if (mode === 'prepared') {
           assert.deepEqual(result.value, {
             ready: true, ownerHandlePinned: true, compilerSandboxed: true, compilerSettled: true,
-          }, `Verified preparation at 12000ms must leave the complete 5000ms compilation/readiness window; ${
+          }, `Verified preparation at 12000ms must leave the complete 15000ms compilation/readiness window; ${
             result.error?.message ?? 'no startup failure'}`);
           await assert.rejects(observer.request({ pid: process.pid, createdBeforeMs: Date.now() }),
             /observer-invalid-request/);

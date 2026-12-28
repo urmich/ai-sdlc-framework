@@ -81,6 +81,11 @@ correct one.
 Each group has its own home, cache, Git and temporary folders. Tests that change environment
 variables or modules never run at the same time in one process.
 
+On Windows a helper in `test/windows-runtime-observer` watches how a stopped command ends. PowerShell
+starts it and compiles its C# part, which takes about a second, but much longer on a busy runner. Both
+steps have their own limit of 15 seconds, and the second one begins when the compilation begins. The
+limits for the watched command are separate and stay short.
+
 ### 2.4 Reports
 
 A run writes a report with every case, its raw result, times and exit code. It is written before the

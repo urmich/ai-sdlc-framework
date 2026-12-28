@@ -150,8 +150,9 @@ counts.
   this target. Report provider queueing separately without hiding a queued part
   inside an otherwise running lane.
   Windows runtime-observer preparation may use a longer finite allowance for
-  cold shell startup; five seconds is not a product requirement. Keep
-  compilation/readiness separately bounded, retain the actual target
+  cold shell startup, and so may its compilation on a busy runner; five seconds
+  is not a product requirement for either. Keep compilation/readiness
+  separately bounded, retain the actual target
   observation/capture/termination deadlines and affirmative compiler cleanup,
   and include all preparation in the complete lane measurement. A longer setup
   allowance does not authorize retries, unknown-cleanup success or omitted
