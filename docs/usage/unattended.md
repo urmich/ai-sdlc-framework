@@ -96,7 +96,7 @@ not decide the mode, and nothing that happens later in the session changes it.
 | Review | When it runs | What it checks | What a pass allows |
 | --- | --- | --- | --- |
 | **R1 Requirements** | After the Requirements are written | Outcome, constraints and acceptance criteria are clear, complete and testable | Test Plan |
-| **R2 Test Plan** | After the Test Plan is written | Every acceptance criterion has realistic positive and negative evidence | Technical Design |
+| **R2 Test Plan** | After the Test Plan is written | Every acceptance criterion has tests, with edge cases, boundaries and clear expected results | Technical Design |
 | **R3 Technical Design** | After the design is written | The design is sound, handles failures and traces to requirements and tests | R4, not Coding |
 | **R4 Cross-document** (`final-3doc`) | After R3 passes | The three documents agree, with no gaps or conflicts between them | Coding |
 | **R5 Code** | After the committed code passes its local tests | Changed code and everything it can affect, and whether it matches any document that changed during Coding | Testing the running code, then the draft PR |

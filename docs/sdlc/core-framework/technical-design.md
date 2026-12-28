@@ -4,7 +4,7 @@ The detailed design of the framework itself. For an introduction, read the
 [Design Overview](../../architecture/design-overview.md) first.
 
 - [Requirements](requirements.md): FR-001 to FR-054
-- [Test Plan](test-plan.md): T-01 to T-60 and T-263 to T-268
+- [Test Plan](test-plan.md): T-01 to T-60 and T-263 to T-269
 
 Everything here is implemented, except [section 17](#17-third-party-oss-trust-and-supply-chain-evidence)
 (FR-054), which is a proposal. Later features have their own design:

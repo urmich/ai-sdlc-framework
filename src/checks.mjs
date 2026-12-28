@@ -5,7 +5,7 @@ import { artifactDocumentId, artifactPath, artifactRepositoryId,
   currentTestSpecification, parseRequirements, parseTestPlan } from './artifacts.mjs';
 import { requireReadableIds } from './coverage.mjs';
 import { activeEvents, applicableOverride, currentAutomaticReview, currentCycle, currentTestEvidence, hasStagingCompletion, reviewPassed } from './authority.mjs';
-import { cycleTests, requireCatalogSpecification } from './validation-catalog.mjs';
+import { cycleTests, plannedTests, requireCatalogSpecification } from './validation-catalog.mjs';
 import { resolveTestSpecification } from './artifacts.mjs';
 import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
@@ -241,7 +241,7 @@ async function evidenceChecks(store, state, report) {
   const candidateCurrent = candidateContentDigest(await candidateSnapshot(
     state.metadata, state.manifest)) === cycle.candidateDigest;
   const specificationCurrent = await currentTestSpecification(store,
-    state.checkpoint.workItemId, cycleTests(cycle)) === cycle.testSpecDigest;
+    state.checkpoint.workItemId, plannedTests(cycle)) === cycle.testSpecDigest;
   requireCatalogSpecification(cycle, await resolveTestSpecification(store, state.checkpoint.workItemId));
   report('candidate-identity', candidateCurrent ? 'satisfied' : 'unverified',
     'Current implementation content must match the validation candidate');

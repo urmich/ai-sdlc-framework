@@ -46,9 +46,11 @@ of fixes before publication.
   over-mocking, hidden network/user-state access, and unverified cleanup.
 - Mutate or reason about alternate paths when a test could pass without the
   behavior it claims to prove.
-- Check that each planned `Command` runs the test it is planned for and exits
-  with a failure when that test fails. `sdlc test run` takes its exit code as the
-  result.
+- Review a Test Plan for what is tested: every requirement and acceptance criterion, the
+  edge cases and boundaries, and clear, correct expected outcomes. How a test is run is
+  decided when it is implemented, so do not ask for it there.
+- Compare each implemented test with its planned test. It must have the ID at the beginning
+  of its name, prove the expected outcome and fail when the behavior is wrong.
 - Ensure new bugs receive focused regression coverage and every fix restarts the
   required local validation sequence.
 

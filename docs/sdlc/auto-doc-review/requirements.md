@@ -456,19 +456,23 @@ needs no separate trusted host and no result comes from the agent.
 
 **Definition of Done**
 
-- AC-232.1: `sdlc test run` runs automated, agent-owned tests at Location `local`
-  in the current validation cycle, with the exact commands of the registered Test
-  Plan. The caller selects tests, a time limit and the runtime file under test. It
-  cannot supply a command, a result or an evidence reference. Tests that share a
-  command share one run. Works in interactive and unattended mode, and on all
-  supported platforms.
-- AC-232.2: Unit tests run first. Other `pre-review` tests wait until every unit
-  test has passed. Each test that does not run is returned with the reason.
-- AC-232.3: Exit code 0 is `Passed`. Any other exit code, a crash and an expired
-  time limit are `Failed`. The result returns the end of the output, checked for
-  secrets. A time limit or an interrupt stops the whole process tree. An
-  interrupted test records nothing, and a process that a finished test leaves
-  behind does not hold the run open.
+- AC-232.1: `sdlc test run` runs a command of the agent in the current validation
+  cycle and reads the result of each planned test from what the test tool wrote, as
+  JUnit XML or TAP. The caller chooses the command, the kind of the tests, a time limit
+  and the file under test. It cannot supply a result or an evidence reference. Works in
+  interactive and unattended mode, and on all supported platforms.
+- AC-232.2: A result belongs to the planned test whose ID stands at the beginning of its
+  name, or directly after a prefix that the test tool demands. `T-01` and `T_01` are the
+  same ID. A name that is only the ID does not count. A planned test without a result stays
+  `NotRun`. Unit tests run first. Other tests before the code review wait until every unit
+  test has passed.
+- AC-232.3: A planned test is `Passed` only if the command ended with 0 and all results
+  with its ID passed, and `Failed` if one of them failed. A skipped result is no pass. The
+  agent gets only the number of passed tests and, for each failed or missing test, its name
+  and the error, checked for secrets. The end of the output is returned only if no result
+  explains a failure. A time limit or an interrupt stops the whole process tree. An
+  interrupted run records nothing, and a process that a finished run leaves behind does not
+  hold it open.
 - AC-232.4: The run is refused if there is no current cycle, or if the Test Plan
   or the candidate changed since it started. A result is not recorded if its test
   changed the candidate. Results entered through `evidence test` stay refused for
@@ -476,9 +480,15 @@ needs no separate trusted host and no result comes from the agent.
 - AC-232.5: A local `post-review` runtime test binds the SHA-256 of the file under
   test, which must be unchanged after the run. That evidence satisfies the runtime
   report of FR-228.
-- AC-232.6: The Test Plan names each command at Test Design. Its independent
-  reviewer is told to check that the command runs the planned test and fails when
-  that test fails. A changed command is a specification change (FR-229).
+- AC-232.6: The code reviewer is told to check that each implemented test proves the
+  expected outcome of the Test Plan and fails when the behavior is wrong. The task also
+  names each test that runs only after the review, and each one that is not automated with
+  what was done and seen.
+- AC-232.7: A test that cannot be automated is recorded with what was done and what was
+  seen. This is refused for a test whose result came from a command on the same candidate.
+- AC-232.8: A Test Plan of the old form, which names a command for each test, keeps its rule:
+  the framework runs exactly these commands, the caller cannot supply one, and the exit
+  code decides.
 
 ## Constraints and boundaries
 

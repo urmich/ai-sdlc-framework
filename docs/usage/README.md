@@ -21,7 +21,7 @@ the task is small, clear and can wait for your review.
 
 1. **Requirements.** The agent asks what is unclear and writes what must be true when
    the work is done. You approve.
-2. **Test Plan.** It says how each requirement will be proven. You approve.
+2. **Test Plan.** It says what is tested for each requirement and which result is correct. You approve.
 3. **Technical Design.** It says what will change and why. You approve.
 4. **Coding.** The agent writes code and tests, and runs the planned local tests, unit
    tests first.
@@ -57,8 +57,10 @@ skipped step stays visible as skipped.
 
 ## Tests
 
-The agent runs local tests with `sdlc test run`. The commands come from the `Command`
-column of the Test Plan, and the framework records the result that it saw. The agent
+The Test Plan says only what is tested and which result is correct, so you review the
+behavior and not the test tools. The agent decides how each test is implemented and run. It
+runs local tests with `sdlc test run`, and the framework reads each result by the name of
+the test, for example `T-01: the history keeps only the last 20 calculations`. The agent
 cannot record a pass for an automated local test that did not run. See
 [Run planned local tests](../reference/cli.md#run-planned-local-tests).
 

@@ -17,29 +17,37 @@ independently testable AC outcomes; a broad scenario does not cover assertions
 it never makes. Name each condition with the ID that the Requirements give it, for
 example `FR-001; AC-001.1`; the framework refuses a shortened one such as `AC-1`.
 
-Specify prerequisites, steps, expected outcomes, cleanup and evidence. Distinguish
-automated runner tests, agent-driven semi-automated flows and user-executed manual
-procedures. Manual mode requires explaining why neither automation route works.
-Keep execution owner and authorized host separate from mode. STAGING owner and
-location come from the environment contract; automated tests remain automated
-regardless of whether the owner is the user, agent, provider, or external system.
+Write down only what is tested: the behavior, its edge cases and boundaries, and the
+expected outcome of each. Do not write how a test is run: no command, tool, file,
+level, environment or owner. The agent that implements a test decides that later
+and can change it without a new review of this document. A Test Plan of an older version
+has columns for these values: keep that form until its work item is finished.
 
-Give every test an explicit checkpoint: `pre-review`, `review`, `post-review`,
-`DEV`, or `STAGING`. Identify the full pre-Review local unit-first sequence after
-every fix, other required local/integration/emulator checks, and separately
-authorized DEV and STAGING checkpoints. Review and later workflow observations do
-not become prerequisites for invoking `{{REVIEW_COMMAND}}`.
-Every test visibly has exactly NotRun, Passed or Failed. Keep implementation
-references, activity, blockers, result provenance and readiness separate.
-Give every automated local test that you own a `Command`: the exact shell command
-that runs it from the repository root and exits with 0 only if it passes. Tests
-may share a command. `sdlc test run` uses it during Coding, and a test without
-one cannot be recorded.
-In unattended mode, name every `Implementation` and `Command` now, before the
-code exists, because changing them during Coding requires new document reviews.
-Plan at least one case at Level `runtime` against the actual runnable candidate,
-with its target, prerequisites, expected behavior and cleanup. In unattended mode the
-guide says how to find the target, and that a project where nothing can run needs no such case.
+The form of a test is free. Two good examples:
+
+> **T-01, for FR-001 and AC-001.1:** the history keeps only the last 20 calculations.
+>
+> - **Given** the history holds 20 calculations, and the oldest is `1+1 = 2`
+> - **When** the user calculates `5*5`
+> - **Then** `5*5 = 25` is the newest entry, `1+1 = 2` is gone, and the history holds 20 entries
+> - **Boundaries:** 0, 1, 19, 20 and 21 calculations
+> - **Edge cases:** a calculation with an error adds no entry; the same calculation twice adds two entries
+
+> **T-02, for FR-002 and AC-002.1:** division.
+>
+> | Input | Why | Expected result |
+> | --- | --- | --- |
+> | `6/3` | Normal case | `2` |
+> | `0/5` | Boundary: zero is divided | `0` |
+> | `5/0` | Edge case: division by zero | A clear error message, no result |
+> | `5/` | Edge case: the second number is missing | A clear error message, no result |
+
+Not like this: "T-01: `node --test test/history.test.mjs` exits with 0." That says how the
+test is run, and not which behavior is correct.
+
+Include at least one test of the main flow in the application that a user really runs, if
+this project has something that can run. Every test has a row in the table with its
+`Status`: exactly NotRun, Passed or Failed.
 Add necessary new scenarios whenever discovered, without writing their code yet.
 
 Read `sdlc/templates/pr-coverage.md`. Once the canonical Requirements and Test

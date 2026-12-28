@@ -6,7 +6,8 @@ import { pullRequestObservationVerification, validatePullRequestObservation,
 import { validateCurrentExecutionIdentity, validateExecutionResultIdentity } from './provider-adapters.mjs';
 import { hasImmutableArtifactIdentity } from './current-evidence.mjs';
 import { validateArtifactResultIdentity } from './external-results.mjs';
-import { validateObjectReference } from './validation-catalog.mjs';
+import { STAGING_OWNERS } from './staging.mjs';
+import { validateObjectReference, validateTestKinds } from './validation-catalog.mjs';
 import { validateResetBarrier } from './validation-evidence.mjs';
 import { validateRuntimeDraftRecord, validateRuntimeIdentity } from './runtime-validation.mjs';
 import { PR_DESCRIPTION_FIELDS, validatePrDescriptionBinding } from './pr-description.mjs';
@@ -41,7 +42,7 @@ const FIELDS = {
     'assuranceInvalidated', 'invalidatedEnvironments',
     'environmentInvalidationSequences', 'lastDeploymentSequence', 'storageVersion',
     'testCatalogRef', 'testOutcomeRef', 'resultBarriers', 'automaticReview', 'reviewSpecDigest',
-    'specContentDigest', 'candidateReviewSequence', 'earlierRevisions'],
+    'specContentDigest', 'candidateReviewSequence', 'earlierRevisions', 'testKinds', 'stagingExecution'],
   'test-evidence': ['sequence', 'cycleId', 'testId', 'testSpecDigest', 'candidateDigest', 'environment', 'implementation',
     'status', 'observedAt', 'activity', 'evidenceRef', 'runId', 'artifactId', 'deploymentId', 'operationId', 'expectedMet', 'owner', 'host', 'eventId',
     'configDigest', 'executionSources', 'executionSourceDigest', 'retainedPayloadRef', 'operationDigest', 'operationState',
@@ -356,6 +357,12 @@ export function validateRecord(record) {
     for (const field of ['candidateDigest', 'configDigest', 'testSpecDigest']) text(record[field], field);
     if (record.automaticReview !== undefined) requireThat(typeof record.automaticReview === 'boolean',
       'SCHEMA', 'Validation cycle review mode must be boolean');
+    if (record.testKinds !== undefined) validateTestKinds(record.testKinds);
+    if (record.stagingExecution !== undefined) {
+      object(record.stagingExecution, ['owner', 'location'], ['owner', 'location']);
+      choice(record.stagingExecution.owner, STAGING_OWNERS, 'STAGING test owner');
+      text(record.stagingExecution.location, 'STAGING test location');
+    }
     if (record.specContentDigest !== undefined) requireThat(record.automaticReview === true &&
       /^[a-f0-9]{64}$/u.test(record.specContentDigest), 'SCHEMA', 'Invalid cycle specContentDigest');
     if (record.earlierRevisions !== undefined) requireThat(record.automaticReview === true && record.earlierRevisions?.constructor === Object &&

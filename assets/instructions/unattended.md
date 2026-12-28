@@ -128,8 +128,16 @@ the rest of the command ASCII and double any apostrophe. In Windows PowerShell
   authorized. A later commit of code, tests or a changed specification needs a new
   cycle and a new Review. A commit that adds only the test results recorded in the
   Test Plan and files under `.sdlc` keeps the Review.
-- Run `sdlc test run`. A failed test is a finding: fix it and repeat the
+- Decide now how each planned test is implemented and run. Automate every test. Begin its
+  name with its ID, as [testing.md](testing.md) says.
+- Before the code review, set the tests apart that need the reviewed application while it runs:
+  `sdlc test later --kind runtime --test ID`, or `--kind DEV` as the
+  [runtime test](#6-runtime-test) says. All other tests run before the review.
+- Run the unit tests with `sdlc test run --kind unit --command "COMMAND"`, then the other
+  local tests without `--kind`. A failed test is a finding: fix it and repeat the
   unit-first local tests.
+- Only if a test cannot be automated, do it yourself and record what you did and what you
+  saw with `sdlc test record`: `{testId,status,did,saw}`.
 - If a registered specification must change, give the reason in that document and
   register it again. Review each changed document on its own, then all three with
   `--scope final-3doc`, because a change of meaning in a specification has no
@@ -147,8 +155,8 @@ Besides the unit tests, make your best effort to run the actual candidate. Unit
 tests, mocks and CI status do not count for this. Choose the target and scenario from the
 repository instructions or the work item.
 
-**Find the environment yourself** before you write the Test Plan. Nobody has to name
-one in the launch prompt. Look in the prompt, the repository's documents,
+**Find the environment yourself** when you implement the tests. Nobody has to name
+one in the launch prompt, and the Test Plan does not name it either. Look in the prompt, the repository's documents,
 `.sdlc/config.json`, deployment scripts, and pipeline and infrastructure files.
 
 **Test on this computer as much as possible.** A local test replaces a remote one only if
@@ -168,16 +176,17 @@ the first way that gives an equal test:
    possible. Putting it into a temporary folder there is a deployment too.
 
 If none of them is possible, use the closest local test and say what differs. Many projects
-have nothing that can run. Then plan no such case, say so in the Test Plan and go on.
+have nothing that can run. Then set no test apart, say so in the draft and go on.
 
-These cases have Level `runtime`. The first two ways are a local `post-review` case. Plan a
-`DEV` case only for the third, whatever the repository calls the environment, and besides it
-a local case if the candidate can start here at all.
+Before the code review, set at least one planned test apart for this with `sdlc test later`.
+The first two ways are `--kind runtime`. Use `--kind DEV` only for the third, whatever the
+repository calls the environment, and besides it `--kind runtime` for another test if the
+candidate can start here at all.
 
 This test never stops the run. Do not wait or ask for an environment, and do not repair
 one. If it does not start or answer, or a deployment fails for a reason outside the
-candidate, try once more. Then take the next way that is possible, without a change to the
-Test Plan, and give the result in the reason of the attempt. If nothing works, report the
+candidate, try once more. Then take the next way that is possible, and give the result in the
+reason of the attempt. If nothing works, report the
 attempt as `Blocked` with its reason and continue with the draft.
 
 Rules for an environment outside this computer, also if you use only a part of it:
@@ -201,7 +210,8 @@ Then test the reviewed candidate. All cases are one attempt with one report at i
 1. Verify access and authority. If either is missing, do not start that case.
 2. Before setup can create anything, run `sdlc pr runtime-report` with
    `attempt.status: "Preparing"` and `cleanup.status: "Unverified"`.
-3. Run the local case first, with `sdlc test run --test ID --artifact PATH`, where PATH
+3. Run the local case first, with
+   `sdlc test run --kind runtime --artifact PATH --command "COMMAND"`, where PATH
    is the file under test. If commits are authorized, commit the results that the
    framework recorded in the Test Plan now, before a DEV deployment, so that nothing
    stays uncommitted: DEV evidence belongs to the deployed commit.

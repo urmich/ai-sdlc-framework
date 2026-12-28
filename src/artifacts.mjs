@@ -8,7 +8,7 @@ import { validateManifest } from './schemas.mjs';
 import { HOST_PLATFORMS, SHELL_FAMILIES, sameNativePath } from './platform.mjs';
 import { STAGING_OWNERS } from './staging.mjs';
 import { validateToolAdapter } from './tool-arguments.mjs';
-import { cycleTests, objectReference } from './validation-catalog.mjs';
+import { UNDECIDED, cycleTests, objectReference } from './validation-catalog.mjs';
 
 export const ROLES = ['requirements', 'test-plan', 'technical-design'];
 export function artifactRepositoryId(locator, manifest) {
@@ -346,11 +346,19 @@ export function parseRequirements(contents) {
   }
   return requirements;
 }
+export const HOW_FIELDS = ['environment', 'level', 'checkpoint', 'mode', 'owner', 'location', 'implementation', 'command'];
+/**
+ * A Test Plan says what is tested and what the result must be. How a test runs is decided when it is
+ * implemented, so these are only the values that hold until then.
+ */
+export const undecidedTest = id => ({ environment: 'local', level: UNDECIDED, checkpoint: 'pre-review', mode: 'automated',
+  owner: 'agent', location: 'local', implementation: id });
 export function parseTestPlan(contents) {
   if (contents.trimStart().startsWith('{')) {
     const parsed = JSON.parse(contents);
     requireThat(Array.isArray(parsed.tests), 'ARTIFACT', 'Test document must contain tests');
-    return parsed.tests;
+    return parsed.tests.map(test => HOW_FIELDS.some(field => test?.[field] !== undefined) ? test :
+      { ...test, ...undecidedTest(test?.id) });
   }
   const tests = [];
   let headings = [];
@@ -373,7 +381,8 @@ export function parseTestPlan(contents) {
       mode: fields.mode ?? '', status: fields.status, implementation: fields.implementation ?? '',
       owner: fields.owner ?? '', location: fields.location ?? '',
       expected: fields['expected outcome'] ?? fields['observe or assert'] ?? '', outOfScope: fields.classification === 'out-of-scope',
-      ...(fields.command ? { command: fields.command } : {}) });
+      ...(fields.command ? { command: fields.command } : {}),
+      ...(HOW_FIELDS.some(field => headings.includes(field)) ? {} : undecidedTest(cells[0])) });
   }
   return tests;
 }

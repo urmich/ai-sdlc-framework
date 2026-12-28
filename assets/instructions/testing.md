@@ -13,10 +13,10 @@ reviewing tests.
 - Keep test implementation, execution status, readiness, and evidence separate.
   `NotRun` is never equivalent to `Passed`.
 
-- During Test Design, bind each planned case to its required executable
-  assertions or exact procedure, checkpoint, platform and prerequisites.
-  Confirm selectors and evidence collection before the first substantial run;
-  do not defer case-level correspondence until final acceptance.
+- During Test Design, say only what is tested: the behavior, edge cases, boundaries and
+  expected outcomes. How a test is implemented and run is decided when it is implemented,
+  and can change without a new review of the Test Plan.
+- Confirm that the results reach the framework before the first substantial run.
 - Capture commands, selectors, exits, sanitized results and independently
   established source/test/configuration/environment identities from the first
   run. Use existing reporting and storage; do not add a second evidence system
@@ -40,7 +40,13 @@ Do not chase a percentage target with weak assertions.
 ## 3. Structure and naming
 
 - Use Arrange-Act-Assert or the repository's equivalent clear structure.
-- Give tests scenario-and-outcome names that explain the contract being proved.
+- Give tests scenario-and-outcome names that explain the contract being proved, also to a
+  reader who does not know the Test Plan. Begin the name with the ID of the planned test, or
+  put the ID directly after a prefix that the test tool demands. `T-01` and `T_01` are the
+  same ID. Good: `T-01: the history keeps only the last 20 calculations`. Not good: `T-01`
+  or `T-01: history test 1`.
+- One planned test may have several implemented tests, each with its ID. It passes only if
+  all of them pass and none is skipped.
 - Keep one logical behavior per test; multiple assertions are appropriate when
   they establish one outcome.
 - Make setup relevant and visible. Use builders/factories for complex fixtures

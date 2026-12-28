@@ -25,7 +25,7 @@ const REQUIRED_INSTALLED_FILES = [
     'planned-tests', 'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
     'validation', 'validation-catalog', 'validation-evidence', 'validation-readiness',
-    'validation-report', 'runtime-validation', 'unattended'].map(name => `sdlc/src/${name}.mjs`),
+    'validation-report', 'test-results', 'runtime-validation', 'unattended'].map(name => `sdlc/src/${name}.mjs`),
   'sdlc/src/github.mjs',
   ...['connection', 'execution-adapter', 'host', 'repository', 'schemas',
     'store-bridge', 'transport']

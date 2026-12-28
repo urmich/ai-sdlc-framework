@@ -15,8 +15,8 @@ Coverage is computed from the documents that you already have:
 
 - *Requirements* have headings such as `### FR-101: …` and conditions such as
   `- AC-101.1: …`.
-- *The Test Plan* has a table with the columns `ID` and `Requirements`, among others. See
-  the [Test Plan columns](../reference/cli.md#cycle-start).
+- *The Test Plan* has a table with the columns `ID`, `Requirements` and `Status`, among others. See
+  the [Test Plan columns](../reference/cli.md#the-test-plan).
 
 ```js
 import { prepareCoverage, renderCoverageSection, inspectCoverage,

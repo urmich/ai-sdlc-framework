@@ -37,6 +37,10 @@ export const validationDeclarations = {
     {"id": "T-261", "selectors": [{
       "name": "T-261 the reviews of a work item come to an end",
       "parents": []
+    }]},
+    {"id": "T-270", "selectors": [{
+      "name": "T-270 the code reviewer learns which tests run later and which are not automated",
+      "parents": []
     }]}
   ],
   "applicability": [{
@@ -49,7 +53,8 @@ export const validationDeclarations = {
       "T-238 an unattended run tests the candidate in the DEV environment that the repository names",
       "T-238 an interactive DEV or push decision does not carry over to a new candidate",
       "T-239 a specification changed during Coding is reviewed alone and with the others before the code review",
-      "T-261 the reviews of a work item come to an end"
+      "T-261 the reviews of a work item come to an end",
+      "T-270 the code reviewer learns which tests run later and which are not automated"
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
@@ -57,6 +62,7 @@ export const validationDeclarations = {
     "prerequisites": ["Node >=22", "Git"]
   }],
   "groups": [
+    {"root": "T-270 the code reviewer learns which tests run later and which are not automated", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-235 a reservation survives a renamed host and a person can list, release or abandon it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
@@ -88,7 +94,7 @@ import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
 import { runtimeAttemptEnded } from '../src/runtime-validation.mjs';
 import { Store } from '../src/store.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
-import { startCycle } from '../src/validation.mjs';
+import { recordObservedTest, startCycle } from '../src/validation.mjs';
 import { artifact, captureUserInput, coding, completeReview, finishFixtureOperation, fixture, fixtureArtifact,
   fixtureBuild, fixtureDeployment, grant, observeFixtureRepository, pushAction, pushPermission,
   recordFixtureTests, testDefinitions } from './helpers.mjs';
@@ -448,6 +454,43 @@ async function reachCandidate(f, testPlan = TEST_PLAN) {
   await run.commit('Add the core component');
   return run;
 }
+
+test('T-270 the code reviewer learns which tests run later and which are not automated', async t => {
+  const f = await worktreeFixture(t);
+  const row = (id, tested) => `| ${id} | FR-01 | AC-01.1 | ${tested} | It works | NotRun |\n`;
+  const { actor, review, commit } = await reachCandidate(f, `# Test Plan\n\n| ID | Requirements | Conditions | What is tested | Expected outcome | Status |\n|---|---|---|---|---|---|\n${
+    row('T-01', 'Core')}${row('T-02', 'The program that a user starts')}${row('T-03', 'The printed page')}`);
+  const begin = async cause => { await observeFixtureRepository(f); return startCycle(f.store, { ...actor, configDigest: digest('fixture'), cause }); };
+  const sdlc = (...args) => run(f, ['test', ...args, '--work-item', f.workItemId]);
+  const printed = name => `node -e "console.log('ok 1 - ${name}')"`;
+  const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
+  assert.match((await begin('First candidate')).nextAction, /--kind unit/u);
+  await sdlc('later', '--kind', 'runtime', '--test', 'T-02');
+  assert.match(await next(), /sdlc test run --kind unit/u);
+  assert.equal((await sdlc('run', '--kind', 'unit', '--command', printed('T-01: core passes'))).status, 'Passed');
+  await assert.rejects(prepareDocReview(f.store, { ...actor, scope: 'candidate', reviewer: { agentType: 'code-review', rationale: 'Too early' } }),
+    { code: 'EVIDENCE' }, 'T-03 has no result yet');
+  const seen = { testId: 'T-03', status: 'Passed', did: 'Printed the page', saw: 'Every line is there' };
+  await assert.rejects(recordObservedTest(f.store, { workItemId: f.workItemId, ...seen, testId: 'T-01' }),
+    { code: 'EVIDENCE', message: /already gave a result for T-01/u });
+  await recordObservedTest(f.store, { workItemId: f.workItemId, ...seen });
+
+  const { dispatchPlan: { prompt } } = await review('candidate');
+  assert.match(prompt, /has an implemented test with its ID at the beginning of the name/u);
+  assert.ok(prompt.includes('"testsAfterReview":["T-02"]'), prompt);
+  assert.ok(prompt.includes('"observedTests":[{"testId":"T-03","did":"Printed the page","saw":"Every line is there"}]'), prompt);
+
+  const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId], { repositoryId: 'primary', attempt, cleanup });
+  assert.match(await next(), /sdlc test run --kind runtime --artifact PATH/u);
+  const prepared = await report({ status: 'Preparing', reason: 'Run the program once' }, { status: 'Unverified', reason: 'The run has not ended' });
+  f.clock.advance(1000);
+  assert.equal((await sdlc('run', '--kind', 'runtime', '--artifact', 'core.txt', '--command', printed('T-02: the program starts'))).status, 'Passed');
+  await commit('Record the test results');
+  await begin('Recorded results');
+  assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review?.status, 'Passed');
+  const finished = await report({ status: 'Completed' }, { status: 'Passed', settles: prepared.runtimeReport.id });
+  assert.equal(finished.runtimeReady, true, JSON.stringify(finished));
+});
 
 test('T-237 a commit that adds only recorded results keeps the code review', async t => {
   const f = await worktreeFixture(t);

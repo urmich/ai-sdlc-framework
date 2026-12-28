@@ -40,7 +40,7 @@ Observe T-01..T-13 when their situations arise during this repository's work.
 Do not invent a project, perform a real deployment, or manufacture an unrelated
 bug just to exercise a checkpoint. Record unobserved behavior as `NotRun`.
 
-T-14..T-51, T-53..T-57 and T-263..T-268 use isolated repository-local fixture trees, small
+T-14..T-51, T-53..T-57 and T-263..T-269 use isolated repository-local fixture trees, small
 event/hook-payload fixtures, and minimal Git repositories containing only
 metadata/sample artifacts.
 These are component fixtures, not simulated product work. They require no LLM
@@ -166,6 +166,7 @@ the [contributor guide](../../contributing/README.md).
 | T-266 | local | integration | post-review | Automated | provider | GitHub-Actions | FR-041; AC-041.13 | In an ordinary session, a commit, a push or a new pull request without a recorded Review result gives one reminder for each cycle. There is none before the local tests passed, after the result was recorded, or for other commands. A busy session file does not suppress it. | test/recorded-work.test.mjs :: T-266 a commit without a recorded review result gives one reminder | NotRun |
 | T-267 | local | integration | post-review | Automated | provider | GitHub-Actions | FR-030; AC-030.12 | Use the branch of a work item, with its three approvals in the Git history, in a home that has no records of it. `sdlc resume` and `sdlc decision prepare` refuse and name `sdlc init`. That starts the item at Requirements with a warning, `resume` brings back none of the old approvals, and new decisions continue the numbers of the old ones. A home that lost only the checkpoint is still sent to `resume`. | test/recorded-work.test.mjs :: T-267 a work item from another computer starts again without its approvals | NotRun |
 | T-268 | local | integration | post-review | Automated | provider | GitHub-Actions | FR-028; AC-028.8 | Start one validation cycle after the other without an end of the turn, until the active records fill half of their space. The hook after the next tool archives the old cycles and keeps the current one with all its passed tests. Without that hook, the refusal names `sdlc prune`, and the command works after it. | test/recorded-work.test.mjs :: T-268 a long turn without a break does not fill the records of the work item | NotRun |
+| T-269 | local | integration | post-review | Automated | provider | GitHub-Actions | FR-014; AC-014.5; AC-014.6; AC-014.8; AC-014.9; AC-014.12 | Use a Test Plan that says only what is tested. The unit tests run first, a second command runs the others, and each result comes from the ID in the name of a test. A skipped test, a name that is only an ID, a missing test and output without results are no pass. If a command fails, only its failed tests are recorded, and the agent gets their names and errors. A test tool that ends with 0 cannot hide a failed test. Tests move behind the code review without a change of the Test Plan, but not after they failed. The next candidate keeps these decisions. | test/planned-tests.test.mjs :: the T-269 roots | NotRun |
 
 ### Procedure T-51 - retained prepublication release gate
 

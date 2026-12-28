@@ -98,7 +98,7 @@ export function evaluateRuntimeValidation(cycle, records, clock = Date, preparat
   }] };
   const tests = (cycleTests(cycle) ?? []).filter(test => test.level === 'runtime');
   if (!tests.length) return { ready: false, gaps: [{
-    code: 'RUNTIME_CONTEXT_MISSING', message: 'Declare a representative runtime scenario and accessible runtime in the current Test Plan',
+    code: 'RUNTIME_CONTEXT_MISSING', message: 'No planned test runs against the actual application: before the code review, choose one with `sdlc test later --kind runtime --test ID`',
   }] };
   const review = qualifyingRuntimeReview(cycle, records, clock);
   const outcomes = tests.map(test => runtimeOutcome(cycle, records, test, review, clock, preparation));

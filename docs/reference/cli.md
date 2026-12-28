@@ -28,7 +28,7 @@ You rarely type these commands yourself. The agent runs most of them while you w
 | [`receipt latest`, `capture`](#receipt-latest-and-capture) | Find the captured user message behind a decision |
 | [`decision prepare`, `apply`](#decision-prepare-and-apply) | Record approvals, permissions and other decisions |
 | [`cycle start`](#cycle-start) | Freeze the candidate and its tests |
-| [`test run`](#run-planned-local-tests) | Run planned local tests and record their results |
+| [`test run`, `test later`, `test record`](#run-planned-local-tests) | Run planned local tests and record their results |
 | [`evidence …`](#evidence-commands) | Record other test results and build artifacts |
 | [`doc-review …`, `candidate-review …`](#automatic-reviews) | Run the independent reviews of an unattended run |
 | [`pr …`](#pull-request-commands) | Prepare descriptions, record pull request facts, check readiness |
@@ -106,7 +106,7 @@ sessions must not share a session ID.
 | --- | --- |
 | 0 | The command succeeded. For `check` and `test run`: everything passed. |
 | 1 | `test run`: a test failed |
-| 2 | `check`: a rule is violated. `test run`: some tests did not run. |
+| 2 | `check`: a rule is violated. `test run`: a planned test has no usable result. |
 | 3 | `check`: something could not be verified |
 | 4 | The command was refused or failed |
 
@@ -189,7 +189,7 @@ Registers one document with the role `requirements`, `test-plan` or
 A Git document whose IDs no test could find is refused, with the line: requirements need headings
 like `### FR-001 - Title` and conditions like `- AC-001.1: …` with the number of their
 requirement, and a Test Plan names these conditions. An approval checks this again. A `warning`
-names planned tests that `sdlc test run` will not run because of their Location.
+names tests that `sdlc test run` will not run because of their Location, if the Test Plan has that column.
 
 The digest is that of the registered version. Later the framework writes test results into the
 Test Plan, so the digest of the file differs. That is expected and needs no new registration.
@@ -369,61 +369,109 @@ Unit tests run first. All `pre-review` tests must pass before the code review.
 `configDigest` is the SHA-256 of the configuration under test; without it the framework
 uses the digest of its own configuration.
 
-A Test Plan row needs these values:
-
-| Column | Values |
-| --- | --- |
-| Environment | `local`, `DEV`, `STAGING` |
-| Checkpoint | `pre-review`, `review`, `post-review`, `DEV`, `STAGING` |
-| Mode | `automated`, `semi-automated`, `manual` |
-| Owner | Who runs the test: `agent`, `user`, `provider` or `external-system`. For STAGING it must match the configured execution contract. |
-| Location | Where the test runs. `sdlc test run` runs only tests at `local`, which is this computer. For STAGING it must match the configured execution contract. |
-
 Plans with more than 100 tests are stored in separate files under the work item. A
 missing or damaged file is an evidence gap, not an empty list of tests.
+
+### The Test Plan
+
+The Test Plan says what is tested and which result is correct. It does not say how a test
+is run. Its table needs these columns:
+
+| ID | Requirements | Conditions | What is tested | Expected outcome | Status |
+| --- | --- | --- | --- | --- | --- |
+| T-01 | FR-001 | AC-001.1 | The history of the calculations | Only the last 20 calculations are kept | NotRun |
+
+More about a test, such as its edge cases and boundaries, can follow below the table in any
+form. The framework writes `NotRun`, `Passed` or `Failed` into `Status`.
 
 ### Run planned local tests
 
 ```sh
-sdlc test run --work-item wi-example
+sdlc test run --work-item wi-example --kind unit --command "npm run test:unit"
 ```
 
-`test run` runs planned local tests in the current cycle and records what happened. It
-takes no result from its caller. The commands come from the `Command` column of the
-registered Test Plan:
+`test run` runs a command in the current cycle and reads the results by the names of the
+tests. It takes no result from its caller.
 
-| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected Outcome | Implementation | Command | Status |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| T-01 | FR-001 | AC-001.1 | local | unit | pre-review | automated | agent | local | Every row has a comma between its values | test/csv.test.mjs | `node --test test/csv.test.mjs` | NotRun |
+- **Names.** The name of an implemented test begins with the ID of its planned test and says
+  what is tested: `T-01: the history keeps only the last 20 calculations`. If a name must be an
+  identifier, the ID follows the prefix that the test tool demands: `test_T_01_history_keeps_20`.
+  `T-01` and `T_01` are the same ID. The tests in a group whose name has the ID belong to it too.
+- **Results.** The test tool writes JUnit XML or TAP, to its output or to the file or
+  folder in `--results`. Only a file that this run wrote counts.
+- **Outcome.** A planned test is `Passed` if the command exits with 0 and all results with its ID
+  passed. It is `Failed` if one of them failed. Without a result, or with a skipped one, it
+  stays `NotRun`.
 
 | Option | Meaning |
 | --- | --- |
-| `--test ID` | Run this test, also if it passed before. Repeat it for several. Default: every `pre-review` test that has not passed in this cycle. |
-| `--artifact PATH` | File under test, for a `post-review` test at Level `runtime`. Required in unattended mode. Its SHA-256 is recorded and must be the same after the run. |
-| `--timeout-minutes N` | Time limit for each command, 1–1440; default 30 |
+| `--command COMMAND` | The command that runs the tests. Repeat `test run` for each command. |
+| `--kind KIND` | `unit` for the unit tests, which run first. Without it, the other local tests before the code review. `runtime` for the tests that `test later` set apart. |
+| `--results PATH` | The file or folder with the results. Default: the output of the command. |
+| `--repository ID` | The repository in which the command runs. Default: the coordinator. |
+| `--test ID` | Use only the results of this test. Repeat it for several. |
+| `--artifact PATH` | The file under test, for `--kind runtime`. Required in unattended mode. Its SHA-256 is recorded and must be the same after the run. |
+| `--timeout-minutes N` | Time limit for the command, 1–1440; default 30 |
 
-- **Which tests.** Only automated tests at Location `local` that the agent owns.
-- **Order.** Unit tests come first. The other tests wait until all unit tests have
-  passed. Tests with the same command share one run.
 - **Execution.** The command runs in `/bin/sh`, or in `cmd.exe` on Windows, from the
-  root of the repository that holds the Test Plan. Exit code 0 is `Passed`. Any other
-  exit code and a timeout are `Failed`. Write `|` as `\|` in the table.
+  root of the repository. A timeout is a failure.
 - **Frozen candidate.** The run is refused with `STALE` if the candidate or the Test
   Plan changed since `cycle start`. If a test changes files of the candidate, its
   result is not recorded. Let tests write to paths that Git ignores.
 
-The result has `runs`, with the exit code, the duration and the end of the output of
-each test, and `remaining`, with the reason for each test that did not run. Values that
-look like secrets are removed.
+The answer has the number of planned tests that `passed`, and the name and error of each
+`failed` test. `missing` gives the reason for each test without a usable result, and `waiting`
+lists the tests that have no pass yet. The end of the output is included only if no result
+explains a failure. Values that look like secrets are removed.
 
-A pass proves that the command exited with 0 on this candidate, not that the test is a
-good one. Reviewers check that.
+A pass proves that the test passed on this candidate, not that the test is a good one.
+The code reviewer checks that.
+
+**A test that needs the reviewed application while it runs** is set apart before the code
+review. It then does not hold up that review, and the reviewer is told about it:
+
+```sh
+sdlc test later --work-item wi-example --kind runtime --test T-07
+```
+
+Use `--kind DEV` or `--kind STAGING` for a test in that environment. This is refused for a
+test that failed on the current candidate. The next cycle keeps the decision.
+
+**A test that cannot be automated** is recorded with what was done and seen:
+
+```sh
+sdlc test record --work-item wi-example
+```
+
+Input: `{testId,status,did,saw}` with the status `Passed` or `Failed`.
+
+#### Test Plans from version 0.6.0
+
+A Test Plan of an older version also says how each test runs. It stays valid as it is, with
+these columns:
+
+| Column | Values |
+| --- | --- |
+| Environment | `local`, `DEV`, `STAGING` |
+| Level | `unit`, `integration`, `runtime` or another word. Unit tests run first. |
+| Checkpoint | `pre-review`, `review`, `post-review`, `DEV`, `STAGING` |
+| Mode | `automated`, `semi-automated`, `manual` |
+| Owner | Who runs the test: `agent`, `user`, `provider` or `external-system`. For STAGING it must match the configured execution contract. |
+| Location | Where the test runs. `sdlc test run` runs only tests at `local`, which is this computer. For STAGING it must match the configured execution contract. |
+| Implementation | The test file and name |
+| Command | The command for `sdlc test run`. Write `\|` for a pipe. |
+
+For such a plan, use `sdlc test run` without `--command`. It runs every automated `pre-review`
+test of the agent that has not passed yet, or the ones in `--test`. Tests with the same
+command share one run. Exit code 0 is `Passed`, and any other is `Failed`. The answer has
+`runs`, with the end of the output, and `remaining`, with the reason for each test that did not
+run.
 
 ### Evidence commands
 
 | Command | Input | Purpose |
 | --- | --- | --- |
-| `evidence test` | `{workItemId,cycleId,testId,status,evidenceRef,expectedMet,owner,host}` and optional `artifactId,deploymentId,runId,operationId,eventId,activity` | Record the result of one test that `test run` cannot run |
+| `evidence test` | `{workItemId,cycleId,testId,status,evidenceRef,expectedMet,owner,host}` and optional `artifactId,deploymentId,runId,operationId,eventId,activity` | Record the result of one test in DEV or STAGING |
 | `evidence tests` | `{workItemId,cycleId,results:[…]}` | Record several results together. One invalid row refuses all. |
 | `evidence show` | `{workItemId,cycleId,testId}` | Show the status and history of one test |
 | `evidence retain` | `{workItemId,evidenceRef}` with a local `file:` reference | Keep a cleaned copy of a report and return its `validation-evidence:` reference |

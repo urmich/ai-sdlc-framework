@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { LIMITS, SdlcError, canonical, choice, digest, id, object, requireThat,
   safeRecord, strings, text, unsafeSummaryContent } from './core.mjs';
-import { normalizeTestDefinition, splitMarkdownTableRow, testSpecificationDigest } from './artifacts.mjs';
+import { HOW_FIELDS, normalizeTestDefinition, splitMarkdownTableRow, testSpecificationDigest,
+  undecidedTest } from './artifacts.mjs';
 import { validateTestDefinitions } from './validation-catalog.mjs';
 
 export const COVERAGE_START = '<!-- sdlc-coverage:v1 -->';
@@ -207,10 +208,12 @@ function testsFrom(contents) {
       'COVERAGE', 'Unsupported Test Plan schema version');
     requireThat(Array.isArray(parsed.tests) && parsed.tests.length <= 10000,
       'COVERAGE', 'Invalid Test Plan definitions');
-    return parsed.tests.map(testFrom);
+    return parsed.tests.map(test => testFrom(HOW_FIELDS.some(field => test?.[field] !== undefined) ? test :
+      { ...test, ...undecidedTest(test?.id) }));
   }
   const result = [];
   let headings;
+  let describesHow = false;
   for (const [index, line] of definitionLines(contents, 'Test Plan')) {
     if (/^(?: {4}| {0,3}\t)/u.test(line)) {
       headings = undefined;
@@ -224,8 +227,9 @@ function testsFrom(contents) {
         cells.some(cell => /^status$/iu.test(cell))) {
       headings = cells.map(cell => cell.toLowerCase());
       unique(headings, 'Test Plan column');
-      for (const required of ['id', 'requirements', 'environment', 'level',
-        'checkpoint', 'mode', 'owner', 'location', 'implementation', 'status']) {
+      describesHow = HOW_FIELDS.some(field => headings.includes(field));
+      for (const required of ['id', 'requirements', ...(describesHow ? ['environment', 'level',
+        'checkpoint', 'mode', 'owner', 'location', 'implementation'] : []), 'status']) {
         requireThat(headings.includes(required), 'COVERAGE',
           `Test Plan is missing the ${required} column`);
       }
@@ -251,7 +255,7 @@ function testsFrom(contents) {
       level: fields.level, checkpoint: fields.checkpoint, mode: fields.mode,
       owner: fields.owner, location: fields.location,
       expected: fields['expected outcome'] ?? fields['observe or assert'],
-      implementation: fields.implementation, status: fields.status,
+      implementation: fields.implementation, ...(describesHow ? {} : undecidedTest(fields.id)), status: fields.status,
       outOfScope: fields.classification === 'out-of-scope',
     }));
   }

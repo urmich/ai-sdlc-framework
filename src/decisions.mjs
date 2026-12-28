@@ -13,7 +13,7 @@ import { activeStartupGeneration, captureDocReviewSnapshotSet, clearPendingDecis
 import { holdsInput } from './hosts.mjs';
 import { candidateContentDigest, candidateSnapshot } from './validation.mjs';
 import { effectiveStagingExecution, stagingExecutionMatches } from './staging.mjs';
-import { cycleTests, requireCatalogSpecification } from './validation-catalog.mjs';
+import { cycleTests, plannedTests, requireCatalogSpecification } from './validation-catalog.mjs';
 import { captureCycleResultEvents, selectTestObservation } from './validation-evidence.mjs';
 import { resolveTestSpecification } from './artifacts.mjs';
 import { selectedPushRemote, validateBinding } from './git.mjs';
@@ -273,7 +273,7 @@ async function validateCycleDecision(kind, effect, tx, store) {
     'Validation assurance was invalidated; start a new cycle before recording stage decisions');
   requireThat(boundToCycle(effect, cycle), 'STALE', 'Decision does not match the current candidate, cycle, configuration and test specification');
   requireThat(candidateContentDigest(await candidateSnapshot(tx.metadata, tx.manifest)) === cycle.candidateDigest &&
-    await currentTestSpecification(store, tx.checkpoint.workItemId, cycleTests(cycle)) === cycle.testSpecDigest,
+    await currentTestSpecification(store, tx.checkpoint.workItemId, plannedTests(cycle)) === cycle.testSpecDigest,
   'STALE', 'Candidate or Test Plan changed; start a new validation cycle before applying this decision');
   if (cycle.automaticReview && (kind === 'dev-authorization' || effect.completedStage === 'review')) {
     const { candidateReviewSpecDigest } = await import('./doc-review.mjs');

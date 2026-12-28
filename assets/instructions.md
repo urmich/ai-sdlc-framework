@@ -201,14 +201,16 @@ statuses exactly NotRun, Passed or Failed;
 implementation readiness, activity, blockers and evidence are separate. Prior
 cycle results stay historical. Never weaken or skip a test to hide failure.
 
-`sdlc test run` runs planned local tests and records what happened. Give each
-automated, agent-owned local test a `Command` in the Test Plan at Test Design:
-the exact shell command that runs it from the repository root and exits with 0
-only if it passes. After `sdlc cycle start`, `sdlc test run` runs the
-`pre-review` commands that have not passed, unit tests first. Typed-in results
-of automated tests are refused. If a test fails, use the returned output to find
-the cause. Test output must go to paths that Git ignores, because a run that
-changes the candidate is not recorded.
+The Test Plan says what is tested. You decide how when you implement the tests. Begin the
+name of each implemented test with the ID of its planned test and say in the name what it
+tests: `T-01: the history keeps only the last 20 calculations`, or
+`test_T_01_history_keeps_only_the_last_20_calculations` where a name must be an identifier.
+After `sdlc cycle start`, run them with `sdlc test run --kind unit --command "COMMAND"`,
+then the other local tests without `--kind`. The framework runs the command and reads each
+result by its name, so the test tool must write JUnit XML or TAP, to its output or to the
+file in `--results PATH`. A planned test without a result stays `NotRun`. Typed-in results
+of automated tests are refused. Test output must go to paths that Git ignores, because a
+run that changes the candidate is not recorded. `{{TESTING_INSTRUCTIONS}}` has the details.
 
 After required local tests pass, present {{REVIEW_TOOL}} as the next
 required action. Use the built-in review agent's findings; do not substitute an

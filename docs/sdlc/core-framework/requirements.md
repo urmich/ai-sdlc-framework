@@ -611,8 +611,8 @@ not merely satisfy a numeric test count.
   coverage links are maintained as documents evolve. A document of a member
   repository whose identifiers no test, coverage report or review could find is
   refused when it is registered and when it is approved, with its line and the
-  right form. Nothing is dropped silently. Registering a Test Plan also names the
-  planned local tests that the framework will not run because of their Location.
+  right form. Nothing is dropped silently. If a Test Plan has a Location column,
+  registering it also names the local tests that the framework will not run because of it.
 - AC-012.5: Planned assertions, agent-evaluated evidence, or user observations
   establish the expected behavior. A broad test does not count as coverage for
   conditions it does not actually validate.
@@ -656,26 +656,31 @@ the solution and its implementation and testing become more concrete.
 - AC-014.3: The plan reflects newly understood test needs throughout the work.
 - AC-014.4: Evolution into the Test Plan does not create a separate document
   alongside the Test Design.
-- AC-014.5: The document supports automated, semi-automated, and manual tests and
-  identifies the intended execution mode for each planned test.
-- AC-014.6: The document identifies the required test levels, environments, and
-  execution checkpoints for the request, based on its requirements and repository
-  constraints.
-- AC-014.7: For deployment work, the plan identifies the local, DEV, and
-  Staging test checkpoints and the expected outcomes used for promotion
-  and user confirmation.
-- AC-014.8: The plan records test execution owner and authorized execution
-  location separately from automated/semi-automated/manual mode. It identifies
-  the unit-first local sequence to rerun after every fix, the separate
-  user-authorized DEV step, and subsequent Staging and completion gates.
-- AC-014.9: A validation cycle derives every in-scope required test and its
-  execution definition from the canonical Test Plan. A caller cannot omit tests
-  or redefine their environment, level, mode, owner, location, implementation,
-  or expected outcome to make a partial suite appear complete.
+- AC-014.5: The document says what is tested: the behavior, edge cases, boundaries
+  and expected outcomes. It does not say how a test is implemented or run, so it names
+  no command, tool, level, environment, mode, owner or location. Its review does not
+  ask for them either.
+- AC-014.6: Whoever implements a test decides these values then, based on the
+  requirements and the repository, and can change them without a new review of the
+  document. The framework keeps them with the validation cycle and takes them over
+  into the next one.
+- AC-014.7: For deployment work, the plan names the behavior and the expected outcomes
+  that are used for promotion and user confirmation.
+- AC-014.8: The unit-first local sequence is repeated after every fix. The separate
+  user-authorized DEV step and the later Staging and completion gates stay separate
+  from it, whatever kind a test has.
+- AC-014.9: A validation cycle derives every in-scope required test from the canonical
+  Test Plan. A caller cannot omit a test or change its expected outcome to make a
+  partial suite appear complete. A test runs after the code review only if that was
+  recorded before the review, not after it failed, and the code reviewer is told to
+  check it.
+- AC-014.12: A Test Plan that has columns for level, environment, checkpoint, mode,
+  owner, location, implementation and command, as version 0.6.0 asked for, stays valid
+  as it is. These columns then decide how its tests run.
 - AC-014.11: Test-specification identity includes specification-bearing
   procedures, prerequisites, steps and assertions, while excluding only
   explicitly identified mutable execution status/evidence metadata.
-- AC-014.10: Each planned test identifies one execution checkpoint:
+- AC-014.10: Each planned test has one execution checkpoint:
   `pre-review`, `review`, `post-review`, `DEV`, or `STAGING`. Only the complete
   `pre-review` local set is a prerequisite for invoking `/review`; the Review
   checkpoint and later workflow observations cannot become circular prerequisites.

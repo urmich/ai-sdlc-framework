@@ -24,12 +24,12 @@ const CLARIFICATION = 'Empty input is a string of length zero.';
 // Ordinary words, marks and apostrophes of a Test Plan, which are no call of the framework's hooks.
 const TEST_PLAN = `# Test Plan
 
-Run \`sdlc test run\`. An \`after\` hook removes each folder (also if it's empty).
+An \`after\` hook removes each folder (also if it's empty).
 
-| ID | Environment | Level | Checkpoint | Mode | Owner | Location | Requirements | Expected Outcome | Implementation | Command | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| T-01 | local | unit | pre-review | automated | agent | local | FR-01; AC-01.1 | Core passes, and a teardown hook doesn't fail | test/core.test.mjs | node --test test/core.test.mjs | NotRun |
-| T-02 | local | runtime | post-review | automated | agent | local | FR-01; AC-01.1 | The program prints its input in upper case | test/run.mjs | node test/run.mjs | NotRun |
+| ID | Requirements | Conditions | What is tested | Expected outcome | Status |
+|---|---|---|---|---|---|
+| T-01 | FR-01 | AC-01.1 | Core with an input and with an empty one | The input in upper case; an error, and a teardown hook doesn't fail | NotRun |
+| T-02 | FR-01 | AC-01.1 | The program that a user starts | It prints its input in upper case | NotRun |
 `;
 const DESIGN = `# Technical Design
 
@@ -47,15 +47,20 @@ const FIX = "  if (input === '') throw new Error('Empty input');\n";
 const CORE_TEST = `import test from 'node:test';
 import assert from 'node:assert/strict';
 import { core } from '../core.mjs';
-test('T-01 core works and rejects empty input', () => {
+test('T-01: core returns upper case and rejects empty input', () => {
   assert.equal(core('a'), 'A');
   assert.throws(() => core(''));
 });
 `;
-const RUNTIME_TEST = `import assert from 'node:assert/strict';
+const RUNTIME_TEST = `import test from 'node:test';
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-assert.equal(execFileSync(process.execPath, ['core.mjs', 'hello'], { encoding: 'utf8' }), 'HELLO\\n');
+test('T-02: the program prints its input in upper case', () => {
+  assert.equal(execFileSync(process.execPath, ['core.mjs', 'hello'], { encoding: 'utf8' }), 'HELLO\\n');
+});
 `;
+const testRun = (file, options) => `test run ${options} --command "node --test --test-reporter=tap test/${file}"`;
+const UNIT_TESTS = testRun('core.test.mjs', '--kind unit');
 const PASSED = { verdict: 'Passed', findingsCount: 0, findings: [] };
 const finding = text => ({ verdict: 'ChangesRequired', findingsCount: 1, findings: [text] });
 const UNATTENDED_CONTEXT = 'Unattended mode is on: the user started this session with /sdlc-unattended';
@@ -261,30 +266,31 @@ async function* deliver(self, actor, workspace, cli) {
 
   yield* self.create('core.mjs', CORE);
   yield* self.create(path.join('test', 'core.test.mjs'), CORE_TEST);
-  yield* self.create(path.join('test', 'run.mjs'), RUNTIME_TEST);
+  yield* self.create(path.join('test', 'run.test.mjs'), RUNTIME_TEST);
   yield self.git('add -A', 'Stage the candidate');
   yield self.git('commit -qm "Add the core component"', 'Commit the candidate');
   yield* self.must('cycle start', { cause: 'First candidate' }, { stdin: true });
 
   // A failed test sends the agent back to the code and keeps the review closed.
-  const failed = yield* self.sdlc('test run');
+  yield* self.must('test later --kind runtime --test T-02');
+  const failed = yield* self.sdlc(UNIT_TESTS);
   assert.equal(failed.status, 'Failed');
-  assert.match(failed.runs[0].output, /Missing expected exception/u);
+  assert.match(failed.failed[0].error, /Missing expected exception/u);
   const refused = yield* self.sdlc('candidate-review prepare', { ...actor,
     reviewer: { agentType: cli.reviewerType, rationale: 'Too early' } });
   assert.ok(refused.error, 'The code review must wait for the local tests');
   yield self.edit('core.mjs', '  return input', `${FIX}  return input`);
   yield self.git('commit -qam "Reject empty input"', 'Commit the fix');
   yield* self.must('cycle start', { cause: 'Fixed candidate' }, { stdin: true });
-  const passed = yield* self.sdlc('test run');
-  assert.deepEqual(passed.runs.map(run => [run.testIds, run.status]), [[['T-01'], 'Passed']], JSON.stringify(passed));
+  const passed = yield* self.sdlc(UNIT_TESTS);
+  assert.deepEqual([passed.status, passed.passed, passed.waiting], ['Passed', 1, undefined], JSON.stringify(passed));
 
   // R5, in the background: one extensive review, then a focused one of the fix.
   assert.deepEqual(yield* self.review('candidate-review', {}, { background: true }), outcome('full', 'ChangesRequired'));
   yield self.edit('core.mjs', FIX, `// Empty is a zero-length string.\n${FIX}`);
   yield self.git('commit -qam "Say what is empty"', 'Commit the fix of the finding');
   yield* self.must('cycle start', { cause: 'Fixed finding' }, { stdin: true });
-  assert.equal((yield* self.sdlc('test run')).status, 'Passed');
+  assert.equal((yield* self.sdlc(UNIT_TESTS)).status, 'Passed');
   assert.deepEqual(yield* self.review('candidate-review', {}, { background: true }), outcome('focused', 'Passed'));
 
   // The running candidate, then the draft pull request.
@@ -292,7 +298,7 @@ async function* deliver(self, actor, workspace, cli) {
     { repositoryId: 'primary', attempt, cleanup }, { stdin: true });
   const prepared = yield* report({ status: 'Preparing', reason: 'Run core.mjs once' },
     { status: 'Unverified', reason: 'The run has not ended' });
-  const live = yield* self.sdlc('test run --test T-02 --artifact core.mjs');
+  const live = yield* self.sdlc(testRun('run.test.mjs', '--kind runtime --artifact core.mjs'));
   assert.equal(live.status, 'Passed', JSON.stringify(live));
   // The framework wrote the results into the Test Plan. Committing them keeps the review and the preparation.
   yield self.git('commit -qam "Record the test results"', 'Commit the recorded results');

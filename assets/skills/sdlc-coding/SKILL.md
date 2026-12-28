@@ -31,8 +31,8 @@ or impose this repository's mandatory coverage check on consumer CI.
 
 After every implementation/test/configuration fix, create a current candidate
 validation cycle and reset current test projections to NotRun. Run the full local
-unit suite first, then every other required local check: `sdlc test run` runs the
-planned commands in that order and records the results. Preserve prior results as
+unit suite first, then every other required local check, with `sdlc test run`: it runs your
+command and records the result of each planned test by its name. Preserve prior results as
 historical. No automatic DEV-specific build, deployment or test after a fix.
 Multiple locally validated fixes may precede one authorized DEV attempt.
 

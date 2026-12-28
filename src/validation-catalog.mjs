@@ -176,7 +176,7 @@ export function validateTestDefinitions(tests, { inline = false, requireUnitFirs
     text(test.expected, 'expected', 2000);
     if (test.mode === 'manual') requireThat(test.owner === 'user', 'HOST', 'Manual tests belong to the user');
   }
-  requireThat(!requireUnitFirst || tests.some(test => test.checkpoint === 'pre-review' && test.level === 'unit'),
+  requireThat(!requireUnitFirst || tests.some(test => test.checkpoint === 'pre-review' && [UNDECIDED, 'unit'].includes(test.level)),
     'INPUT', 'The required pre-Review local sequence must begin with unit tests');
 }
 export function buildTestCatalog(workItemId, specification) {
@@ -219,9 +219,52 @@ export function cycleCatalog(cycle) {
   requireThat(catalog, 'EVIDENCE', 'Referenced validation catalog is not prepared');
   return catalog;
 }
-export function cycleTests(cycle) {
+/** The level of a planned test for which nobody decided yet how it runs. */
+export const UNDECIDED = 'undecided';
+const KINDS = {
+  unit: { level: 'unit' },
+  local: { level: 'integration' },
+  observed: { level: 'integration', mode: 'semi-automated' },
+  runtime: { level: 'runtime', checkpoint: 'post-review' },
+  DEV: { level: 'runtime', checkpoint: 'DEV', environment: 'DEV' },
+  STAGING: { level: 'staging', checkpoint: 'STAGING', environment: 'STAGING' },
+};
+export const TEST_KINDS = Object.freeze(Object.keys(KINDS));
+/** The tests as the Test Plan defines them. */
+export function plannedTests(cycle) {
   if (!cycle) return [];
   return cycle.storageVersion === 2 ? cycleCatalog(cycle).tests : cycle.tests;
+}
+const decidedTests = new WeakMap();
+/** The tests of the Test Plan, each with the way in which it runs as soon as that is decided. */
+export function cycleTests(cycle) {
+  const planned = plannedTests(cycle);
+  if (!cycle?.testKinds) return planned;
+  const known = decidedTests.get(cycle.testKinds);
+  if (known?.planned === planned) return known.tests;
+  const kinds = new Map(Object.entries(cycle.testKinds).flatMap(([kind, testIds]) => testIds.map(testId => [testId, kind])));
+  const tests = planned.map(test => {
+    const kind = test.level === UNDECIDED && kinds.get(test.id);
+    return kind ? { ...test, ...KINDS[kind], ...(kind === 'STAGING' ? cycle.stagingExecution : {}) } : test;
+  });
+  decidedTests.set(cycle.testKinds, { planned, tests });
+  return tests;
+}
+export function testKind(cycle, testId) {
+  return Object.entries(cycle.testKinds ?? {}).find(([, testIds]) => testIds.includes(testId))?.[0] ?? null;
+}
+/** The kinds with these tests moved to one of them. A new object, because `cycleTests` remembers the old one. */
+export function withTestKind(kinds, kind, testIds) {
+  const moved = Object.entries(kinds ?? {}).map(([name, ids]) => [name, ids.filter(testId => !testIds.includes(testId))])
+    .filter(([name, ids]) => ids.length && name !== kind);
+  return Object.fromEntries([...moved, [kind, [...new Set([...(kinds?.[kind] ?? []), ...testIds])].sort()]]);
+}
+export function validateTestKinds(kinds) {
+  requireThat(kinds?.constructor === Object && Object.keys(kinds).every(kind => TEST_KINDS.includes(kind)) &&
+    Object.values(kinds).every(testIds => Array.isArray(testIds) && testIds.length > 0),
+  'SCHEMA', 'Invalid kinds of tests in a validation cycle');
+  const testIds = Object.values(kinds).flat();
+  requireThat(new Set(testIds.map(testId => id(testId))).size === testIds.length, 'SCHEMA', 'A test has two kinds');
 }
 export function catalogBindingDigest(specification) {
   return digest(specification.bindings.map(({ snapshotRef, ...binding }) => binding));

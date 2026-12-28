@@ -11,7 +11,8 @@ import { preparePr, preparePrDescription, adoptPr, updatePrFacts, evaluateReadin
 import { associateMonitor, attachMonitor, refreshMonitorCapabilities, claimMonitor, beginPoll, observeMonitor, verifyMonitorLink, monitorNotice, interruptMonitor, dueMonitors, pruneMonitor } from './monitors.mjs';
 import { formatAudit, recordAudit, replayAudit } from './audit.mjs';
 import { status, resume, acknowledgeContext } from './recovery.mjs';
-import { committedSourceSnapshot, startCycle, recordTest, recordTests, recordArtifact, stagingHandoff } from './validation.mjs';
+import { committedSourceSnapshot, moveTestsAfterReview, startCycle, recordObservedTest, recordTest, recordTests, recordArtifact,
+  stagingHandoff } from './validation.mjs';
 import { readTestEvidence, retainTestEvidence } from './validation-evidence.mjs';
 import { gate } from './gate.mjs';
 import { handleHook, rememberSessionModel } from './hooks.mjs';
@@ -94,7 +95,9 @@ Commands:
   candidate-review prepare|finalize|status (unattended mode; code that passed its local tests)
   op show|prepare|mark-dispatching|record|reconcile | conflict add|resolve
   cycle start | evidence test|tests|retain|show|artifact | handoff staging
-  test run [--test ID ...] [--artifact PATH] [--timeout-minutes N] (planned local tests; records the outcome)
+  test run --command COMMAND [--kind unit|local|runtime] [--results PATH] [--repository ID] [--test ID ...] [--artifact PATH] [--timeout-minutes N] (records the results by the names of the tests)
+  test later --kind runtime|DEV|STAGING --test ID ... (these tests run after the code review)
+  test record ({testId,status,did,saw}; only for a test that cannot be automated)
   coverage prepare|inspect (in-memory PR-description metadata; no provider write)
   readiness evaluate|report (offline; origin gaps remain NotRun without a trusted host)
   pr description-prepare|prepare|create-result|adopt|update|evaluate|runtime-report
@@ -308,9 +311,12 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       }
       break;
     case 'test': {
-      requireThat(subcommand === 'run', 'INPUT', 'Use test run');
+      requireThat(['run', 'later', 'record'].includes(subcommand), 'INPUT', 'Use test run|later|record');
+      if (subcommand === 'later') { result = await moveTestsAfterReview(store, { workItemId, kind: flags.kind, testIds: flags.test }); break; }
+      if (subcommand === 'record') { result = await recordObservedTest(store, work); break; }
       const execution = await runPlannedTests(store, { workItemId,
-        ...(flags.test ? { testIds: flags.test } : {}), ...(flags.artifact ? { artifact: flags.artifact } : {}),
+        ...Object.fromEntries(['kind', 'command', 'results', 'artifact'].filter(name => flags[name]).map(name => [name, flags[name]])),
+        ...(flags.test ? { testIds: flags.test } : {}), ...(flags.repository ? { repositoryId: flags.repository } : {}),
         ...(flags['timeout-minutes'] ? { timeoutMinutes: Number(flags['timeout-minutes']) } : {}) });
       return { ...execution, human: flags.human };
     }

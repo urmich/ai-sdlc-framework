@@ -384,24 +384,31 @@ against other programs or other machines.
 `sdlc test run` is the trusted observer for local tests. Without it, only a
 separate host program could have recorded a pass.
 
-1. **Command.** The Test Plan names it in the `Command` column. A changed command
-   is a changed specification and is reviewed again.
-2. **Selection.** The current cycle, plan and candidate must match, or the run is
-   refused as `STALE`. Tests with the same command share one run. Unit tests run
-   first, and the others wait until they pass.
-3. **Execution.** The platform shell runs the command from the root of the
-   repository that owns the Test Plan. A time limit or an interrupt stops the whole
-   process tree. Output goes to a file, so a process that is left behind cannot
-   hold the run open.
-4. **Evidence.** Exit code 0 is a pass. The candidate is compared again after the
-   command ends. The caller has no input for a result.
+1. **Command.** The agent gives it when it runs the tests, because the Test Plan says
+   only what is tested. `testKinds` in the validation cycle holds how each planned test
+   runs: `unit`, `local`, `observed`, `runtime`, `DEV` or `STAGING`. `cycleTests()` adds
+   the level, checkpoint and environment that belong to the kind, so every later rule works
+   the same for old and new Test Plans. The next cycle takes the kinds over.
+2. **Order.** The current cycle, plan and candidate must match, or the run is refused as
+   `STALE`. Unit tests run first, and the others wait until they pass. A test that needs the
+   reviewed application while it runs is set apart before the review.
+3. **Execution.** The platform shell runs the command from the root of the repository. A
+   time limit or an interrupt stops the whole process tree. Output goes to a file, so a
+   process that is left behind cannot hold the run open.
+4. **Results.** `readTestResults()` reads JUnit XML or TAP, from the output or from files
+   that this run wrote. `plannedTestOf()` finds the planned test by the ID in the name of
+   the test, or of its group. Nothing counts as a pass if the command failed, because it may
+   have stopped early.
+5. **Evidence.** The candidate is compared again after the command ends. The caller has no
+   input for a result.
 
-An exit code shows only what the command chose to check. The reviewers of the Test
-Plan and the code therefore check the commands and tests themselves.
+A result shows only what the test chose to check. The code reviewer therefore checks the
+tests themselves. A Test Plan with a `Command` column works as before: tests with the same
+command share one run, and exit code 0 is a pass.
 
 Rejected alternatives: accepting a result from the agent would end the evidence
-rule. Deriving a command from the test's file name would guess at each project's
-test runner.
+rule. A file that lists the commands would be one more document to review. Reading the ID
+from a comment would need a parser for every language.
 
 ## 8. Code review
 

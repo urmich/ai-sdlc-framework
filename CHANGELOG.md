@@ -21,6 +21,12 @@ in progress is kept and continues in its phase.
   most three full reviews, and the code gets one extensive review. Until now a full review followed
   every clean focused one and nearly always found something new. The draft says what no full review
   has confirmed. See [What is reviewed, and when](docs/usage/unattended.md#what-is-reviewed-and-when).
+- **The Test Plan says only what is tested.** It names the behavior, edge cases, boundaries and
+  expected results, and no longer the command, level or environment of each test. You and the
+  reviewers check less, and a change of the test tool needs no new review. The agent decides how a
+  test runs when it implements it, and the framework reads each result by the name of the test. A
+  Test Plan that you started with 0.6.0 works as before. See
+  [Tests](docs/usage/README.md#tests).
 - **Reviewers check their own work.** Each review of a document and the extensive code review end
   with a request to rate the review, close its gaps and return one final list.
 

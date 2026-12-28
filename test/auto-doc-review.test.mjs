@@ -2035,7 +2035,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       /Reading its data over the network for the test is allowed even if the data must not be\s+copied/u, /temporary folder there is a deployment too/u,
       /The reason always\s+names the way: local, hybrid or remote/u, /This test never stops the run/u,
       /Staging qualifies too if you can reach it/u, /Never\s+deploy through a pipeline, a workflow, or a push or script that starts one/u, /Never use production, or an environment whose purpose is not clear/u,
-      /Run `sdlc test run`/u, /pr runtime-report/u, /Always clean up what the test created/u,
+      /sdlc test run --kind unit/u, /pr runtime-report/u, /Always clean up what the test created/u,
       /open the draft with that\s+exact body using your own authorized Git and provider tools/u, /Never merge/u]],
     ['assets/instructions.md', [POINTER]],
     ['assets/lifecycle-intent.md', [/unattended mode/iu]],
@@ -2044,12 +2044,12 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
     ['assets/skills/sdlc/SKILL.md', [POINTER]],
     ['assets/skills/sdlc-requirements/SKILL.md', [POINTER]],
     ['assets/skills/sdlc-test-design/SKILL.md', [POINTER,
-      /`Command`: the exact shell command\s+that runs it from the repository root and exits with 0 only if it passes/u]],
+      /Do not write how a test is run: no command, tool, file,\s+level, environment or owner/u, /\*\*Boundaries:\*\* 0, 1, 19, 20 and 21/u, /Not like this/u]],
     ['assets/skills/sdlc-technical-design/SKILL.md', [POINTER]],
     ['assets/skills/sdlc-coding/SKILL.md', [POINTER,
       /`sdlc test run`/u]],
     ['assets/instructions/reviewing.md', [
-      /Check that each planned `Command` runs the test it is planned for and exits\s+with a failure when that test fails/u]],
+      /Review a Test Plan for what is tested/u, /prove the expected outcome and fail when the behavior is wrong/u]],
     ['docs/reference/cli.md', [/\/sdlc-unattended/u, /--reviewer-effort/u, /doc-review prepare/u, /doc-review finalize/u, /--delegated/u]],
     ['docs/usage/README.md', [/\]\(unattended\.md\)/u]],
     ['docs/usage/unattended.md', [/copilot --autopilot --yolo -i "\/sdlc-unattended"/u,
@@ -2096,7 +2096,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       `The installed guidance contract must cover ${condition}`);
   }
   const allConditions = new Set(parsedReq.flatMap(item => item.conditions));
-  assert.equal(allConditions.size, 60);
+  assert.equal(allConditions.size, 62);
   const coveredWithoutReview = new Set(
     parsedTp
       .filter(row => row.id !== 'T-228' && row.id !== 'T-229')
