@@ -390,7 +390,9 @@ separate host program could have recorded a pass.
    only what is tested. `testKinds` in the validation cycle holds how each planned test
    runs: `unit`, `local`, `observed`, `runtime`, `DEV` or `STAGING`. `cycleTests()` adds
    the level, checkpoint and environment that belong to the kind, so every later rule works
-   the same for old and new Test Plans. The next cycle takes the kinds over.
+   the same for old and new Test Plans. The next cycle takes the kinds over and reads the owner
+   and location of STAGING tests from the configuration again. A run changes the kind of a test
+   that was set apart only if it names the test.
 2. **Order.** The current cycle, plan and candidate must match, or the run is refused as
    `STALE`. Unit tests run first, and the others wait until they pass. A test that needs the
    reviewed application while it runs is set apart before the review.
@@ -399,7 +401,8 @@ separate host program could have recorded a pass.
    process that is left behind cannot hold the run open.
 4. **Results.** `readTestResults()` reads JUnit XML or TAP, from the output or from files
    that this run wrote. `plannedTestOf()` finds the planned test by the ID in the name of
-   the test, or of its group. Nothing counts as a pass if the command failed, because it may
+   the test, or of its group. Node.js reports a group after its tests; Vitest opens it before
+   them with a brace. Nothing counts as a pass if the command failed, because it may
    have stopped early.
 5. **Evidence.** The candidate is compared again after the command ends. The caller has no
    input for a result.
@@ -452,7 +455,9 @@ They act only if `isAutonomousDocReviewActive()` says that the session is unatte
 
 1. **Before a tool call,** `gate()` calls `unattendedRule()`. It refuses an edit of a project
    file before Coding, a pull request before the code review, and a review with a task of the
-   agent. `projectFiles()` leaves out registered documents, also planned ones, and files
+   agent. `programOf()` finds the program of a command behind variables, folders and programs
+   such as `env`, also inside `$(…)`. A session without a work item cannot have a passed review,
+   so a pull request is refused there too. `projectFiles()` leaves out registered documents, also planned ones, and files
    outside the project. Another checkout of the same repository belongs to the project.
 2. **After a tool call,** `noteEarlyChanges()` compares the files with the state at
    `sdlc init`, which `unattended-start.json` keeps: the commit, and the files that differed
@@ -472,11 +477,18 @@ attempt then stays open.
 
 **Several reviewers.** The verdict of each one is stored alone. The last one combines them:
 `ChangesRequired` if one reviewer has findings, otherwise `Blocked` if one is blocked,
-otherwise `Passed`. From there on it is one verdict of one attempt.
+otherwise `Passed`. From there on it is one verdict of one attempt. A stored verdict is never
+replaced: `deliverReview()` refuses to start a reviewer again that has answered, and a second
+answer that arrives anyway is ignored. Otherwise other words for the same finding would
+contradict the stored verdict and block the review.
 
 **Unchanged files.** `captureFiles()` stores the commit and the digest of each changed file at
 `prepare`. The hook compares them when a verdict arrives. `.sdlc` is left out, because the
 framework itself writes there.
+
+**Steps beside the real work of a hook** run in `aside()`: archiving finished records, the
+comparison for early changes and the look into the session log. An error there ends only that
+step. A later hook, `prepare` or the end of the turn does it again.
 
 **A failing check refuses nothing.** The settings of the hooks stay the same in every mode, and
 a check that stops all tools on a failure would stop ordinary sessions too. The comparison
@@ -560,7 +572,8 @@ recovery is settled first.
 The guides of unattended mode are `<home>/sdlc/instructions/<job>/unattended.md`
 ([design](../core-framework/technical-design.md)). The start message of an unattended session
 names the one of `starting`. `resume`, `decision apply` and a passed code review name the guides
-that come next, from `src/guides.mjs`. An ordinary session gets those of the other mode, so its
+that come next, from `src/guides.mjs`. `resume` names those for publishing only if the code
+review has passed, not while it is open or has findings. An ordinary session gets those of the other mode, so its
 guidance stays short.
 
 ## 13. Requirements and tests
@@ -579,7 +592,7 @@ guidance stays short.
 | FR-229 | 3.4, 4 | T-233, T-237, T-239, T-261 |
 | FR-230 | 6 | T-234, T-235, T-236, T-242 |
 | FR-231 | installed instructions | T-226 |
-| FR-232 | 7 | T-226, T-240, T-241 |
+| FR-232 | 7 | T-226, T-240, T-241, T-269, T-270 |
 | FR-238 | 9 | T-240, T-271, T-272, T-273 |
 
 ## 14. Operation

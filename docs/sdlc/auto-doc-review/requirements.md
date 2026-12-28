@@ -467,7 +467,8 @@ needs no separate trusted host and no result comes from the agent.
   interactive and unattended mode, and on all supported platforms.
 - AC-232.2: A result belongs to the planned test whose ID stands at the beginning of its
   name, or directly after a prefix that the test tool demands. `T-01` and `T_01` are the
-  same ID. A name that is only the ID does not count. A planned test without a result stays
+  same ID. The tests in a group whose name has the ID belong to it too, whether the test tool
+  reports the group before or after its tests. A name that is only the ID does not count. A planned test without a result stays
   `NotRun`. Unit tests run first. Other tests before the code review wait until every unit
   test has passed.
 - AC-232.3: A planned test is `Passed` only if the command ended with 0 and all results
@@ -490,6 +491,11 @@ needs no separate trusted host and no result comes from the agent.
   what was done and seen.
 - AC-232.7: A test that cannot be automated is recorded with what was done and what was
   seen. This is refused for a test whose result came from a command on the same candidate.
+  As soon as a command gives its result, the test counts as automated, and the code reviewer
+  is no longer told that it is not.
+- AC-232.9: A test that was set apart for after the code review stays apart when a run before
+  the review includes it, unless that run names it together with its new kind. If it fails
+  there, the answer says to leave it out of the command.
 - AC-232.8: A Test Plan of the old form, which names a command for each test, keeps its rule:
   the framework runs exactly these commands, the caller cannot supply one, and the exit
   code decides.
@@ -505,6 +511,8 @@ enforces the order of the stages there, and it gives the reviewers their task it
   next step. Before Coding the agent can change only the registered documents of its work
   and `.sdlc/config.json`. Files outside the project stay free. A pull request is refused
   until the code review has passed, and the code review until the local tests have passed.
+  This also holds for a session without a work item, and for a command that begins with an
+  option, a variable or a path or stands inside another command.
 - AC-238.2: After each command the framework compares the files, because a shell command can
   write them too. If a project file changed too early, every further step is refused until
   the change is undone. A commit does not hide it. What was there before the run, and what a
@@ -524,8 +532,12 @@ enforces the order of the stages there, and it gives the reviewers their task it
   refused.
 - AC-238.6: Up to four reviewers can judge one review. All of them check the same version.
   Their findings form one list, and the review passes only if every one passes. It counts as
-  one review.
+  one review. The first answer of each reviewer counts. Starting it again is refused with the
+  names of those that have not answered, and a second answer changes nothing.
 - AC-238.7: If a project file changes while a review runs, its result does not count.
+- AC-238.8: A failure in a step that a hook does besides its real work, such as archiving
+  records, comparing the files or reading a session log, does not cost the agent the hook's
+  message, and does not cost the user the record of what they wrote.
 
 ## Constraints and boundaries
 

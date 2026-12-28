@@ -10,6 +10,9 @@ const XML_TOKEN = new RegExp([
 ].join('|'), 'gu');
 const TAP_RESULT = /^(?<indent>\s*)(?<not>not )?ok\b(?:\s+\d+)?(?:\s+-)?(?:\s+(?<rest>.*))?$/u;
 const TAP_DIRECTIVE = /(?<!\\)#\s*(?:SKIP|TODO)\b.*$/iu;
+// Vitest writes the time after a name, and opens a group with a brace before the tests that it holds.
+const TAP_TIME = /\s*(?<!\\)#\s*time=[\d.]+ms$/u;
+const TAP_GROUP = /\s*\{$/u;
 
 const decode = value => value.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/giu, (entity, decimal, hex, name) => {
   if (name) return ENTITIES[name] ?? entity;
@@ -63,7 +66,8 @@ function parseJUnit(contents) {
 function tapError(block) {
   for (const [index, line] of block.entries()) {
     const found = /^(\s*)(?:error|message):\s*(.*)$/u.exec(line);
-    if (!found) continue;
+    // Vitest puts a name and a message under an empty `error`.
+    if (!found?.[2].trim()) continue;
     if (!/^[|>][+-]?\d*$/u.test(found[2].trim())) return found[2].trim().replace(/^(["'])([\s\S]*)\1$/u, '$2');
     const value = [];
     for (const next of block.slice(index + 1)) {
@@ -79,10 +83,14 @@ function parseTap(contents) {
   const lines = contents.split(/\r?\n/u);
   const results = [];
   const open = [];
+  const around = [];
   for (let index = 0; index < lines.length; index++) {
+    if (around.length && lines[index].trim() === '}') around.pop();
     const found = TAP_RESULT.exec(lines[index]);
     if (!found) continue;
-    const { indent, not, rest = '' } = found.groups;
+    const { indent, not } = found.groups;
+    const opens = TAP_GROUP.test(found.groups.rest ?? '') && /^\s+1\.\.\d+\s*$/u.test(lines[index + 1] ?? '');
+    const rest = (found.groups.rest ?? '').replace(opens ? TAP_GROUP : '', '').replace(TAP_TIME, '');
     const block = [];
     if (lines[index + 1]?.trim() === '---') {
       for (index += 2; index < lines.length && lines[index].trim() !== '...'; index++) block.push(lines[index]);
@@ -90,7 +98,14 @@ function parseTap(contents) {
     const skipped = TAP_DIRECTIVE.test(rest);
     const result = { name: rest.replace(TAP_DIRECTIVE, '').replace(/\\([#\\])/gu, '$1').trim(), groups: [],
       status: skipped ? 'Skipped' : not ? 'Failed' : 'Passed', error: not && !skipped ? tapError(block) : '' };
-    // A group is reported after the tests that it holds.
+    if (opens || around.length) {
+      result.groups = around.map(group => group.name);
+      if (result.status === 'Failed') for (const group of around) group.failedInside = true;
+      if (opens) around.push(result);
+      results.push(result);
+      continue;
+    }
+    // Other tools report a group after the tests that it holds.
     while (open.length && open.at(-1).depth > indent.length) {
       const { result: child } = open.pop();
       child.groups.unshift(result.name);

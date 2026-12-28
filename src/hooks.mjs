@@ -212,33 +212,25 @@ export async function handleHook(store, event, payload, options = {}) {
   const result = await processHook(store, event, payload, options);
   if (!['postToolUse', 'postToolUseFailure'].includes(event)) return result;
   const { sessionId, toolName } = normalizeHook(payload);
-  await tidyRecords(store, sessionId);
-  const early = READ_TOOLS.has(toolName) ? '' : await earlyChangesNote(store, sessionId);
+  await aside(() => tidyRecords(store, sessionId));
+  // If the files cannot be compared now, preparing the next review does it again.
+  const early = READ_TOOLS.has(toolName) ? '' : await aside(() => noteEarlyChanges(store, sessionId)) ?? '';
   return early ? { ...result, additionalContext: [result.additionalContext, early].filter(Boolean).join(' ') } : result;
 }
 
-async function earlyChangesNote(store, sessionId) {
-  try {
-    return await noteEarlyChanges(store, sessionId);
-  } catch (error) {
-    // Preparing the next review compares the files again.
-    if (isHeld(error) || ['LOCK_BUSY', 'RECOVERY', 'GIT', 'BINDING'].includes(error.code)) return '';
-    throw error;
-  }
+// A step beside the real work of a hook. If it failed the hook, the message to the agent or the words of the user would be lost.
+async function aside(step) {
+  try { return await step(); } catch { return undefined; }
 }
 
 // The end of a turn archives finished records. An unattended session can work for hours in one turn.
 async function tidyRecords(store, sessionId) {
   const session = await readJson(store.sessionPath(sessionId), { optional: true });
   if (!session?.workItemId || await exists(store.assurancePath(session.workItemId))) return;
-  try {
-    const size = async () => byteSize(await store.records(session.workItemId));
-    if (await size() < Math.max(LIMITS.workingSet / 2, (session.tidiedSize ?? 0) + TIDY_STEP)) return;
-    await pruneWork(store, session.workItemId);
-    await noteInSession(store, sessionId, { tidiedSize: await size() });
-  } catch (error) {
-    if (!isHeld(error)) throw error;
-  }
+  const size = async () => byteSize(await store.records(session.workItemId));
+  if (await size() < Math.max(LIMITS.workingSet / 2, (session.tidiedSize ?? 0) + TIDY_STEP)) return;
+  await pruneWork(store, session.workItemId);
+  await noteInSession(store, sessionId, { tidiedSize: await size() });
 }
 
 async function processHook(store, event, payload, options) {
@@ -261,7 +253,7 @@ async function processHook(store, event, payload, options) {
   if (['postToolUse', 'postToolUseFailure'].includes(event)) {
     await completeInputHookInvocation(store, event, rawNormalized);
   }
-  if (['userPromptSubmitted', 'postToolUse', 'postToolUseFailure'].includes(event)) await forgetEndedRequests(store, sessionId);
+  if (['userPromptSubmitted', 'postToolUse', 'postToolUseFailure'].includes(event)) await aside(() => forgetEndedRequests(store, sessionId));
   if (['postToolUse', 'postToolUseFailure'].includes(event) &&
       rawNormalized.toolName !== 'ask_user') {
     preloadedSession = await readJson(store.sessionPath(sessionId), { optional: true });

@@ -665,7 +665,9 @@ the solution and its implementation and testing become more concrete.
 - AC-014.6: Whoever implements a test decides these values then, based on the
   requirements and the repository, and can change them without a new review of the
   document. The framework keeps them with the validation cycle and takes them over
-  into the next one.
+  into the next one. Only the owner and location of a STAGING test come from the
+  environment contract as it is then, so a change of that contract holds from the next
+  cycle on.
 - AC-014.7: For deployment work, the plan names the behavior and the expected outcomes
   that are used for promotion and user confirmation.
 - AC-014.8: The unit-first local sequence is repeated after every fix. The separate
@@ -1283,6 +1285,7 @@ information throughout the lifecycle.
   takes the credit from a user message only until the end of the turn. So a command that
   the user declined or interrupted does not cost a later answer. If the log of the session
   shows that the command has ended, already the next answer counts, also in the same turn.
+  If that log cannot be read, the user's message is still recorded.
   The refusal says how the user can answer again.
 - AC-032.5: A push or pull request permission that needs facts of a hosting service is
   refused at once if no trusted adapter has observed the repository. The message says that
@@ -1760,7 +1763,8 @@ allowing target-repository rules to remain authoritative.
   if it has content, and no guide leads to a guide of the other mode. An agent may read more
   if it needs to.
 - AC-043.11: The framework names the guides that the mode and the stage need: at the start of
-  an unattended session, in `sdlc resume`, and at each step to the next stage. The
+  an unattended session, in `sdlc resume`, and at each step to the next stage. The guides
+  for publishing are named only after the code review has passed. The
   always-loaded instructions hold only what every session needs.
 - AC-043.12: The installed command reference is an index with one file for each topic, so
   that an agent reads only the commands it needs. The guide of a job names its topic.

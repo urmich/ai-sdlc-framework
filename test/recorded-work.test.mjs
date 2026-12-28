@@ -300,6 +300,13 @@ test('T-263 a command without a reported end does not cost the user a later answ
   assert.equal(await answer('Approve Test Design'), 'direct-uncredited');
   await ends('call_9');
   assert.equal(await answer('Approve Test Design now'), 'supported-input-hook');
+  // If the log cannot be read or the session is in use, the words of the user are still kept.
+  await host.shell('gate', 'npm run dev | tee dev.log', 'call_11');
+  const known = f.store.host;
+  f.store.host = { ...known, endedCalls: async () => { throw new SdlcError('LOCK_BUSY', 'The session is in use'); } };
+  assert.equal(await answer('Approve Coding'), 'direct-uncredited');
+  f.store.host = known;
+  await ends('call_11');
   await host.shell('gate', 'npm run dev | tee dev.log', 'call_10');
   await ends('call_10');
   const selected = await host.receipts(() => host.call('postToolUse', { sessionId: f.sessionId, cwd: f.repo, toolName: 'ask_user',

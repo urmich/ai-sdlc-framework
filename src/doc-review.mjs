@@ -2760,13 +2760,15 @@ export async function recordObservedReviewVerdict(store, workItemId, sessionId, 
     if (attempt.sessionId !== sessionId || attempt.workItemId !== workItemId) return;
     let observed = observeVerdict(store, attempt, verdict, dispatch, terminalModel, actualModel);
     // The same result can arrive again when the agent is already fixing the findings.
-    if (!await readReviewerPart(store, attempt, dispatch.agentType) && !await readObservedReviewVerdict(store, workItemId, attempt.id)) {
+    const answered = await readReviewerPart(store, attempt, dispatch.agentType);
+    if (!answered && !await readObservedReviewVerdict(store, workItemId, attempt.id)) {
       const task = await readReviewTask(store, attempt);
       const changed = task ? changedSince(task.files, await captureFiles(tx.metadata)) : [];
       requireThat(!changed.length, 'PROVENANCE', `files changed while the review ran: ${listed(changed)}`);
     }
     if (attempt.reviewers) {
-      await immutableJson(reviewerPartFile(store, attempt, dispatch.agentType), observed);
+      // The first answer of each reviewer counts. Another one may use other words for the same findings.
+      if (!answered) await immutableJson(reviewerPartFile(store, attempt, dispatch.agentType), observed);
       const waitingFor = await missingReviewers(store, attempt);
       if (waitingFor.length) return { waitingFor };
       observed = combineReviewers(await reviewerParts(store, attempt));
@@ -2783,7 +2785,7 @@ const reviewerPartFile = (store, attempt, agentType) => path.join(store.workPath
 const readReviewerPart = (store, attempt, agentType) => attempt.reviewers ?
   readJson(reviewerPartFile(store, attempt, agentType), { optional: true, limit: REVIEW_VERDICT_LIMIT + 1 }) : null;
 const reviewerParts = (store, attempt) => Promise.all(reviewerTypes(attempt).map(type => readReviewerPart(store, attempt, type)));
-async function missingReviewers(store, attempt) {
+export async function missingReviewers(store, attempt) {
   const parts = await reviewerParts(store, attempt);
   return reviewerTypes(attempt).filter((agentType, index) => !parts[index]);
 }

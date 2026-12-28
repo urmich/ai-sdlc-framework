@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { artifactPath } from './artifacts.mjs';
 import { applicableOverride, currentCycle, reviewPassed } from './authority.mjs';
-import { activeStartupGeneration, extractDocReviewAttemptId, isAutonomousDocReviewActive, plannedReviewOptions,
+import { activeStartupGeneration, extractDocReviewAttemptId, isAutonomousDocReviewActive, missingReviewers, plannedReviewOptions,
   readDocReviewSession, reviewerTypes, selectedReviewAgent } from './doc-review.mjs';
 import { changedTooEarly, earlyChangesReason, STAGES, WAY_OUT } from './early-changes.mjs';
 import { canonicalPath, exists, readJson, updateJson } from './files.mjs';
@@ -13,21 +13,43 @@ import { listed, readDelivery, readReviewTask, recordDelivery, reviewNumber, wit
 
 const refuse = reason => ({ permissionDecision: 'deny', permissionDecisionReason: `AI SDLC, unattended mode: ${reason}`, enforced: true });
 
+const WORDS = /(?:"[^"]*"|'[^']*'|[^\s"'])+/gu;
+const nameOf = word => path.basename(word.replaceAll(/["']/gu, '').replaceAll('\\', '/')).toLowerCase().replace(/\.(?:exe|cmd|ps1|mjs)$/u, '');
+/** The program that a command starts, without its folder and what stands before it, and the rest of the command. */
+function programOf(code) {
+  const command = code.trim().replace(/^(?:[&({]\s*|(?:env|command|exec|nohup|time|sudo)\s+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)+/u, '');
+  const [program = ''] = command.match(WORDS) ?? [];
+  return { name: nameOf(program), rest: command.slice(program.length) };
+}
+const VALUED_OPTIONS = new Set(['-R', '--repo', '--hostname', '--org', '--organization', '--subscription', '-o', '--output', '--query']);
+/** The first words of a command that are no options. */
+function subcommands(rest, count) {
+  const found = [];
+  const words = rest.match(WORDS) ?? [];
+  for (let index = 0; index < words.length && found.length < count; index++) {
+    if (!words[index].startsWith('-')) found.push(words[index].replace(/[)}"]+$/u, ''));
+    else if (VALUED_OPTIONS.has(words[index])) index++;
+  }
+  return found;
+}
 const PULL_REQUEST_TOOL = /(?:create|open)[_-]?(?:draft[_-]?)?(?:pull|merge)[_-]?request|(?:pull|merge)[_-]?requests?[_-]?create/iu;
-const PULL_REQUEST_COMMAND = /^\s*(?:gh(?:\.exe)?\s+pr\s+(?:create|new)|az(?:\.cmd)?\s+repos\s+pr\s+create|glab(?:\.exe)?\s+mr\s+create)\b/u;
-const PULL_REQUEST_API = /^\s*gh(?:\.exe)?\s+api\b(?=[\s\S]*\/pulls(?![\w/]))(?=[\s\S]*(?:\s-X\s*POST|\s--method[\s=]+POST|\s-[fF]\b|\s--(?:raw-)?field\b|\s--input\b))/u;
+const PULL_REQUEST_COMMAND = /^(?:gh pr (?:create|new)|az repos pr create|glab mr (?:create|new))$/u;
+const PULL_REQUEST_API = /^\s*api\b(?=[\s\S]*\/pulls(?![\w/]))(?=[\s\S]*(?:\s-X\s*POST|\s--method[\s=]+POST|\s-[fF]\b|\s--(?:raw-)?field\b|\s--input\b))/u;
 const opensPullRequest = ({ toolName }, commands) => PULL_REQUEST_TOOL.test(toolName) ||
-  commands.some(({ code, bare }) => PULL_REQUEST_COMMAND.test(bare) || PULL_REQUEST_API.test(code));
+  // A command can stand inside another one, for example in `url=$(gh pr create)`.
+  commands.some(({ code }) => code.split(/\$\(|`/u).some(part => {
+    const { name, rest } = programOf(part);
+    return PULL_REQUEST_COMMAND.test([name, ...subcommands(rest, name === 'az' ? 3 : 2)].join(' ')) ||
+      name === 'gh' && PULL_REQUEST_API.test(rest);
+  }));
 
 // What takes a change back, and what only looks at it.
 const UNDOING = new Set(['git', 'sdlc', 'rm', 'rmdir', 'del', 'erase', 'rd', 'ri', 'remove-item', 'mv', 'move', 'mi', 'move-item',
   'cd', 'set-location', 'ls', 'dir', 'get-childitem', 'pwd', 'cat', 'type', 'get-content', 'echo', 'printf', 'write-output',
   'head', 'tail', 'grep', 'findstr', 'select-string', 'mkdir', 'test-path']);
 function undoes({ code, writes }) {
-  const [program, script = ''] = code.trim().replace(/^&\s*|^(?:[A-Za-z_]\w*=\S*\s+)+/u, '').match(/"[^"]*"|'[^']*'|\S+/gu) ?? [''];
-  const nameOf = word => path.basename(word.replace(/^["']|["']$/gu, '').replaceAll('\\', '/')).toLowerCase().replace(/\.(?:exe|cmd|ps1|mjs)$/u, '');
-  const name = nameOf(program) === 'node' ? nameOf(script) : nameOf(program);
-  return !writes && UNDOING.has(name);
+  const { name, rest } = programOf(code);
+  return !writes && UNDOING.has(name === 'node' ? nameOf(rest.match(WORDS)?.[0] ?? '') : name);
 }
 
 async function repositoryOf(file) {
@@ -100,6 +122,11 @@ async function deliverReview(store, session, hook) {
     return refuse(`review ${attempt.sequence} was prepared for ${types.join(' and ')}, not for ${agentType ?? 'an unnamed agent'}. ` +
       'Start it with that agent type, or prepare it again with the reviewer that you want.');
   }
+  const missing = attempt.reviewers ? await missingReviewers(store, attempt) : types;
+  if (types.length && !missing.includes(agentType)) {
+    return refuse(`${agentType} has already answered review ${attempt.sequence}. ${missing.length ?
+      `Start only ${missing.join(' and ')}.` : 'Record the verdict with `finalize`.'}`);
+  }
   const task = await readReviewTask(store, attempt);
   if (!task) return null;
   const options = plannedReviewOptions(attempt);
@@ -132,6 +159,8 @@ export async function unattendedRule(store, hook, call) {
   const { paths = [], commands = [] } = call;
   const pullRequest = opensPullRequest(hook, commands);
   if (!session.workItemId) {
+    if (pullRequest) return refuse('the pull request comes after the code review, and this session has no work item yet. ' +
+      'Create the worktree and run `sdlc init` in it first.');
     const files = await projectFiles(store, hook.cwd, paths);
     return files.length ? refuse(`the work item has not begun, so project files stay unchanged: ${listed(files)}. ` +
       'Create the worktree and run `sdlc init` in it first. Only .sdlc/config.json may be written before that.') : null;

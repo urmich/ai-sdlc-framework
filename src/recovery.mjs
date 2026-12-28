@@ -187,7 +187,8 @@ function openDocReviewAction(review, name) {
     const fallbackModel = runtimeFallbackDispatchModel(review);
     return `Start the prepared automatic review ${review.sequence} once more in the same way (${review.runtimeFallbackCategory}). The framework then starts it with ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, no reasoning_effort override. If it has already answered, finalize that verdict.`;
   }
-  return `Complete the prepared automatic ${name} review ${review.sequence}: start ${reviewerTypes(review).join(' and ') || 'its reviewer'} with the line "${
+  return `Complete the prepared automatic ${name} review ${review.sequence}: start ${reviewerTypes(review).join(' and ') || 'its reviewer'}${
+    review.reviewers ? ', if it has not answered yet,' : ''} with the line "${
     reviewCall(review.sequence)}", then record the verdict with sdlc doc-review finalize.`;
 }
 function docReviewLoopAction(latest, name, command) {
@@ -946,7 +947,7 @@ export async function resume(store, input) {
       candidateReview, specificationReview,
     }),
     guides: resumeGuides(currentSession,
-      candidateReview?.review ? 'publishing' : state.checkpoint.phase),
+      candidateReview?.review && reviewPassed(activeCycle, state.records, store.clock) ? 'publishing' : state.checkpoint.phase),
     ...(autoDocSummary ? { autoDocReview: {
       enabled: true,
       generationId: autoDocSummary.generationId,
@@ -977,6 +978,10 @@ export async function resume(store, input) {
   };
   const outputBytes = () => Math.max(Buffer.byteLength(`${JSON.stringify(result)}\n`, 'utf8'), humanBytes());
   if (outputBytes() > LIMITS.context) {
+    if (result.reconciliation.count === 0) delete result.reconciliation;
+    result.limits = 'Recorded authority only; missing evidence does not prove no dispatch.';
+  }
+  if (outputBytes() > LIMITS.context) {
     result.repositories = safeSummary(repositories.visible.map(repository => ({
       repositoryId: repository.repositoryId,
       localRepositoryPath: repository.localRepositoryPath,
@@ -990,18 +995,13 @@ export async function resume(store, input) {
       state: artifact.digest === 'pending' ? 'pending' : 'materialized',
       ...(artifact.planned ? { planned: true } : {}),
     })));
-    if (result.reconciliation.count === 0) delete result.reconciliation;
-    result.limits = 'Recorded authority only; missing evidence does not prove no dispatch.';
     result.detailNotice = 'Use detailCommand for locators, digests and operations.';
   }
   if (outputBytes() > LIMITS.context) {
     delete result.repositories;
     result.repositoryDetailNotice = 'Use detailCommand --offset 0 --limit 100 for repository identities.';
   }
-  // The always-loaded instructions name the guides as well, so the documents come first.
-  if (outputBytes() > LIMITS.context) delete result.guides;
   if (outputBytes() > LIMITS.context) {
-    result.guides = summary.guides;
     const inventory = state.manifest.artifacts.map(artifact => ({
       role: artifact.role,
       repositoryId: artifactRepositoryId(artifact, state.manifest),

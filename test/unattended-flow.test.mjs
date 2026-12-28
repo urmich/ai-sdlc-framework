@@ -467,7 +467,8 @@ test('T-270 the code reviewer learns which tests run later and which are not aut
   assert.match((await begin('First candidate')).nextAction, /--kind unit/u);
   await sdlc('later', '--kind', 'runtime', '--test', 'T-02');
   assert.match(await next(), /sdlc test run --kind unit/u);
-  assert.equal((await sdlc('run', '--kind', 'unit', '--command', printed('T-01: core passes'))).status, 'Passed');
+  // A command that runs all tests does not bring T-02 back before the review.
+  assert.equal((await sdlc('run', '--kind', 'unit', '--command', printed('T-01: core passes\\nok 2 - T-02: the program starts'))).status, 'Passed');
   await assert.rejects(prepareDocReview(f.store, { ...actor, scope: 'candidate', reviewer: { agentType: 'code-review', rationale: 'Too early' } }),
     { code: 'EVIDENCE' }, 'T-03 has no result yet');
   const seen = { testId: 'T-03', status: 'Passed', did: 'Printed the page', saw: 'Every line is there' };
@@ -827,6 +828,15 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await review('candidate');
   assert.deepEqual(reviews, ['technical-design:focused', 'final-3doc:focused', 'candidate:focused']);
   assert.match(await next(), /^Recover or attempt runtime testing/u);
+
+  // A new session reads how to publish only after a code review that passed.
+  assert.match((await recover(f)).guides, /publishing\/unattended\.md$/u);
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core three\n');
+  await commit('Change the core component');
+  await validate('Changed core component');
+  await review('candidate', undefined, ['The core component drops E1']);
+  assert.match(await next(), /^Resolve the current candidate findings/u);
+  assert.match((await recover(f)).guides, /coding\/unattended\.md.*reviewing\/unattended\.md$/u);
 });
 
 test('T-261 the reviews of a work item come to an end', async t => {

@@ -8,7 +8,8 @@ Read this in an unattended session, together with [the common part](common.md).
   name with its ID, as [the common part](common.md) says.
 - Before the code review, set the tests apart that need the reviewed application while it runs:
   `sdlc test later --kind runtime --test ID`, or `--kind DEV` as the
-  [runtime test](#2-runtime-test) says. All other tests run before the review.
+  [runtime test](#2-runtime-test) says. All other tests run before the review, with commands
+  that leave these out.
 - Run the unit tests with `sdlc test run --kind unit --command "COMMAND"`, then the other
   local tests without `--kind`. A failed test is a finding: fix it and repeat the
   unit-first local tests.

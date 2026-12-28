@@ -48,7 +48,7 @@ the same role with its own `artifactId`.
    reviewer. The framework refuses a review with a task of your own: never call something else
    the review of your work, also not in the draft. Change no file until every reviewer has answered, or
    the review does not count. If a hook says that a result does not count, start that reviewer
-   again as it says.
+   again as it says, and none that has already answered.
 {{REVIEWER_NOTE}}4. **Finalize.** Record the observed verdict and count at once, before you fix anything,
    with `sdlc doc-review finalize` or `sdlc candidate-review finalize` and the number of the
    `review`. With several reviewers, count the findings of all of them. The framework saw which

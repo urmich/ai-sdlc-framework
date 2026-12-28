@@ -197,6 +197,7 @@ test('T-271 an unattended session cannot change project files before Coding', as
   // Before the work begins, only the framework's settings may change.
   await f.refuses(/the work item has not begun.*core\.txt/u, ...create(f.file('core.txt')));
   await f.allows(...create(f.file('.sdlc/config.json')));
+  await f.refuses(/no work item yet.*sdlc init/u, ...shell('gh pr create --draft'));
   await f.begin();
   await f.refuses(/at Requirements.*until Coding begins: docs\/requirements\.md.*`planned: true`/u, ...create(f.file('docs/requirements.md')));
   await f.document(true);
@@ -261,9 +262,11 @@ test('T-271 an unattended pull request waits for the code review', async t => {
   await coding(f);
   const unreviewed = /the pull request comes after the code review/u;
   for (const command of ['gh pr create --draft', 'git push -u origin feature/fixture && gh pr create --draft', 'az repos pr create --draft',
-    'glab mr create --draft', 'gh api repos/example/core/pulls -f title=Core']) await f.refuses(unreviewed, ...shell(command));
+    'glab mr create --draft', 'gh api repos/example/core/pulls -f title=Core', 'GH_TOKEN="$TOKEN" gh pr create --draft', '/usr/bin/gh pr create',
+    'gh -R example/core pr create --draft', 'gh pr -R example/core create', 'url=$(gh pr create --draft)', '(cd app && gh pr create)',
+    'env GH_TOKEN=x gh api repos/example/core/pulls -f title=Core', 'echo "Opened $(gh pr create --draft)"']) await f.refuses(unreviewed, ...shell(command));
   await f.refuses(unreviewed, 'mcp__github__create_pull_request', { title: 'Core', draft: true });
-  for (const command of ['git push -u origin feature/fixture', 'gh pr view 1', 'echo "gh pr create"', 'gh api repos/example/core/pulls',
+  for (const command of ['git push -u origin feature/fixture', 'gh pr view 1', 'gh -R example/core pr list', 'echo "gh pr create"', 'git commit --allow-empty -m "Explain gh pr create"', 'gh api repos/example/core/pulls',
     'gh api repos/example/core/pulls/1/comments -f body=Done']) await f.allows(...shell(command));
   await grant(f, 'override', { rules: ['candidate-review'], reason: 'The user reviews the code in the pull request' });
   await f.allows(...shell('gh pr create --draft'));
@@ -347,9 +350,18 @@ test('T-272 a reviewer without its task or with one from the agent does not coun
   assert.equal((await gate(f.store, { sessionId: f.sessionId, cwd: f.repo, toolName: 'task', agentId: 'reviewer',
     toolArgs: { agent_type: 'review-helper', prompt: 'Check one part' } })).permissionDecision, undefined, 'A reviewer may start helpers');
 
-  // No hook gave the task to this reviewer, whatever it answers.
+  // No hook gave the task to this reviewer, whatever it answers. The agent learns that even if a step beside it fails.
   const again = /did not get the task of review 1.*start the same review again/u;
+  const { records } = f.store;
+  let failed = 0;
+  f.store.records = (...args) => {
+    if (!new Error().stack.includes('tidyRecords')) return records.apply(f.store, args);
+    failed++;
+    throw Object.assign(new Error('Another hook archived the file'), { code: 'ENOENT' });
+  };
   assert.match(await f.after('task', f.start(attempt, 'critic'), PASSED), again);
+  assert.equal(failed, 1);
+  f.store.records = records;
   await assert.rejects(f.finalize(attempt, PASSED), { code: 'PROVENANCE' });
   // Here the hook wrote its answer, but the CLI did not use it.
   assert.match(await f.answer(attempt, 'critic', { textResultForLlm: 'NOT DELIVERED' }), again);
@@ -369,6 +381,9 @@ test('T-273 several reviewers give one result', async t => {
   const first = await f.prepare(...types);
   assert.match(await f.answer(first, types[0], finding('Name the limit')), /also needs that of security-critic/u);
   await assert.rejects(f.finalize(first, finding('Name the limit')), { code: 'PROVENANCE', message: /needs the result of security-critic/u });
+  // Started again, it could word its findings differently. Its first answer counts, and nothing is lost.
+  await f.refuses(/specification-critic has already answered review 1\. Start only security-critic/u, 'task', f.start(first, types[0]));
+  assert.match(await f.after('task', f.start(first, types[0]), finding('State a limit')), /also needs that of security-critic/u);
   await f.answer(first, types[1], finding('Say who may sign in', 'Say how long a key lives'));
   const result = await f.finalize(first, { verdict: 'ChangesRequired', findingsCount: 3 });
   assert.deepEqual((await readObservedReviewVerdict(f.store, f.workItemId, first.attemptId)).findings, ['Name the limit', 'Say who may sign in', 'Say how long a key lives']);

@@ -314,11 +314,16 @@ async function runNamedTests(store, input, { state, cycle, specification, scope,
   const leaves = all.filter(result => !result.failedInside);
 
   const found = new Map();
+  const apart = new Set();
   for (const result of all) {
     const planned = plannedTestOf(result, undecided);
     if (!planned || (input.testIds && !input.testIds.includes(planned.testId))) continue;
-    const later = ['runtime', 'DEV', 'STAGING'].includes(kindOf(planned.testId));
-    if (kind === 'runtime' ? kindOf(planned.testId) !== 'runtime' : later && !kind) continue;
+    if (kind === 'runtime' && kindOf(planned.testId) !== 'runtime') continue;
+    // A test that was set apart stays apart, unless this run names it and its new kind.
+    if (kind !== 'runtime' && ['runtime', 'DEV', 'STAGING'].includes(kindOf(planned.testId)) && !(kind && input.testIds)) {
+      if (result.status === 'Failed') apart.add(planned.testId);
+      continue;
+    }
     found.set(planned.testId, [...(found.get(planned.testId) ?? []), { result, explained: planned.explained }]);
   }
   const missing = (input.testIds ?? []).filter(testId => !found.has(testId))
@@ -336,7 +341,7 @@ async function runNamedTests(store, input, { state, cycle, specification, scope,
   // A command that failed may have stopped early, so nothing that it reported counts as a pass.
   const recorded = [...outcomes].filter(([testId, { status }]) => status === 'Failed' ||
     succeeded && !(kind === undefined && kindOf(testId) === 'unit')).map(([testId]) => testId);
-  const deciding = [...outcomes.keys()].filter(testId => kind !== undefined || kindOf(testId) === null);
+  const deciding = [...outcomes.keys()].filter(testId => kind !== undefined || [null, 'observed'].includes(kindOf(testId)));
   if (deciding.length && kind !== 'runtime') {
     await decideTestKind(store, { workItemId: cycle.workItemId, cycleId: cycle.id, kind: kind ?? 'local', testIds: deciding });
   }
@@ -371,7 +376,8 @@ async function runNamedTests(store, input, { state, cycle, specification, scope,
     ...((unread || !succeeded && !failures.length) && run.output ? { output: run.output } : {}),
     ...(run.sha256 ? { artifact: input.artifact, artifactSha256: run.sha256 } : {}),
     ...(waiting.length ? { waiting: listed(waiting) } : {}),
-    nextAction: failed ? `Fix the cause, commit the fix if you may commit, then ${NEW_CYCLE} and run the tests again, unit tests first.` :
+    nextAction: apart.size ? `${listed([...apart]).join(', ')} failed, but runs only after the code review. Leave it out of this command, then run the command again.` :
+      failed ? `Fix the cause, commit the fix if you may commit, then ${NEW_CYCLE} and run the tests again, unit tests first.` :
       missing.length ? 'Correct what is missing, then run these tests again.' :
         waiting.length ? 'Run the tests that still wait for a pass. For a test that needs the reviewed application while it runs: `sdlc test later`.' :
           'Run `sdlc status` for the next step.' } };

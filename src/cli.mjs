@@ -202,7 +202,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   const cwd = path.resolve(flags.cwd ?? process.cwd());
   const hostSessions = host.sessionVariables.map(name => process.env[name]).filter(Boolean);
   const sessionId = flags.session ?? process.env.SDLC_SESSION_ID ?? hostSessions[0];
-  const needsInput = (command === 'worktree' && subcommand === 'release') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
+  const needsInput = (command === 'worktree' && subcommand === 'release') || (command === 'test' && subcommand === 'record') || ['init', 'create', 'adopt', 'member', 'artifact', 'receipt', 'decision', 'doc-review', 'candidate-review', 'op', 'conflict', 'cycle', 'evidence', 'pr', 'repository', 'monitor', 'audit', 'context', 'gate', 'hook', 'maintenance'].includes(command);
   const body = !needsInput ? {} : inlineInput ? parseJson(inlineInput) :
     flags['input-file'] ? parseJson((await readBytes(path.resolve(cwd, flags['input-file']))).toString('utf8')) :
       await stdinJson(io.stdin, { always: ['gate', 'hook'].includes(command) });

@@ -293,7 +293,10 @@ export async function startCycle(store, input, transactionOptions = {}) {
     const kinds = Object.entries(previous?.testKinds ?? {})
       .map(([kind, testIds]) => [kind, testIds.filter(testId => undecided.has(testId))]).filter(([, testIds]) => testIds.length);
     if (kinds.length) cycle.testKinds = Object.fromEntries(kinds);
-    if (cycle.testKinds?.STAGING) cycle.stagingExecution = previous.stagingExecution;
+    if (cycle.testKinds?.STAGING) {
+      const execution = await stagingContract(tx, cycle);
+      cycle.stagingExecution = execution.resolved ? firstExecution(execution) : previous.stagingExecution;
+    }
     if (specification.tests.length > 100) initializeReferencedCycle(tx, cycle, specification);
     tx.put(cycle);
     tx.checkpoint.artifactGeneration++;
@@ -687,6 +690,10 @@ export async function recordTests(store, input) {
   await synchronizeTestPlan(store, input.workItemId);
   return result;
 }
+const stagingContract = async (tx, cycle) =>
+  effectiveStagingExecution(tx.all(), cycle, await loadConfig(tx.metadata, tx.metadata.coordinatorId),
+    { action: { class: 'test', environment: 'STAGING', repositoryId: tx.metadata.coordinatorId } });
+const firstExecution = ({ owner, locations: [location] }) => ({ owner, location });
 async function decideInTransaction(tx, cycle, { kind, testIds, reset }) {
   const planned = plannedTests(cycle);
   for (const testId of testIds) {
@@ -695,13 +702,14 @@ async function decideInTransaction(tx, cycle, { kind, testIds, reset }) {
     requireThat(test.level === UNDECIDED, 'INPUT', `The Test Plan itself says how ${testId} runs`);
   }
   const moved = testIds.filter(testId => testKind(cycle, testId) !== kind);
-  if (!moved.length) return [];
+  let execution = cycle.stagingExecution;
   if (kind === 'STAGING') {
-    const execution = effectiveStagingExecution(tx.all(), cycle, await loadConfig(tx.metadata, tx.metadata.coordinatorId),
-      { action: { class: 'test', environment: 'STAGING', repositoryId: tx.metadata.coordinatorId } });
-    requireThat(execution.resolved, 'CONFIG', execution.reason);
-    cycle.stagingExecution = { owner: execution.owner, location: execution.locations[0] };
+    const contract = await stagingContract(tx, cycle);
+    requireThat(contract.resolved, 'CONFIG', contract.reason);
+    execution = firstExecution(contract);
   }
+  if (!moved.length && digest(execution ?? null) === digest(cycle.stagingExecution ?? null)) return [];
+  if (execution) cycle.stagingExecution = execution;
   if (reset) resetCycleResults(tx, cycle, test => moved.includes(test.id));
   cycle.testKinds = withTestKind(cycle.testKinds, kind, moved);
   tx.put(cycle);

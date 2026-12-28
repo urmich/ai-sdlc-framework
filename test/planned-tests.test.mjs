@@ -27,6 +27,9 @@ export const validationDeclarations = {
   }, {
     "name": "T-269 a test moves behind the code review without a change of the Test Plan",
     "parents": []
+  }, {
+    "name": "T-269 a run changes how a test runs only if it should",
+    "parents": []
   }]}, {"id": "T-270", "selectors": [{
     "name": "T-270 results are read from the reports of common test tools",
     "parents": []
@@ -45,7 +48,8 @@ export const validationDeclarations = {
   }, {
     "names": ["T-269 a Test Plan without commands gets its results from the names of the tests",
       "T-269 only a complete pass of every named test counts",
-      "T-269 a test moves behind the code review without a change of the Test Plan"],
+      "T-269 a test moves behind the code review without a change of the Test Plan",
+      "T-269 a run changes how a test runs only if it should"],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "core-framework",
     "reason": "PR-only regression for a Test Plan that says only what is tested, with results that the framework reads by the names of the tests.",
@@ -112,7 +116,8 @@ async function project(t, rows, checks = {}, header = HEADER) {
 }
 // The installed command uses the real clock, so the fixture catches up with it.
 async function installed(f, ...args) {
-  const execution = await cli(f, [...args, '--work-item', f.workItemId]);
+  const input = typeof args.at(-1) === 'object' ? args.pop() : undefined;
+  const execution = await cli(f, [...args, '--work-item', f.workItemId], input);
   f.clock.value = Date.now();
   return execution;
 }
@@ -402,6 +407,46 @@ test('T-269 a test moves behind the code review without a change of the Test Pla
   assert.equal((await f.evidence('T-04')).status, 'NotRun', 'A new candidate needs a new look');
 });
 
+test('T-269 a run changes how a test runs only if it should', async t => {
+  const f = await project(t, ['T-01', 'T-02', 'T-03'].map(id => behavior(id, 'Something')),
+    { unit: tool('T-01: adds'), all: tool('T-01: adds', ['T-02: the application starts', 'it does not run']), look: tool('T-03: the page is complete') }, BEHAVIOR);
+  const kinds = async () => {
+    const state = await f.store.load(f.workItemId);
+    return currentCycle(state.records, state.checkpoint);
+  };
+  await moveTestsAfterReview(f.store, { workItemId: f.workItemId, kind: 'runtime', testIds: ['T-02'] });
+  const all = await f.run({ kind: 'unit', command: 'node checks/all.mjs' });
+  assert.equal(all.status, 'Failed');
+  assert.match(all.nextAction, /^T-02 failed, but runs only after the code review\. Leave it out/u);
+  assert.deepEqual([(await kinds()).testKinds, (await f.statuses())['T-02']], [{ runtime: ['T-02'], unit: ['T-01'] }, 'NotRun']);
+  await f.run(named.unit);
+
+  // The command itself reads what was done and seen.
+  const seen = await installed(f, 'test', 'record', { testId: 'T-03', status: 'Passed', did: 'Looked at the page', saw: 'Every line' });
+  assert.equal(seen.code, 0, JSON.stringify(seen.json));
+  assert.deepEqual((await kinds()).testKinds, { unit: ['T-01'], runtime: ['T-02'], observed: ['T-03'] });
+  // As soon as the test is automated, it is no longer one that somebody only observed.
+  assert.equal((await f.run({ command: 'node checks/look.mjs' })).status, 'Passed');
+  assert.deepEqual((await kinds()).testKinds, { unit: ['T-01'], runtime: ['T-02'], local: ['T-03'] });
+  assert.equal((await f.statuses())['T-03'], 'Passed');
+
+  // The configuration says who tests STAGING, also after it changed.
+  const configure = (owner, location) => fs.writeFile(path.join(f.repo, '.sdlc', 'config.json'), JSON.stringify({ schemaVersion: 1,
+    environments: { STAGING: { target: 'staging-target', configDigest: digest('staging'),
+      allowedStages: ['STAGING'], execution: { owner, locations: [location] } } } }));
+  await configure('user', 'office');
+  await f.start();
+  const later = () => moveTestsAfterReview(f.store, { workItemId: f.workItemId, kind: 'STAGING', testIds: ['T-02'] });
+  await later();
+  assert.deepEqual((await kinds()).stagingExecution, { owner: 'user', location: 'office' });
+  await configure('agent', 'local');
+  await later();
+  assert.deepEqual((await kinds()).stagingExecution, { owner: 'agent', location: 'local' });
+  await configure('provider', 'build-farm');
+  await f.start();
+  assert.deepEqual((await kinds()).stagingExecution, { owner: 'provider', location: 'build-farm' });
+});
+
 test('T-270 results are read from the reports of common test tools', async t => {
   const ids = ['T-01', 'T-02', 'T-1'];
   const read = (...reports) => reports.flatMap(readTestResults)
@@ -445,6 +490,34 @@ ok 2 - T-02: adds # SKIP later
     [['6/3 gives 2', 'T-01', 'Passed', false], ['5/0 # shows an error', 'T-01', 'Failed', false],
       ['T-01: division', 'T-01', 'Failed', true], ['T-02: adds', 'T-02', 'Skipped', false]]);
   assert.equal(tap[1].error, 'Expected values to be equal:\n\n1 !== 2');
+  // Vitest opens a group before its tests.
+  const vitest = readTestResults(`TAP version 13
+1..1
+not ok 1 - a.test.js # time=8.96ms {
+    1..3
+    not ok 1 - T-01: history # time=6.95ms {
+        1..3
+        ok 1 - keeps 20 # time=1.17ms
+        ok 2 - survives a restart # SKIP
+        not ok 3 - shows them # time=5.27ms
+            ---
+            error:
+                name: "AssertionError"
+                message: "expected 1 to be 2"
+            at: "a.test.js:2:120"
+            ...
+    }
+    ok 2 - T-02: keyboard # time=0.47ms {
+        1..1
+        ok 1 - uses enter # time=0.15ms
+    }
+    ok 3 - T-1: starts with {  # time=0.07ms
+}`);
+  assert.deepEqual(vitest.map(result => [result.name, plannedTestOf(result, ids)?.testId ?? null, result.status, Boolean(result.failedInside)]),
+    [['a.test.js', null, 'Failed', true], ['T-01: history', 'T-01', 'Failed', true], ['keeps 20', 'T-01', 'Passed', false],
+      ['survives a restart', 'T-01', 'Skipped', false], ['shows them', 'T-01', 'Failed', false], ['T-02: keyboard', 'T-02', 'Passed', false],
+      ['uses enter', 'T-02', 'Passed', false], ['T-1: starts with {', 'T-1', 'Passed', false]]);
+  assert.equal(vitest[4].error, 'expected 1 to be 2');
   for (const [name, expected] of [['T-012: other', null], ['T-01.2: other', null], ['unlike T-01, this adds', null], ['TestT_01_Adds', 'T-01'],
     ['test_T_01_3_items', 'T-01'], ['calc_test.py::test_T_02_adds', 'T-02'], ['T-1: one', 'T-1']]) {
     assert.equal(plannedTestOf({ name, groups: [] }, ids)?.testId ?? null, expected, name);
