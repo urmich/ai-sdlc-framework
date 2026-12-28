@@ -11,6 +11,7 @@ import { DEFAULT_HOST } from './hosts.mjs';
 import { candidateContentDigest, candidateSnapshot, startCycle } from './validation.mjs';
 import { TERMINAL } from './operations.mjs';
 import { cycleTests } from './validation-catalog.mjs';
+import { reviewCall } from './review-task.mjs';
 import { resolveDefaultBranch } from './repository-observations.mjs';
 import { runtimeAttemptEnded } from './runtime-validation.mjs';
 import { currentDeployment, ensureCurrentRepositoryIdentities,
@@ -23,7 +24,7 @@ import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, c
   isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedReviewPass, isSnapshotStaleError,
   isStaleNonFindingCandidateObservation,
   latestAuthoritativeDocReview, pendingSpecificationReview, preserveLegacyReviewFindings, readDocReviewSequences, readDocReviewSession, readObservedReviewVerdict,
-  relevantOpenDocReview, runtimeFallbackDispatchModel, summarizeAutoDocReview, unattendedGuide } from './doc-review.mjs';
+  relevantOpenDocReview, reviewerTypes, runtimeFallbackDispatchModel, summarizeAutoDocReview, unattendedGuide } from './doc-review.mjs';
 
 async function computeDocReviewProvenanceFlags(store, records) {
   const flags = {};
@@ -183,9 +184,10 @@ async function inspectSpecificationReview(store, state, session, cycle) {
 function openDocReviewAction(review, name) {
   if (review.fallbackDispatched) {
     const fallbackModel = runtimeFallbackDispatchModel(review);
-    return `Retry the prepared automatic review once (${review.runtimeFallbackCategory}); use ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, omit reasoning_effort, and keep the same attempt ID. If already completed, finalize the fallback verdict.`;
+    return `Start the prepared automatic review ${review.sequence} once more in the same way (${review.runtimeFallbackCategory}). The framework then starts it with ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, no reasoning_effort override. If it has already answered, finalize that verdict.`;
   }
-  return `Complete the prepared automatic ${name} review subagent and record its verdict with sdlc doc-review finalize.`;
+  return `Complete the prepared automatic ${name} review ${review.sequence}: start ${reviewerTypes(review).join(' and ') || 'its reviewer'} with the line "${
+    reviewCall(review.sequence)}", then record the verdict with sdlc doc-review finalize.`;
 }
 function docReviewLoopAction(latest, name, command) {
   if (hasReviewFindingObligation(latest)) {

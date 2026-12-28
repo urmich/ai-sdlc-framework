@@ -30,7 +30,8 @@ as incomplete.
 Instructions handle reasoning; a local CLI handles structured records and
 deterministic rules. Hooks evaluate those rules. Lifecycle-stage findings become
 one-time advisories after explicit user direction; other findings make the
-request unmanaged/uncredited but do not veto the tool call.
+request unmanaged/uncredited but do not veto the tool call. Only unattended sessions
+[enforce the order of the stages](../auto-doc-review/technical-design.md#9-the-order-is-enforced).
 Neither instructions nor writable local files form a security boundary against
 a malicious process with the user's privileges. Guarantees below apply to the
 managed execution path; unsupported or missing evidence is reported, not guessed.
@@ -1614,7 +1615,9 @@ After a captured user prompt, findings limited to lifecycle-stage rules are
 converted to a one-time advisory and an empty final decision so normal Copilot
 permissions remain in control. The same session/rule-set advisory is persisted
 and not repeated. Other findings return the same empty final decision without a
-framework advisory and mark the action unmanaged. No framework result
+framework advisory and mark the action unmanaged. In an unattended session
+`enforceUnattendedMode()` runs first and can refuse the request
+([design](../auto-doc-review/technical-design.md#9-the-order-is-enforced)). No framework result
 pre-approves external access; normal Copilot and host controls still decide.
 
 1. Classify the exact tool request and resolve its paths and target.

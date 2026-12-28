@@ -898,14 +898,14 @@ test('T-231 authorized draft descriptions publish current runtime and cleanup fa
   async function completeReview() {
     const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
     const agentType = 'wallet-independent-review';
-    const { attemptId, dispatchPlan, passKind } = await f.docReview.prepareDocReview(f.store, {
+    const { attemptId, task, passKind } = await f.docReview.prepareDocReview(f.store, {
       ...actor, scope: 'candidate',
       reviewer: { agentType, rationale: 'Independently review the exact wallet candidate' },
     });
     assert.equal(passKind, reviewKinds.length ? 'focused' : 'full');
     reviewKinds.push(passKind);
     const hook = { cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
-      toolArgs: { agent_type: agentType, prompt: dispatchPlan.prompt } };
+      toolArgs: { agent_type: agentType, prompt: task } };
     assert.equal(Boolean((await f.gate(f.store, hook)).unmanaged), false);
     await f.handleHook(f.store, 'postToolUse', { ...hook,
       toolResult: { verdict: 'Passed', findingsCount: 0, findings: [] } });

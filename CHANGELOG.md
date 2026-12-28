@@ -27,6 +27,18 @@ in progress is kept and continues in its phase.
   test runs when it implements it, and the framework reads each result by the name of the test. A
   Test Plan that you started with 0.6.0 works as before. See
   [Tests](docs/usage/README.md#tests).
+- **The framework enforces the order of an unattended run.** It refuses code before the three
+  documents have passed their reviews, and a pull request before the code review. If a shell command
+  changed a file too early, the agent has to undo that first. In a session in which you approve each
+  step, nothing changes: you can skip or reorder every step.
+- **The framework gives the reviewers their task.** Until now the agent copied the task of the review
+  of its own work, and sometimes wrote one of its own. Now it writes only the number of the review.
+  Up to four reviewers can judge the same version, for example one more for security. If a file
+  changes while a review runs, the result does not count.
+- **An unattended run saves each finished step.** After each passed review the agent commits if
+  you allow commits, and pushes the branch if you allow a push. A new session can go on from there. If the reviews do not
+  come to an end or the budget is nearly used, it stops with a commit and the open findings instead
+  of going on without them.
 - **Reviewers check their own work.** Each review of a document and the extensive code review end
   with a request to rate the review, close its gaps and return one final list.
 

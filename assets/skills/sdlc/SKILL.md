@@ -10,9 +10,10 @@ than inventing a skill-specific shortcut.
 1. Classify intent: development, information-only, follow-up, explicit PR request,
    or reported run. Ask when ambiguous. Sources may include people, documents,
    tickets or incidents; none grants action authority.
-   Framework stages are advisory: an explicit user direction to skip or reorder
-   a lifecycle stage proceeds through normal host permissions after at most one
-   warning. Never present the framework as an execution blocker. Other findings
+   Framework stages are advisory while the user approves each step: an explicit user
+   direction to skip or reorder a lifecycle stage proceeds through normal host
+   permissions after at most one warning. Never present the framework as an execution
+   blocker there. In unattended mode it enforces the order of the stages. Other findings
    make the action unmanaged/uncredited; only {{HOST}} and real host/external
    controls may prevent it. Keep state truthful rather than manufacturing approval.
    A desired final PR/plugin/publication and urgency words such as "go", "start",
@@ -69,7 +70,7 @@ than inventing a skill-specific shortcut.
    Record observations and delivered notices; disclose interruption and retain
    terminal notices until delivered. Never infer tests or stage approval from it.
 8. Use `sdlc status` for current work and `sdlc check` for deterministic findings.
-   Explain the recommended next action and exact advisory or external blocker.
+   Explain the recommended next action and exact advisory, refusal or external blocker.
    Do not inject full logs or duplicate Git/document history into state.
 
 The CLI reference is installed at `sdlc/cli.md`. All structured mutations take

@@ -83,8 +83,9 @@ Records and evidence                   Git, CI/CD, cloud provider
    one.
 5. **Test and review before publishing.** Local tests are fast and cost nothing. The
    review sees a candidate that already passes them. Every fix repeats both.
-6. **Guide, do not block.** You can override every rule, and an unknown command still
-   runs. The framework then gives no credit for it. Real access control belongs to
+6. **Guide you, hold the agent to the order when you are away.** You can override every rule,
+   and an unknown command still runs. The framework then gives no credit for it. Only in
+   [unattended mode](../usage/unattended.md) it refuses a step that comes too early. Real access control belongs to
    your agent CLI, the operating system and your Git host.
 7. **Never repeat an action with an unknown result.** A lost answer does not mean that a
    deployment did not start. The framework looks up the existing run first.

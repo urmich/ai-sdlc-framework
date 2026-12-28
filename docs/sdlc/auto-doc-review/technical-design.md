@@ -23,9 +23,10 @@ permission still comes from the launch prompt.
 | Separate worktrees | `src/store.mjs`, `src/git.mjs` | [6](#6-separate-worktrees) |
 | Local test runs | `src/planned-tests.mjs` | [7](#7-local-tests) |
 | Code review | `src/doc-review.mjs`, `src/validation.mjs` | [8](#8-code-review) |
-| Test of the running candidate, cleanup | `src/runtime-validation.mjs` | [9](#9-runtime-test-and-cleanup) |
-| Draft pull request and sign-off | `src/pr.mjs`, `src/pr-description.mjs` | [10](#10-draft-pull-request) |
-| Next action, status, resume | `src/recovery.mjs` | [11](#11-recovery-and-guidance) |
+| Order of the stages, delivery of reviews | `src/unattended-rules.mjs`, `src/early-changes.mjs`, `src/review-task.mjs` | [9](#9-the-order-is-enforced) |
+| Test of the running candidate, cleanup | `src/runtime-validation.mjs` | [10](#10-runtime-test-and-cleanup) |
+| Draft pull request and sign-off | `src/pr.mjs`, `src/pr-description.mjs` | [11](#11-draft-pull-request) |
+| Next action, status, resume | `src/recovery.mjs` | [12](#12-recovery-and-guidance) |
 
 Two rules hold in every section:
 
@@ -184,10 +185,11 @@ R1 to R4 also run during Coding, for a specification that changed there
 
 ### 3.2 One attempt
 
-1. **`prepare`** freezes the input, writes the reviewer's complete prompt, and
-   returns both with a new attempt ID. An earlier open attempt for the same scope
+1. **`prepare`** freezes the input, stores the reviewer's complete task, and returns the
+   number of the review with a short line. An earlier open attempt for the same scope
    is superseded.
-2. **The agent starts the reviewer** as a sub-agent with exactly that prompt. The
+2. **The agent starts the reviewer** as a sub-agent with that line, and the framework
+   [puts the task in its place](#9-the-order-is-enforced). The
    `postToolUse` hook compares the prompt, reviewer, model and effort with the
    prepared attempt and saves the verdict that it sees. A review in the background
    is matched through its handle when the agent collects it.
@@ -260,9 +262,9 @@ three documents return to R4 without repeating R3.
 
 ### 3.5 Choosing the reviewer
 
-The agent picks a reviewer that its host offers, by capability: independent of the
-author, able to read the input, and able to run without a user. It names its choice
-and reason in `prepare`. No reviewer name is built in, because hosts and plugins
+The agent picks one to four reviewers that its host offers, by their descriptions:
+independent of the author, able to read the input, and able to run without a user. It names
+its choice and one sentence for each in `prepare`. No reviewer name is built in, because hosts and plugins
 differ. The reviewer gets no rights that the host did not already give it.
 
 `isReadOnlyReviewTask()` in `src/gate.mjs` recognizes review calls, so repeated
@@ -443,7 +445,44 @@ clear them.
 approval by the Git provider and grants no push. A session that returns to a person
 starts a new, interactive cycle.
 
-## 9. Runtime test and cleanup
+## 9. The order is enforced
+
+`src/unattended-rules.mjs` holds the rules and `src/early-changes.mjs` finds early changes.
+They act only if `isAutonomousDocReviewActive()` says that the session is unattended.
+
+1. **Before a tool call,** `gate()` calls `unattendedRule()`. It refuses an edit of a project
+   file before Coding, a pull request before the code review, and a review with a task of the
+   agent. `projectFiles()` leaves out registered documents, also planned ones, and files
+   outside the project. Another checkout of the same repository belongs to the project.
+2. **After a tool call,** `noteEarlyChanges()` compares the files with the state at
+   `sdlc init`, which `unattended-start.json` keeps: the commit, and the files that differed
+   from it. A file is early if it differs from that state and was changed by an own commit or
+   not committed yet. Commits of the default branch and merge commits are not own. The flag
+   `changedTooEarly` in the session file makes the next check before a tool call compare again, and
+   refuse everything that does not undo the change.
+3. **`prepare` and an approval by review** call `requireNoEarlyChanges()`, so an early change
+   cannot reach the next stage even if both hooks failed.
+
+**Delivery of a review.** `prepare` stores the task in `doc-reviews/task-<attempt>.json` and
+returns the line `Review N. …`. The check before the tool call replaces the arguments, with the
+means of the agent CLI, by the task, the model and the effort, and writes `delivered-….json`. The hook after
+the call accepts the short line only with that record, and compares the stored task with the
+attempt as before. The line tells a reviewer that gets it to answer `NOT DELIVERED`. The
+attempt then stays open.
+
+**Several reviewers.** The verdict of each one is stored alone. The last one combines them:
+`ChangesRequired` if one reviewer has findings, otherwise `Blocked` if one is blocked,
+otherwise `Passed`. From there on it is one verdict of one attempt.
+
+**Unchanged files.** `captureFiles()` stores the commit and the digest of each changed file at
+`prepare`. The hook compares them when a verdict arrives. `.sdlc` is left out, because the
+framework itself writes there.
+
+**A failing check refuses nothing.** The settings of the hooks stay the same in every mode, and
+a check that stops all tools on a failure would stop ordinary sessions too. The comparison
+afterwards and the delivery record find what such a failure lets through.
+
+## 10. Runtime test and cleanup
 
 After R5 the agent tests the running candidate, locally if that equals the remote
 environment, and otherwise in a hybrid or remote way (AC-225.5). It chooses target and
@@ -483,7 +522,7 @@ sign-off. The framework records what the owner reports. It does not run the clea
 If the candidate causes the failure, the agent fixes it, and tests and review run
 again. If the test cannot run, or the failure has another cause, the draft says so.
 
-## 10. Draft pull request
+## 11. Draft pull request
 
 The draft is the end of the run. The framework never merges, and never marks a
 draft as ready.
@@ -511,7 +550,7 @@ authorize the push again, and cover the DEV test, also in another environment if
 one did not answer. The remote, branch and scope must be the same and the new candidate must have passed R5. Any other reuse of a receipt
 is refused.
 
-## 11. Recovery and guidance
+## 12. Recovery and guidance
 
 `status --session` and `resume` show the mode, and `nextAction()` names the next
 step of the unattended flow, for example the missing review or the fix after a
@@ -523,7 +562,7 @@ The installed instructions contain one pointer to
 tells the agent to read that file. An ordinary session never loads it, so its
 guidance stays short.
 
-## 12. Requirements and tests
+## 13. Requirements and tests
 
 | Requirement | Section | Tests |
 |---|---|---|
@@ -532,16 +571,17 @@ guidance stays short.
 | FR-222 | 3 | T-223, T-226, T-229, T-240 |
 | FR-223 | 2.4 | T-221, T-229, T-240, T-262 |
 | FR-224 | 3, 5 | T-222, T-223, T-224, T-225, T-228, T-229, T-240, T-262 |
-| FR-225 | 2, 10, 11 | T-226, T-227, T-228, T-229, T-237, T-238, T-240, T-242 |
-| FR-226 | 3.5 | T-226, T-230 |
+| FR-225 | 2, 11, 12 | T-226, T-227, T-228, T-229, T-237, T-238, T-240, T-242 |
+| FR-226 | 3.5 | T-226, T-230, T-273 |
 | FR-227 | 8 | T-228, T-230, T-233, T-237, T-239, T-240 |
-| FR-228 | 9, 10 | T-226, T-230, T-231, T-232 |
+| FR-228 | 10, 11 | T-226, T-230, T-231, T-232 |
 | FR-229 | 3.4, 4 | T-233, T-237, T-239, T-261 |
 | FR-230 | 6 | T-234, T-235, T-236, T-242 |
 | FR-231 | installed instructions | T-226 |
 | FR-232 | 7 | T-226, T-240, T-241 |
+| FR-238 | 9 | T-240, T-271, T-272, T-273 |
 
-## 13. Operation
+## 14. Operation
 
 - Node.js 22 or later and Git. No runtime packages.
 - Every state change runs under the store's file locks. A lock conflict, invalid

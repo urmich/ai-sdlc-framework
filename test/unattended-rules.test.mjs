@@ -1,0 +1,405 @@
+export const validationDeclarations = {
+  "schemaVersion": 1,
+  "surfaces": [
+    {
+      "coverage": "direct",
+      "paths": [
+        "src/unattended-rules.mjs",
+        "src/early-changes.mjs",
+        "src/review-task.mjs",
+        "src/gate.mjs",
+        "src/hooks.mjs",
+        "src/doc-review.mjs",
+        "src/host-claude.mjs",
+        "src/host-copilot.mjs"
+      ]
+    }
+  ],
+  "plannedCases": [
+    {
+      "id": "T-271",
+      "selectors": [
+        {
+          "name": "T-271 an unattended session cannot change project files before Coding",
+          "parents": []
+        },
+        {
+          "name": "T-271 a change that no hook stopped has to be undone first",
+          "parents": []
+        },
+        {
+          "name": "T-271 an unattended pull request waits for the code review",
+          "parents": []
+        },
+        {
+          "name": "T-271 no rule of unattended mode stops a session in which the user decides",
+          "parents": []
+        }
+      ]
+    },
+    {
+      "id": "T-272",
+      "selectors": [
+        {
+          "name": "T-272 the framework gives the reviewer its task",
+          "parents": []
+        },
+        {
+          "name": "T-272 a reviewer without its task or with one from the agent does not count",
+          "parents": []
+        }
+      ]
+    },
+    {
+      "id": "T-273",
+      "selectors": [
+        {
+          "name": "T-273 several reviewers give one result",
+          "parents": []
+        },
+        {
+          "name": "T-273 a review does not count if a file changed meanwhile",
+          "parents": []
+        }
+      ]
+    }
+  ],
+  "applicability": [
+    {
+      "names": [
+        "T-271 an unattended session cannot change project files before Coding",
+        "T-271 a change that no hook stopped has to be undone first",
+        "T-271 an unattended pull request waits for the code review",
+        "T-271 no rule of unattended mode stops a session in which the user decides",
+        "T-272 the framework gives the reviewer its task",
+        "T-272 a reviewer without its task or with one from the agent does not count",
+        "T-273 several reviewers give one result",
+        "T-273 a review does not count if a file changed meanwhile"
+      ],
+      "platforms": [
+        "linux-x64",
+        "windows-x64",
+        "macos-arm64",
+        "macos-x64"
+      ],
+      "owner": "auto-doc-review",
+      "reason": "PR-only regression for the enforced order of an unattended session and for reviews whose task, reviewers and files the framework controls.",
+      "prerequisites": [
+        "Node >=22",
+        "Git"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "root": "T-271 an unattended session cannot change project files before Coding",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    },
+    {
+      "root": "T-271 a change that no hook stopped has to be undone first",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    },
+    {
+      "root": "T-271 an unattended pull request waits for the code review",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    },
+    {
+      "root": "T-271 no rule of unattended mode stops a session in which the user decides",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    },
+    {
+      "root": "T-272 the framework gives the reviewer its task",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    },
+    {
+      "root": "T-272 a reviewer without its task or with one from the agent does not count",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    },
+    {
+      "root": "T-273 several reviewers give one result",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    },
+    {
+      "root": "T-273 a review does not count if a file changed meanwhile",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    }
+  ]
+};
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
+import { registerArtifact } from '../src/artifacts.mjs';
+import { prepareDecision } from '../src/decisions.mjs';
+import { finalizeDocReview, prepareDocReview, readObservedReviewVerdict } from '../src/doc-review.mjs';
+import { gate } from '../src/gate.mjs';
+import { git } from '../src/git.mjs';
+import { handleHook } from '../src/hooks.mjs';
+import { claude } from '../src/host-claude.mjs';
+import { copilot } from '../src/host-copilot.mjs';
+import { artifact, captureUserInput, coding, fixture, grant } from './helpers.mjs';
+
+const TASK = 'Implement the core component and open a draft PR against main.';
+const REQUIREMENTS = '# Requirements\n\n## FR-01: Core\n\n**Definition of Done**\n\n- AC-01.1: Core works.\n';
+const PASSED = { verdict: 'Passed', findingsCount: 0, findings: [] };
+const finding = (...findings) => ({ verdict: 'ChangesRequired', findingsCount: findings.length, findings });
+
+async function session(t, startup = { unattended: true }) {
+  const f = await fixture(t, { compactPath: true, linkedWorktree: true, initialize: false });
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  await handleHook(f.store, 'sessionStart', { sessionId: f.sessionId, cwd: f.repo, source: 'startup' }, { startup });
+  await captureUserInput(f.store, { sessionId: f.sessionId, input: TASK });
+  const call = (toolName, toolArgs, extra) => ({ sessionId: f.sessionId, cwd: f.repo, toolName, toolArgs, ...extra });
+  const before = (...args) => gate(f.store, call(...args));
+  const document = (planned = false) => registerArtifact(f.store, { workItemId: f.workItemId, role: 'requirements',
+    repositoryId: 'primary', path: 'docs/requirements.md', planned });
+  return Object.assign(f, { actor, document,
+    begin: () => f.store.init({ ...actor, repositoryId: 'primary', cwd: f.repo }),
+    file: name => path.join(f.repo, name),
+    write: (name, contents = 'text\n') => fs.writeFile(path.join(f.repo, name), contents),
+    before,
+    async allows(...args) {
+      assert.notEqual((await before(...args)).permissionDecision, 'deny', JSON.stringify(args));
+      // A command that runs ends too.
+      if (args[0] === 'bash') await f.after(...args);
+    },
+    async refuses(reason, ...args) {
+      const { permissionDecision, permissionDecisionReason } = await before(...args);
+      assert.equal(permissionDecision, 'deny', JSON.stringify(args));
+      assert.match(permissionDecisionReason, reason);
+    },
+    // What the framework says to the agent after a tool.
+    after: async (toolName, toolArgs, toolResult = { resultType: 'success', textResultForLlm: '' }) =>
+      (await handleHook(f.store, 'postToolUse', call(toolName, toolArgs, { toolResult })))?.additionalContext ?? '' });
+}
+const shell = command => ['bash', { command }];
+const create = file => ['create', { path: file, file_text: 'text' }];
+
+test('T-271 an unattended session cannot change project files before Coding', async t => {
+  const f = await session(t);
+  // Before the work begins, only the framework's settings may change.
+  await f.refuses(/the work item has not begun.*core\.txt/u, ...create(f.file('core.txt')));
+  await f.allows(...create(f.file('.sdlc/config.json')));
+  await f.begin();
+  await f.refuses(/at Requirements.*until Coding begins: docs\/requirements\.md.*`planned: true`/u, ...create(f.file('docs/requirements.md')));
+  await f.document(true);
+  await f.allows(...create(f.file('docs/requirements.md')));
+  await f.refuses(/core\.txt.*report the open findings and stop/u, ...create('core.txt'));
+  await f.refuses(/core\.txt/u, 'apply_patch', '*** Begin Patch\n*** Add File: core.txt\n+text\n*** End Patch');
+  await f.refuses(/core\.txt/u, 'edit', { path: path.join(f.mainRepo, 'core.txt'), old_str: 'a', new_str: 'b' });
+  await f.allows(...create(path.join(f.root, 'notes.txt')));
+  await f.allows('view', { path: f.file('core.txt') });
+  await f.allows(...shell('npm test'));
+  // The user may still decide differently in a message.
+  await coding(f);
+  await f.allows(...create(f.file('core.txt')));
+});
+
+test('T-271 a change that no hook stopped has to be undone first', async t => {
+  const f = await session(t);
+  await f.write('before.txt');
+  await f.begin();
+  await fs.mkdir(f.file('docs'));
+  await f.write('docs/requirements.md', REQUIREMENTS);
+  await f.document();
+  assert.equal(await f.after(...shell('ls')), '', 'A file that was there before is not the work of this run');
+
+  await f.write('core.txt');
+  const early = /changed before Coding began: core\.txt\. Undo that first/u;
+  assert.match(await f.after(...shell('echo text > core.txt')), early);
+  await f.refuses(early, ...shell('npm test'));
+  await f.refuses(early, ...create(f.file('docs/requirements.md')));
+  await f.refuses(early, 'task', { agent_type: 'explore', prompt: 'Look around' });
+  for (const command of ['rm core.txt', 'git status && git restore .', 'sdlc status']) await f.allows(...shell(command));
+  await f.allows('edit', { path: f.file('core.txt'), old_str: 'a', new_str: 'b' });
+  await f.allows('update_todo', { todos: 'Undo' });
+  await assert.rejects(prepareDocReview(f.store, { ...f.actor, scope: 'per-doc', role: 'requirements' }), { code: 'PHASE', message: early });
+  await assert.rejects(prepareDecision(f.store, { ...f.actor, kind: 'approval', delegated: true,
+    effect: { transition: { from: 'requirements', to: 'test-design' } } }), { code: 'PHASE', message: early });
+  // A commit does not hide the change.
+  await f.runGit('add', 'core.txt');
+  await f.runGit('commit', '-qm', 'Too early');
+  assert.match(await f.after(...shell('git commit -qm "Too early"')), early);
+  await f.runGit('rm', '-q', 'core.txt');
+  await f.runGit('commit', '-qm', 'Undo it');
+  assert.equal(await f.after(...shell('git commit -qm "Undo it"')), '');
+  await f.allows(...shell('npm test'));
+
+  // Neither does the work of others count that a merge brings.
+  await fs.writeFile(path.join(f.mainRepo, 'theirs.txt'), 'text\n');
+  await git(f.mainRepo, ['add', '.']);
+  await git(f.mainRepo, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Work of others']);
+  await f.runGit('merge', '-q', '--no-edit', 'main');
+  assert.equal(await f.after(...shell('git merge main')), '');
+  // And a document of this work is registered, not undone.
+  await f.write('docs/limits.md');
+  assert.match(await f.after(...shell('cp x docs/limits.md')), /docs\/limits\.md.*register it/u);
+  await registerArtifact(f.store, { workItemId: f.workItemId, role: 'requirements', repositoryId: 'primary', path: 'docs/limits.md', artifactId: 'limits' });
+  assert.equal(await f.after(...shell('sdlc artifact register')), '');
+});
+
+test('T-271 an unattended pull request waits for the code review', async t => {
+  const f = await session(t);
+  await f.begin();
+  await coding(f);
+  const unreviewed = /the pull request comes after the code review/u;
+  for (const command of ['gh pr create --draft', 'git push -u origin feature/fixture && gh pr create --draft', 'az repos pr create --draft',
+    'glab mr create --draft', 'gh api repos/example/core/pulls -f title=Core']) await f.refuses(unreviewed, ...shell(command));
+  await f.refuses(unreviewed, 'mcp__github__create_pull_request', { title: 'Core', draft: true });
+  for (const command of ['git push -u origin feature/fixture', 'gh pr view 1', 'echo "gh pr create"', 'gh api repos/example/core/pulls',
+    'gh api repos/example/core/pulls/1/comments -f body=Done']) await f.allows(...shell(command));
+  await grant(f, 'override', { rules: ['candidate-review'], reason: 'The user reviews the code in the pull request' });
+  await f.allows(...shell('gh pr create --draft'));
+});
+
+test('T-271 no rule of unattended mode stops a session in which the user decides', async t => {
+  const f = await session(t, {});
+  await f.allows(...create(f.file('core.txt')));
+  await f.begin();
+  await f.write('core.txt');
+  assert.equal(await f.after(...shell('echo text > core.txt')), '');
+  await f.allows(...create(f.file('core.txt')));
+  await f.allows(...shell('npm test'));
+  await f.allows(...shell('gh pr create --draft'));
+  await f.allows('task', { agent_type: 'code-review', prompt: 'Review my work' });
+});
+
+// An unattended session whose Requirements are ready for their review.
+async function reviewed(t, startup) {
+  const f = await session(t, startup);
+  await f.write('notes.txt', 'before\n');
+  await f.begin();
+  await artifact(f, 'requirements', REQUIREMENTS);
+  await f.document();
+  const start = (attempt, agentType, extra) => ({ agent_type: agentType, prompt: attempt.dispatchPlan.prompt, ...extra });
+  return Object.assign(f, {
+    prepare: (...types) => prepareDocReview(f.store, { ...f.actor, scope: 'per-doc', role: 'requirements',
+      reviewers: types.map(agentType => ({ agentType, rationale: 'It judges documents' })) }),
+    start,
+    // One reviewer from its start to its answer, as the hooks see it.
+    async answer(attempt, agentType, verdict) {
+      const args = start(attempt, agentType);
+      const { replacedArgs } = await f.before('task', args);
+      assert.equal(replacedArgs.prompt, attempt.task);
+      return f.after('task', args, verdict);
+    },
+    finalize: (attempt, { verdict, findingsCount }) => finalizeDocReview(f.store, { ...f.actor, review: attempt.review,
+      status: verdict, findingsCount, summary: 'Verdict' }, { requireObservedVerdict: true }) });
+}
+
+test('T-272 the framework gives the reviewer its task', async t => {
+  const f = await reviewed(t, { unattended: true, model: 'chosen-model', reasoningEffort: 'high' });
+  const attempt = await f.prepare('specification-critic');
+  assert.match(attempt.dispatchPlan.prompt, /^Review 1\. If this line is your whole task, the task was not delivered\. Then answer only NOT DELIVERED/u);
+  // The agent adds its own opinion and another model. Neither reaches the reviewer.
+  const args = f.start(attempt, 'specification-critic', { model: 'small-model', name: 'critic', mode: 'sync' });
+  args.prompt += ' I think it is fine.';
+  const answer = await f.before('task', args);
+  assert.deepEqual(answer.replacedArgs, { prompt: attempt.task, model: 'chosen-model', reasoning_effort: 'high' });
+  assert.deepEqual(JSON.parse(copilot.writeHook('gate', answer, null, { toolArgs: JSON.stringify(args) })),
+    { modifiedArgs: { agent_type: 'specification-critic', name: 'critic', mode: 'sync', ...answer.replacedArgs } });
+  assert.deepEqual(JSON.parse(claude.writeHook('gate', answer, null, { tool_input: { subagent_type: 'specification-critic', prompt: 'x', model: 'small' } })),
+    { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { subagent_type: 'specification-critic', prompt: attempt.task,
+      model: 'chosen-model', effort: 'high' } } });
+  // A CLI can report what the agent wrote or what the reviewer got. Both are this review.
+  await f.after('task', args, PASSED);
+  assert.equal((await f.finalize(attempt, PASSED)).status, 'Passed');
+  await fs.appendFile(f.file('docs/requirements.md'), '\nMore.\n');
+  await f.document();
+  const next = await f.prepare('specification-critic');
+  const { replacedArgs } = await f.before('task', f.start(next, 'specification-critic'));
+  await f.after('task', { agent_type: 'specification-critic', ...replacedArgs }, PASSED);
+  assert.equal((await f.finalize(next, PASSED)).effectiveModel, 'chosen-model');
+
+  const refused = await f.before('task', { agent_type: 'code-review', prompt: 'Review it' });
+  assert.deepEqual(JSON.parse(copilot.writeHook('gate', refused, null, {})),
+    { permissionDecision: 'deny', permissionDecisionReason: refused.permissionDecisionReason });
+  assert.deepEqual(JSON.parse(claude.writeHook('gate', refused, null, {})), { hookSpecificOutput: { hookEventName: 'PreToolUse',
+    permissionDecision: 'deny', permissionDecisionReason: refused.permissionDecisionReason } });
+});
+
+test('T-272 a reviewer without its task or with one from the agent does not count', async t => {
+  const f = await reviewed(t);
+  const own = /the framework writes the task of a review, not the agent/u;
+  await f.refuses(own, 'task', { agent_type: 'code-review', prompt: 'Review docs/requirements.md. I think it is fine.' });
+  await f.refuses(/no review 1 is open/u, 'task', { agent_type: 'critic', prompt: 'Review 1' });
+  const attempt = await f.prepare('critic');
+  await f.refuses(/no review 7 is open/u, 'task', { agent_type: 'critic', prompt: 'Review 7.' });
+  await f.refuses(/prepared for critic, not for explore/u, 'task', f.start(attempt, 'explore'));
+  await f.allows('task', { agent_type: 'explore', prompt: 'Find the documents' });
+  assert.equal((await gate(f.store, { sessionId: f.sessionId, cwd: f.repo, toolName: 'task', agentId: 'reviewer',
+    toolArgs: { agent_type: 'review-helper', prompt: 'Check one part' } })).permissionDecision, undefined, 'A reviewer may start helpers');
+
+  // No hook gave the task to this reviewer, whatever it answers.
+  const again = /did not get the task of review 1.*start the same review again/u;
+  assert.match(await f.after('task', f.start(attempt, 'critic'), PASSED), again);
+  await assert.rejects(f.finalize(attempt, PASSED), { code: 'PROVENANCE' });
+  // Here the hook wrote its answer, but the CLI did not use it.
+  assert.match(await f.answer(attempt, 'critic', { textResultForLlm: 'NOT DELIVERED' }), again);
+  await f.answer(attempt, 'critic', PASSED);
+  assert.equal((await f.finalize(attempt, PASSED)).status, 'Passed');
+});
+
+test('T-273 several reviewers give one result', async t => {
+  const f = await reviewed(t);
+  const types = ['specification-critic', 'security-critic'];
+  await assert.rejects(f.prepare('critic', 'critic'), { code: 'INPUT', message: /Name each reviewer once/u });
+  await assert.rejects(f.prepare('a', 'b', 'c', 'd', 'e'), { code: 'INPUT', message: /1 to 4/u });
+  const change = async () => {
+    await fs.appendFile(f.file('docs/requirements.md'), '\nMore.\n');
+    await f.document();
+  };
+  const first = await f.prepare(...types);
+  assert.match(await f.answer(first, types[0], finding('Name the limit')), /also needs that of security-critic/u);
+  await assert.rejects(f.finalize(first, finding('Name the limit')), { code: 'PROVENANCE', message: /needs the result of security-critic/u });
+  await f.answer(first, types[1], finding('Say who may sign in', 'Say how long a key lives'));
+  const result = await f.finalize(first, { verdict: 'ChangesRequired', findingsCount: 3 });
+  assert.deepEqual((await readObservedReviewVerdict(f.store, f.workItemId, first.attemptId)).findings, ['Name the limit', 'Say who may sign in', 'Say how long a key lives']);
+  assert.deepEqual(result.reviewers.map(({ agentType }) => agentType), types);
+
+  // All of them see the same version, and one pass is not enough.
+  await change();
+  const second = await f.prepare(...types);
+  await f.answer(second, types[1], PASSED);
+  await f.answer(second, types[0], finding('Name the unit'));
+  assert.equal((await f.finalize(second, finding('Name the unit'))).status, 'ChangesRequired');
+  await change();
+  const third = await f.prepare(...types);
+  for (const type of types) await f.answer(third, type, PASSED);
+  assert.equal((await f.finalize(third, PASSED)).status, 'Passed');
+  const reviews = (await f.store.records(f.workItemId)).filter(record => record.type === 'doc-review');
+  assert.equal(new Set(reviews.map(({ sequence }) => sequence)).size, reviews.length, 'Together they are one review');
+});
+
+test('T-273 a review does not count if a file changed meanwhile', async t => {
+  const f = await reviewed(t);
+  const attempt = await f.prepare('critic');
+  const { replacedArgs } = await f.before('task', f.start(attempt, 'critic'));
+  assert.ok(replacedArgs);
+  await f.write('notes.txt', 'after\n');
+  assert.match(await f.after('task', f.start(attempt, 'critic'), PASSED), /files changed while the review ran: notes\.txt/u);
+  await assert.rejects(f.finalize(attempt, PASSED));
+  // The records of the framework change all the time.
+  const next = await f.prepare('critic');
+  await fs.mkdir(f.file('.sdlc/audit'), { recursive: true });
+  await f.write('.sdlc/audit/note.txt');
+  await f.answer(next, 'critic', PASSED);
+  assert.equal((await f.finalize(next, PASSED)).status, 'Passed');
+});

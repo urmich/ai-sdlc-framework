@@ -288,7 +288,7 @@ function steps(f, receipt, input, { configDigest = digest('fixture'), provider }
     reviews.push(`${role ?? scope}:${attempt.passKind}`);
     const verdict = blocked ? 'Blocked' : findings.length ? 'ChangesRequired' : 'Passed';
     await handleHook(f.store, 'postToolUse', { sessionId: f.sessionId, cwd: f.repo, toolName: 'task',
-      toolArgs: { agent_type: 'code-review', prompt: attempt.dispatchPlan.prompt },
+      toolArgs: { agent_type: 'code-review', prompt: attempt.task },
       toolResult: { verdict, findingsCount: findings.length, findings } });
     await meanwhile?.();
     await finalizeDocReview(f.store, { ...actor, attemptId: attempt.attemptId, status: verdict,
@@ -362,7 +362,7 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   await validate('First candidate');
   const unchanged = await review('candidate');
   assert.deepEqual(unchanged.specificationChanges, []);
-  assert.doesNotMatch(unchanged.dispatchPlan.prompt, /specificationChanges/u);
+  assert.doesNotMatch(unchanged.task, /specificationChanges/u);
   assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.status, 'Passed');
 
   // Recorded results are not a specification change. A weaker acceptance criterion is. Candidate Review compares it with
@@ -377,7 +377,7 @@ test('T-237 an unattended run reaches an authorized draft from its launch prompt
   assert.equal(change.role, 'requirements');
   assert.match(await fs.readFile(change.approvedSnapshot.path, 'utf8'), /rejects empty input/u);
   assert.doesNotMatch(await fs.readFile(change.currentSnapshot.path, 'utf8'), /rejects empty input/u);
-  assert.match(weakened.dispatchPlan.prompt, /passed their own reviews\. Check that the code and tests match/u);
+  assert.match(weakened.task, /passed their own reviews\. Check that the code and tests match/u);
 
   // Correcting only the specification resolves the finding. Registering the same bytes again does not.
   const weak = REQUIREMENTS.replace(' and rejects empty input', '');
@@ -475,7 +475,7 @@ test('T-270 the code reviewer learns which tests run later and which are not aut
     { code: 'EVIDENCE', message: /already gave a result for T-01/u });
   await recordObservedTest(f.store, { workItemId: f.workItemId, ...seen });
 
-  const { dispatchPlan: { prompt } } = await review('candidate');
+  const { task: prompt } = await review('candidate');
   assert.match(prompt, /has an implemented test with its ID at the beginning of the name/u);
   assert.ok(prompt.includes('"testsAfterReview":["T-02"]'), prompt);
   assert.ok(prompt.includes('"observedTests":[{"testId":"T-03","did":"Printed the page","saw":"Every line is there"}]'), prompt);
@@ -744,7 +744,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
     artifactId: 'coverage-diagram', repositoryId: 'primary', path: 'docs/coverage.png' });
   const planReview = await review('per-doc', 'test-plan');
-  assert.match(planReview.dispatchPlan.prompt, /an image that carries requirements, tests or design decisions/u);
+  assert.match(planReview.task, /an image that carries requirements, tests or design decisions/u);
   await advance('test-design', 'technical-design');
   await register('technical-design', DESIGN);
   await draw('Core');
@@ -845,13 +845,13 @@ test('T-261 the reviews of a work item come to an end', async t => {
   // Each document alone: the first review covers what the branch created, each further one only the last fixes.
   await register('requirements', REQUIREMENTS);
   const first = await review('per-doc', 'requirements', ['Define what empty input means']);
-  assert.match(first.dispatchPlan.prompt, /Review only what this work item created, changed or deleted/u);
-  assert.match(first.dispatchPlan.prompt, rating);
+  assert.match(first.task, /Review only what this work item created, changed or deleted/u);
+  assert.match(first.task, rating);
   const clear = `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`;
   await register('requirements', clear);
   const second = await review('per-doc', 'requirements');
-  assert.match(second.dispatchPlan.prompt, /Review only the listed findings, the changes that were made to fix them, and what these changes touch/u);
-  assert.match(second.dispatchPlan.prompt, rating);
+  assert.match(second.task, /Review only the listed findings, the changes that were made to fix them, and what these changes touch/u);
+  assert.match(second.task, rating);
   assert.deepEqual(await text(second.changes[0]), [REQUIREMENTS, clear]);
   await advance('requirements', 'test-design');
   await register('test-plan', TEST_PLAN);
@@ -865,7 +865,7 @@ test('T-261 the reviews of a work item come to an end', async t => {
   for (const round of [1, 2, 3]) {
     reviews.length = 0;
     const full = await review('final-3doc', undefined, [`Finding of round ${round}`, `Another one of round ${round}`]);
-    assert.match(full.dispatchPlan.prompt, rating);
+    assert.match(full.task, rating);
     assert.match(await next(), /^Address the current/u);
     design += `\nFix ${round}.\n`;
     await register('technical-design', design);
@@ -907,14 +907,14 @@ test('T-261 the reviews of a work item come to an end', async t => {
   };
   // An agent that fixes a finding before it records it loses neither the finding nor the fix.
   const code = await review('candidate', undefined, ['Empty input is not rejected'], undefined, () => fix('first'));
-  assert.match(code.dispatchPlan.prompt, /extensive review of what the frozen candidate created, changed or deleted, everything that depends on it, and the user flows/u);
-  assert.match(code.dispatchPlan.prompt, /blast radius, including at least callers, callees, configuration, code that shares the same data, files or settings, and the user flows that run through them/u);
-  assert.match(code.dispatchPlan.prompt, codeRating);
+  assert.match(code.task, /extensive review of what the frozen candidate created, changed or deleted, everything that depends on it, and the user flows/u);
+  assert.match(code.task, /blast radius, including at least callers, callees, configuration, code that shares the same data, files or settings, and the user flows that run through them/u);
+  assert.match(code.task, codeRating);
   for (const findings of [['The new check rejects a blank'], []]) {
     if (!findings.length) await fix('second');
     const focused = await review('candidate', undefined, findings);
     assert.deepEqual(focused.reviewedRevisions, [{ repositoryId: 'primary', revision: reviewed }]);
-    assert.doesNotMatch(focused.dispatchPlan.prompt, /Rate your review/u);
+    assert.doesNotMatch(focused.task, /Rate your review/u);
   }
   assert.deepEqual(reviews, ['candidate:full', 'candidate:focused', 'candidate:focused']);
   assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.status, 'Passed');

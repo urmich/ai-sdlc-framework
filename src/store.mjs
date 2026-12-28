@@ -228,6 +228,11 @@ async function automaticWriterSession(store, sessionId) {
   return isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId));
 }
 
+async function rememberUnattendedStart(store, metadata) {
+  const { rememberStart } = await import('./early-changes.mjs');
+  await rememberStart(store, metadata);
+}
+
 async function knownDefaultBranch(metadata, member, records) {
   const { loadConfig } = await import('./artifacts.mjs');
   const config = await loadConfig(metadata, member.repositoryId);
@@ -1081,6 +1086,7 @@ export class Store {
         if (automatic) await persistBinding(await resolveManifest());
         else await this.#withInteractiveManifestReservations(metadata, resolveManifest, persistBinding);
         await this.bindSession(sessionId, workItemId, member);
+        if (automatic) await rememberUnattendedStart(this, metadata);
         const warnings = [
           startsAgain ? 'This work item was started with another agent CLI, home or computer. Its approvals and reviews do not count here, ' +
             'so it starts again at Requirements. Its documents stay registered. Tell the user, and ask again for each approval.' : undefined,
@@ -1153,6 +1159,7 @@ export class Store {
             relocatedFrom?.repositoryId);
         }
         await this.bindSession(input.sessionId, input.workItemId, member);
+        if (automatic) await rememberUnattendedStart(this, metadata);
         return member;
       });
     }, registryLockOptions);

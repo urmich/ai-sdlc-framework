@@ -14,7 +14,9 @@ Design, Technical Design, implementation, testing, and candidate review.
 The framework is a helper mechanism, intended to make the user's work more
 effective and productive. It is not the ultimate authority on how an SDLC must be
 managed: the user can explicitly override any of its guardrails under FR-006,
-and framework hooks remain advisory under FR-045.
+and framework hooks remain advisory under FR-045 while the user approves each step.
+In unattended mode they enforce the order of the stages
+([FR-238](../auto-doc-review/requirements.md#fr-238-enforce-the-order-of-an-unattended-run)).
 
 This document specifies the required behavior of the framework. It does not
 select its implementation technology or authorize implementation.
@@ -1850,12 +1852,16 @@ lifecycle, but an explicit user direction may override them. Other actions may
 remain untrusted or unmanaged by the framework, but the framework hook does not
 veto them; actual enforcement belongs to Copilot permissions, the operating
 system, sandbox, filesystem, network, identity and access management, repository/provider policy, and
-environment authorization.
+environment authorization. This requirement applies to every session in which the
+user approves the steps. For unattended sessions
+[FR-238](../auto-doc-review/requirements.md#fr-238-enforce-the-order-of-an-unattended-run)
+takes its place.
 
 **Definition of Done**
 
 - AC-045.1: The installed `preToolUse` hook never emits `deny` or `ask` because
-  of a framework evaluation. It returns an empty decision so every request
+  of a framework evaluation, except in an unattended session under FR-238. It returns
+  an empty decision so every request
   reaches the normal Copilot and host permission flow. Lifecycle-stage findings
   may additionally emit a concise advisory.
 - AC-045.12: The same stage advisory is shown at most once per session/rule set.

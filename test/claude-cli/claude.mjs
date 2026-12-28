@@ -14,6 +14,9 @@ export async function createWorkspace(tools) {
   const workspace = await createCliWorkspace(tools,
     { directory: '.claude', variable: 'CLAUDE_CONFIG_DIR', installOptions: ['--host', 'claude'] });
   const { root, cliHome, repository } = workspace;
+  await fs.mkdir(path.join(cliHome, 'agents'));
+  await fs.writeFile(path.join(cliHome, 'agents', 'code-reviewer.md'),
+    '---\nname: code-reviewer\ndescription: Judges code and technical documents\n---\nYou judge code and technical documents.\n');
   const binary = path.join(tools.modules, '@anthropic-ai', `claude-code-${process.platform}-${process.arch}`,
     process.platform === 'win32' ? 'claude.exe' : 'claude');
   const log = path.join(root, 'debug.log');

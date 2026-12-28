@@ -219,7 +219,7 @@ async function reviewFixture(t, command = '/sdlc-unattended') {
   f.prepare = (extra = {}) => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements',
     reviewer: { agentType: 'code-reviewer', rationale: 'Reads the frozen snapshot' }, ...extra });
   f.input = (attempt, extra) => ({ description: 'Independent review', subagent_type: 'code-reviewer',
-    prompt: attempt.dispatchPlan.prompt, ...extra });
+    prompt: attempt.task, ...extra });
   // What the agent leaves out about the model, the framework fills in.
   f.finalize = (attempt, { status: outcome = 'Passed', findingsCount = 0, model, effort, ...extra } = {}, options) =>
     finalizeDocReview(f.store, { ...actor, attemptId: attempt.attemptId, status: outcome, findingsCount, summary: 'Verdict',

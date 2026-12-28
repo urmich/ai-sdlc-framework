@@ -101,9 +101,14 @@ not decide the mode, and nothing that happens later in the session changes it.
 | **R4 Cross-document** (`final-3doc`) | After R3 passes | The three documents agree, with no gaps or conflicts between them | Coding |
 | **R5 Code** | After the committed code passes its local tests | Changed code and everything it can affect, and whether it matches any document that changed during Coding | Testing the running code, then the draft PR |
 
-Each review uses a separate reviewer agent, never the one that wrote the work. The
-framework accepts a verdict only if it saw that reviewer's answer for exactly the
-files under review.
+Each review uses a separate reviewer agent, never the one that wrote the work. If the work
+touches an area that needs special knowledge, such as security, several reviewers judge it at the
+same time. The framework gives each reviewer its task itself, and accepts a verdict only if it saw
+that reviewer's answer for exactly the files under review.
+
+**The framework enforces this order.** It refuses a change of your project files before Coding, and
+a pull request before the code review. If a file changed too early anyway, the agent has to undo
+that first. In a session in which you approve each step, you can change the order at any time.
 
 **When a review finds problems,** the agent fixes them and asks for a *focused* review of
 the fixes and what they touch, until a review finds nothing. Then:
@@ -316,7 +321,11 @@ follow that pull request afterwards.
 - **Continue yourself:** start an ordinary session and ask the agent to resume. You approve
   the remaining steps.
 
-Finished work, results and open findings are kept in both cases.
+Finished work, results and open findings are kept in both cases. If you allowed commits, each
+finished step is also a commit on the branch of the run, and on the remote if you allowed the push.
+
+A run that cannot finish its reviews, or whose budget is nearly used, stops in this way too. It
+does not go on without the reviews.
 
 ### Take over the draft
 

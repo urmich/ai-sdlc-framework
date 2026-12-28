@@ -545,19 +545,21 @@ manifests.
 In unattended mode separate reviewer agents take the place of your approvals.
 `doc-review` is for documents and `candidate-review` for code. Both work the same way:
 
-1. **`prepare`** freezes the input and returns a `dispatchPlan`.
-2. The agent starts the reviewer with `dispatchPlan.prompt` exactly as returned.
-3. The hook sees the reviewer's answer.
-4. **`finalize`** records the verdict, if it matches that answer. A pass counts only for files
+1. **`prepare`** freezes the input and returns the number of the review as `review`, the
+   `reviewers`, and a short text in `start`.
+2. The agent starts each reviewer with the text in `start`. The hook replaces it with the
+   complete task, the model and the effort, so what you see in the call is only the short text.
+3. The hook sees the answers of the reviewers.
+4. **`finalize`** records the verdict, if it matches these answers. A pass counts only for files
    that have not changed. Findings also count if the agent has already started to fix them.
 
 **`status`** shows the latest reviews and any open attempt.
 
 | Command | Input |
 | --- | --- |
-| `doc-review prepare` | `{workItemId,sessionId,scope,role?,parentSessionModel?,reviewer?}`. `scope` is `per-doc` with a `role`, or `final-3doc`. Also as `--scope` and `--role`. |
-| `candidate-review prepare` | `{workItemId,sessionId,reviewer,parentSessionModel?}` |
-| `doc-review finalize`, `candidate-review finalize` | `{workItemId,sessionId,attemptId,status,findingsCount,summary,effectiveModel?,effectiveReasoningEffort?,modelConfirmed?,fallbackUsed?,fallbackCategory?,fallbackReason?}` |
+| `doc-review prepare` | `{workItemId,sessionId,scope,role?,parentSessionModel?,reviewers?}`. `scope` is `per-doc` with a `role`, or `final-3doc`. Also as `--scope` and `--role`. |
+| `candidate-review prepare` | `{workItemId,sessionId,reviewers,parentSessionModel?}` |
+| `doc-review finalize`, `candidate-review finalize` | `{workItemId,sessionId,review,status,findingsCount,summary,effectiveModel?,effectiveReasoningEffort?,modelConfirmed?,fallbackUsed?,fallbackCategory?,fallbackReason?}` |
 | `doc-review status`, `candidate-review status` | `{workItemId,sessionId?}` |
 
 **When `prepare` is allowed**
@@ -572,20 +574,26 @@ In unattended mode separate reviewer agents take the place of your approvals.
 Anything else returns `PHASE` or `EVIDENCE` and names what is missing. Results that the
 framework writes into the Test Plan do not count as a change.
 
-**Reviewer.** `reviewer` is `{agentType,rationale}`: a separate agent that suits the
-review, can read the files and returns its result. `dispatchPlan` names the model in
-`dispatchModel` and the effort in `dispatchReasoningEffort`. They are the ones that the user chose
-with an [option](#unattended-mode), otherwise those of the session. The agent passes both to the
-tool that starts the reviewer. A value is null only if the framework does not know it.
+**Reviewers.** `reviewers` is a list of 1 to 4 `{agentType,rationale}`: separate agents that suit
+the review, can read the files and return their result. `reviewer` with one of them works too.
+Several reviewers judge the same version at the same time and count as one review. Their findings
+form one list, and the review passes only if every one passes.
+
+The model and the effort are the ones that the user chose with an [option](#unattended-mode),
+otherwise those of the session. `prepare` shows them as `dispatchModel` and
+`dispatchReasoningEffort`. A value is null only if the framework does not know it.
 
 <!-- for copilot -->
-In GitHub Copilot CLI that is the `task` tool with `agent_type`, `model` and
-`reasoning_effort`.
+In GitHub Copilot CLI the reviewers start with the `task` tool and its `agent_type`.
 <!-- end -->
 
 <!-- for claude -->
-In the Claude Code CLI that is the `Agent` tool with `subagent_type`, `model` and `effort`.
+In the Claude Code CLI the reviewers start with the `Agent` tool and its `subagent_type`.
 <!-- end -->
+
+**What does not count.** A review whose task the agent wrote is refused. If a project file changes
+while a review runs, its result does not count. If a reviewer answers `NOT DELIVERED`, it did not
+get its task, and the agent starts the same review again.
 
 **Focused and full.** `prepare` decides what a review covers and returns it as
 `passKind`. A focused review is repeated until it has no findings.
@@ -626,10 +634,10 @@ was left out, the next review covers the full scope again.
 - `effectiveModel` is the model of the review, and `actualModel` the full name of the one that ran,
   if the agent CLI reported it. If another model ran than planned, both name that one.
   `session-default` means that the agent CLI did not say it.
-- If the CLI refused the model or effort, repeat the same attempt as the hook or `resume` says. The
+- If the CLI refused the model or effort, start the same review again as the hook or `resume` says. The
   record gives the reason in `fallbackReason` and `fallbackCategory`: `model-unavailable`,
   `effort-unavailable`, `invalid-config` or `runtime-fallback`.
-- If the agent started a reviewer with another type, model, effort or prompt than the plan, its
+- If the agent started a reviewer in another way than `prepare` says, its
   answer does not count. The hook says what differed, and so does `finalize`.
 
 A passed code review completes the review step. It gives no permission to publish.
@@ -910,14 +918,26 @@ them. The fields follow the
 | --- | --- |
 | `sessionStart` | Decides the [mode](#unattended-mode) and gives the agent the state of its work |
 | `userPromptSubmitted` | Captures the message as a receipt |
-| `preToolUse` (`gate`) | Links a tool call to a prepared operation or review |
-| `postToolUse`, `postToolUseFailure` | Records the results of reviewers and operations |
+| `preToolUse` (`gate`) | Links a tool call to a prepared operation or review. In unattended mode it also gives reviewers their task and [enforces the order of the stages](#enforced-order). |
+| `postToolUse`, `postToolUseFailure` | Records the results of reviewers and operations. In unattended mode it also compares the project files. |
 | `preCompact`, `agentStop`, `sessionEnd` | Keeps the state for the next session |
 
-**The gate is advisory.** It gives credit to actions that it recognizes and blocks
-nothing. An unknown command, an error or a timeout falls through to the normal
-permissions of your agent CLI. The hooks and the local records are not a security
+**The gate is advisory when you approve each step.** It gives credit to actions that it
+recognizes and blocks nothing. An unknown command, an error or a timeout falls through to the
+normal permissions of your agent CLI, in every mode. The hooks and the local records are not a security
 boundary against a program that can write to your files.
+
+### Enforced order
+
+In [unattended mode](#unattended-mode) the hook refuses a step that comes too early and tells the
+agent why:
+
+| Too early | Until |
+| --- | --- |
+| A change of a project file. The registered documents of the work, `.sdlc/config.json` and files outside the project can change. | Coding begins |
+| Every other step, after a project file changed too early in any way | The change is undone |
+| `candidate-review prepare` | The local tests have passed |
+| A pull request | The code review has passed |
 
 ### Unattended mode
 

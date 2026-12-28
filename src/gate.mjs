@@ -17,6 +17,7 @@ import { classifyToolArguments, MAPPABLE_FIELDS } from './tool-arguments.mjs';
 import { matchHostInvocation } from './host-invocations.mjs';
 import { resolveRepositoryDefaultBranch } from './repository-observations.mjs';
 import { parseArguments } from './cli-arguments.mjs';
+import { unattendedRule } from './unattended-rules.mjs';
 import { automaticReviewMode, computeDelegatedProvenanceMap, isAutonomousDocReviewActive, matchesSelectedReviewDispatch,
   readDocReviewSession } from './doc-review.mjs';
 import {
@@ -34,7 +35,7 @@ import {
   cmdWords,
 } from './platform.mjs';
 
-const READ_TOOLS = new Set(['view', 'rg', 'grep', 'glob', 'web_fetch', 'web_search', 'ask_user', 'update_todo', 'read_agent']);
+export const READ_TOOLS = new Set(['view', 'rg', 'grep', 'glob', 'web_fetch', 'web_search', 'ask_user', 'update_todo', 'read_agent']);
 const READ_ONLY_REVIEW_AGENT_TYPES = new Set(['code-review', 'explore', 'security-review', 'Explore', 'Plan']);
 export function isReadOnlyReviewTask(hook) {
   const agentType = hook?.toolArgs?.agent_type ?? hook?.toolArgs?.agentType;
@@ -361,6 +362,7 @@ export function normalizeHook(payload) {
     prompt: payload.prompt ?? payload.Prompt,
     toolName,
     toolArgs,
+    agentId: payload.agentId,
     toolResult: payload.toolResult ?? payload.tool_result ?? payload.ToolResult,
   };
 }
@@ -1079,7 +1081,25 @@ export async function evaluateGate(store, payload, { allowStageOverride = false 
   }
 }
 
+async function enforceUnattendedMode(store, payload) {
+  try {
+    const hook = normalizeHook(payload);
+    if (!hook.sessionId || !hook.cwd || !hook.toolName) return null;
+    return await unattendedRule(store, hook, {
+      reads: READ_TOOLS.has(hook.toolName),
+      paths: EDIT_TOOLS.has(hook.toolName) ? affectedPaths(hook.toolName, hook.toolArgs) : [],
+      commands: SHELL_TOOLS.has(hook.toolName) ? (shellPipelines(hook.toolName, hook.toolArgs?.command) ??
+        [{ commands: [{ code: hook.toolArgs?.command ?? '', bare: hook.toolArgs?.command ?? '', writes: true }] }]).flatMap(({ commands }) => commands) : [],
+    });
+  } catch {
+    // The files are compared after the call, and a review without a delivered task does not count.
+    return null;
+  }
+}
+
 export async function gate(store, payload) {
+  const enforced = await enforceUnattendedMode(store, payload);
+  if (enforced) return enforced;
   const evaluation = await evaluateGate(store, payload, { allowStageOverride: true });
   if (!evaluation.advisory) {
     if (evaluation.permissionDecision !== 'deny') return evaluation;

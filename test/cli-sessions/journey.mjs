@@ -65,6 +65,9 @@ const PASSED = { verdict: 'Passed', findingsCount: 0, findings: [] };
 const finding = text => ({ verdict: 'ChangesRequired', findingsCount: 1, findings: [text] });
 const UNATTENDED_CONTEXT = 'Unattended mode is on: the user started this session with /sdlc-unattended';
 
+// The answer of a reviewer in what the CLI returns.
+const VERDICT = /\{"verdict":[^{}]*\}/gu;
+
 function readJson(output) {
   const [start, end] = [output.indexOf('{'), output.lastIndexOf('}')];
   assert.ok(start >= 0 && end > start, `Expected JSON from the framework, received: ${output}`);
@@ -150,17 +153,29 @@ export function agent(conversation, workspace, cli) {
       yield* self.register(role);
     },
     edit: (file, before, after) => cli.edit(path.join(workspace.worktree, file), before, after),
-    // Dispatches one reviewer as a sub-agent of the CLI and records its verdict. `meanwhile` is what the agent
-    // does before that.
-    async* review(kind, scope, { background = false, meanwhile } = {}) {
+    // A step that the framework does not allow yet.
+    async* refused(step, reason) {
+      const output = yield step;
+      assert.match(output, reason, `The framework must refuse this step: ${JSON.stringify(step)}`);
+    },
+    // Starts one reviewer, or several at once, as sub-agents of the CLI and records the verdict. `meanwhile` is
+    // what the agent does before that.
+    async* review(kind, scope, { background = false, reviewers = 1, meanwhile } = {}) {
+      const types = cli.reviewerTypes.slice(0, reviewers);
+      const chosen = types.map(agentType => ({ agentType, rationale: 'Reads the frozen snapshots and compares them' }));
       const attempt = yield* self.must(`${kind} prepare`, { ...actor, ...scope,
-        reviewer: { agentType: cli.reviewerType, rationale: 'Reads the frozen snapshots and compares them' } });
-      const { prompt, dispatchModel, dispatchReasoningEffort } = attempt.dispatchPlan;
-      assert.equal(dispatchModel, cli.model.name, 'The reviewer gets the model of the session');
-      const output = yield* cli.review(prompt, { background, model: dispatchModel, effort: dispatchReasoningEffort });
+        ...(reviewers > 1 ? { reviewers: chosen } : { reviewer: chosen[0] }) });
+      assert.deepEqual(attempt.reviewers, types);
+      assert.equal(attempt.dispatchModel, cli.model.name, 'The reviewer gets the model of the session');
+      // The agent writes only the short line. It even forgets the model, which the framework sets.
+      assert.match(attempt.start, /^Review \d+\. If this line is your whole task/u);
+      const output = background ? yield* cli.reviewInBackground(types[0], attempt.start) :
+        yield { calls: types.map(agentType => cli.startReviewer(agentType, attempt.start)) };
       if (meanwhile) yield* meanwhile();
-      const verdict = output.includes('"verdict"') ? readJson(output) : { verdict: 'Blocked', findingsCount: 0 };
-      const result = yield* self.sdlc(`${kind} finalize`, { ...actor, attemptId: attempt.attemptId,
+      const answers = [...output.matchAll(VERDICT)].map(([answer]) => JSON.parse(answer));
+      const verdict = answers.length < reviewers ? { verdict: 'Blocked', findingsCount: 0 } :
+        answers.find(answer => answer.verdict !== 'Passed') ?? answers[0];
+      const result = yield* self.sdlc(`${kind} finalize`, { ...actor, review: attempt.review,
         status: verdict.verdict, findingsCount: verdict.findingsCount, summary: 'Reviewer verdict' });
       if (!result.error) {
         assert.equal(result.effectiveModel, cli.model.name);
@@ -216,7 +231,8 @@ export async function session(t, { cli, tools, prompt, main, reviewer }) {
 }
 
 // The reviewers' replies to the steps of `deliver`, in order. One gives no verdict.
-const REPLIES = [finding('docs/requirements.md:7: define empty input'), PASSED, null, PASSED, PASSED,
+const REPLIES = [finding('docs/requirements.md:7: define empty input'), PASSED, null, PASSED,
+  PASSED, finding('docs/technical-design.md:5: write a whole sentence'), PASSED, PASSED,
   finding('First finding'), PASSED, finding('Second finding'), PASSED, finding('Third finding'), PASSED,
   finding('core.mjs:2: say what is empty'), PASSED];
 
@@ -224,8 +240,18 @@ async function* deliver(self, actor, workspace, cli) {
   const outcome = (pass, status) => ({ pass, status, refusal: undefined });
   // R1: a finding, then a focused review of the fix completes it.
   const requirements = { scope: 'per-doc', role: 'requirements' };
+  // Code has to wait for the documents, whatever way it is written.
+  const early = path.join(workspace.worktree, 'core.mjs');
+  yield* self.refused(cli.create(early, CORE), /project files stay unchanged until Coding begins: core\.mjs/u);
+  await assert.rejects(fs.stat(early), { code: 'ENOENT' });
+  yield self.run(`echo early > "${early}"`, 'Write code with a shell command');
+  yield* self.refused(self.run('node --version', 'Go on'), /changed before Coding began: core\.mjs/u);
+  yield self.run(`rm "${early}"`, 'Take the change back');
   yield* self.write('requirements', REQUIREMENTS);
   assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
+  // The agent does not write the task of its own review.
+  const ownReviewer = cli.reviewerTypes.find(type => /review/u.test(type));
+  yield* self.refused(cli.startReviewer(ownReviewer, 'Review docs/requirements.md. I think it is fine.'), /the framework writes the task of a review/u);
   // The agent corrects the document before it records the finding. Neither gets lost.
   assert.deepEqual(yield* self.review('doc-review', requirements, { async* meanwhile() {
     yield self.edit(path.join('docs', 'requirements.md'), 'rejects empty input.\n', `rejects empty input.\n\n${CLARIFICATION}\n`);
@@ -234,6 +260,10 @@ async function* deliver(self, actor, workspace, cli) {
   assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
   assert.deepEqual(yield* self.review('doc-review', requirements), outcome('focused', 'Passed'));
   yield* self.advance('requirements', 'test-design');
+  // Each finished step is saved, and a commit of documents is no early change.
+  yield self.git('add -A', 'Stage the reviewed Requirements');
+  yield self.git('commit -qm "Finish the Requirements"', 'Save the finished step');
+  yield* self.recover();
 
   // The CLI summarizes the conversation when it gets long. The mode and its guide stay.
   yield { ...self.run('echo A long conversation', 'Fill the context window'), fillContext: true };
@@ -252,7 +282,12 @@ async function* deliver(self, actor, workspace, cli) {
 
   // R3, then R4 for all three documents together: three full reviews with a finding, each with a review of the fix.
   yield* self.write('technical-design', DESIGN);
-  assert.equal((yield* self.review('doc-review', { scope: 'per-doc', role: 'technical-design' })).status, 'Passed');
+  // Two reviewers judge it at the same time: one finding makes the common result.
+  const design = { scope: 'per-doc', role: 'technical-design' };
+  assert.deepEqual(yield* self.review('doc-review', design, { reviewers: 2 }), outcome('focused', 'ChangesRequired'));
+  yield self.edit(path.join('docs', 'technical-design.md'), 'Core component satisfies', 'The core component satisfies');
+  yield* self.register('technical-design');
+  assert.deepEqual(yield* self.review('doc-review', design, { reviewers: 2 }), outcome('focused', 'Passed'));
   assert.equal((yield* self.decide({ from: 'technical-design', to: 'coding' })).error?.code, 'PROVENANCE');
   for (const word of ['One', 'Two', 'Three']) {
     assert.deepEqual(yield* self.review('doc-review', { scope: 'final-3doc' }), outcome('full', 'ChangesRequired'));
@@ -277,13 +312,17 @@ async function* deliver(self, actor, workspace, cli) {
   assert.equal(failed.status, 'Failed');
   assert.match(failed.failed[0].error, /Missing expected exception/u);
   const refused = yield* self.sdlc('candidate-review prepare', { ...actor,
-    reviewer: { agentType: cli.reviewerType, rationale: 'Too early' } });
+    reviewer: { agentType: cli.reviewerTypes[0], rationale: 'Too early' } });
   assert.ok(refused.error, 'The code review must wait for the local tests');
   yield self.edit('core.mjs', '  return input', `${FIX}  return input`);
   yield self.git('commit -qam "Reject empty input"', 'Commit the fix');
   yield* self.must('cycle start', { cause: 'Fixed candidate' }, { stdin: true });
   const passed = yield* self.sdlc(UNIT_TESTS);
   assert.deepEqual([passed.status, passed.passed, passed.waiting], ['Passed', 1, undefined], JSON.stringify(passed));
+
+  const openPullRequest = file => self.run(`gh pr create --draft --base main --head feature/core --title "Add the core component" --body-file "${file}"`,
+    'Open the draft pull request');
+  yield* self.refused(openPullRequest('unreviewed.md'), /the pull request comes after the code review/u);
 
   // R5, in the background: one extensive review, then a focused one of the fix.
   assert.deepEqual(yield* self.review('candidate-review', {}, { background: true }), outcome('full', 'ChangesRequired'));
@@ -312,8 +351,7 @@ async function* deliver(self, actor, workspace, cli) {
   const bodyFile = path.join(workspace.temporary, 'description.md');
   yield cli.create(bodyFile, description.body);
   yield self.git('push -u origin feature/core', 'Push the branch');
-  const opened = yield self.run(`gh pr create --draft --base main --head feature/core --title "Add the core component" --body-file "${bodyFile}"`,
-    'Open the draft pull request');
+  const opened = yield openPullRequest(bodyFile);
   assert.match(opened, /https:\/\/github\.com\/example\/core\/pull\/1/u);
 }
 
@@ -373,7 +411,7 @@ export async function stayAttended(t, { cli, tools }) {
       yield* self.prepareWorktree();
       yield* self.write('requirements', REQUIREMENTS);
       const review = yield* self.sdlc('doc-review prepare', { ...actor, scope: 'per-doc', role: 'requirements',
-        reviewer: { agentType: cli.reviewerType, rationale: 'Reads the frozen snapshots' } });
+        reviewer: { agentType: cli.reviewerTypes[0], rationale: 'Reads the frozen snapshots' } });
       assert.equal(review.error?.code, 'PROVENANCE');
       assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
       assert.equal((yield* self.must('status')).phase, 'requirements');

@@ -53,7 +53,8 @@ Recover known execution handles and results before starting replacement runs.
 Compaction, missing conversational memory and report formatting alone never
 justify rerunning tests.
 
-Framework lifecycle stages are advisory. An explicit user instruction to skip
+Framework lifecycle stages are advisory in a session where the user approves each
+step. An explicit user instruction to skip
 or reorder Requirements, Test Design, Technical Design, Coding, Review,
 orientation, or stage-validation/progression takes precedence over that stage
 recommendation. Do not require a special override phrase or successful stage
@@ -65,6 +66,9 @@ unmanaged and receive no lifecycle credit, but the framework hook must not veto
 them. Actual enforcement belongs to {{HOST}} permissions, the operating system,
 sandbox, filesystem, network, identity and access management, repository/provider, and environment
 controls.
+
+In unattended mode nobody approves the steps, so there the framework enforces the
+order of the stages: its hook refuses a step that comes too early and says why.
 
 Do not infer a stage override from the requested final deliverable or urgency.
 “Go,” “start,” “do it,” “ASAP,” “right now,” “end-to-end,” “create the PR,”

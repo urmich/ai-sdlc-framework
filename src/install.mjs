@@ -25,7 +25,7 @@ const REQUIRED_INSTALLED_FILES = [
     'planned-tests', 'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
     'validation', 'validation-catalog', 'validation-evidence', 'validation-readiness',
-    'validation-report', 'test-results', 'runtime-validation', 'unattended'].map(name => `sdlc/src/${name}.mjs`),
+    'validation-report', 'test-results', 'runtime-validation', 'review-task', 'early-changes', 'unattended-rules', 'unattended'].map(name => `sdlc/src/${name}.mjs`),
   'sdlc/src/github.mjs',
   ...['connection', 'execution-adapter', 'host', 'repository', 'schemas',
     'store-bridge', 'transport']
@@ -786,7 +786,7 @@ async function doctorOperation(store) {
     adapter: { contract: host.hookContract,
       events: HOOK_EVENTS, commandExecution: 'exec + args (no shell)', structuredAskUser: host.questionContract,
       liveCliVersion: `unverified: fixture conformance is not a smoke test of the running ${host.name} version`,
-      preToolUse: 'lifecycle-stage findings are one-time advisories; other findings are unmanaged; all framework results fall through',
+      preToolUse: 'lifecycle-stage findings are one-time advisories; other findings are unmanaged; only unattended mode refuses steps that come too early',
       shells: {
         bash: 'supported conservative literal subset',
         powershell: 'supported conservative literal subset; native Windows verification remains host-specific',

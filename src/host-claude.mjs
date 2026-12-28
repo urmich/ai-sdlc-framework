@@ -60,6 +60,12 @@ function claudeToolArguments(name, input) {
   return input.notebook_path === undefined ? input : { ...input, path: input.notebook_path };
 }
 
+// The input of the Agent tool with the task from the framework, and the model and effort that belong to it.
+function claudeAgentInput(input, { prompt, model, reasoning_effort: effort }) {
+  const { model: ignoredModel, effort: ignoredEffort, ...rest } = fields(input);
+  return { ...rest, prompt, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
 function claudeAgentResult(input, response) {
   const { status, agentId, agentType, resolvedModel, content } = fields(response);
   const model = reportedModel(input.model, resolvedModel);
@@ -109,7 +115,8 @@ function readClaudeHook(event, payload) {
       // Claude Code names the model with every tool call. That of a sub-agent is its own.
       ...(agentId === undefined && typeof payload.model === 'string' ?
         { sessionModel: { model: payload.model, effort: fields(payload.effort).level } } : {}),
-      payload: { ...base, toolName, toolArgs: claudeToolArguments(toolName, input),
+      payload: { ...base, ...(event === 'gate' && agentId !== undefined ? { agentId } : {}),
+        toolName, toolArgs: claudeToolArguments(toolName, input),
       ...(toolResult ? { toolResult } : {}),
       ...(payload.error === undefined ? {} : { error: failureText(payload.error) }) } };
   }
@@ -160,9 +167,8 @@ then ask for that stage's approval as usual.
 `,
     QUESTION_RULE: `Do not ask with
 \`AskUserQuestion\`: its answers do not count.`,
-    REVIEWER_NOTE: `   Start the reviewer with the \`Agent\` tool. Pass the agent type as
-   \`subagent_type\`, \`dispatchModel\` as \`model\` and \`dispatchReasoningEffort\` as
-   \`effort\`. Set \`run_in_background\` to \`false\`. If the reviewer
+    REVIEWER_NOTE: `   Use the \`Agent\` tool, one call for each reviewer in the same message. Pass the
+   agent type as \`subagent_type\` and set \`run_in_background\` to \`false\`. If a reviewer
    runs in the background anyway, wait for its task notification.
 `,
     END_TURN: 'end your turn',
@@ -175,7 +181,10 @@ then ask for that stage's approval as usual.
   isOwnMessage: () => false,
   isOwnAnswer: () => false,
   readHook: readClaudeHook,
-  writeHook(event, result, advisory) {
+  writeHook(event, result, advisory, { tool_input: input } = {}) {
+    const decision = result.enforced ? { permissionDecision: result.permissionDecision, permissionDecisionReason: result.permissionDecisionReason } :
+      result.replacedArgs ? { updatedInput: claudeAgentInput(input, result.replacedArgs) } : null;
+    if (decision) return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...decision } });
     const context = event === 'gate' ? null : result.additionalContext;
     return JSON.stringify({ ...(event === 'gate' && advisory ? { systemMessage: advisory } : {}),
       ...(context && CLAUDE_CONTEXT_EVENTS.has(event) ?

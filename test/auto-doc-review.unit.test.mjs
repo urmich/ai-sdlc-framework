@@ -535,7 +535,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   });
   await resume(f.store, { ...actor, cwd: f.repo });
   const omittedEffort = await prepareReview();
-  const { dispatchModel, dispatchReasoningEffort, fallbackReason, prompt } = omittedEffort.dispatchPlan;
+  const { task: prompt, dispatchPlan: { dispatchModel, dispatchReasoningEffort, fallbackReason } } = omittedEffort;
   assert.equal(dispatchReasoningEffort, null);
   assert.equal(fallbackReason, 'invalid reviewer model');
   assert.equal(await completeWithFakeHost({ agent_type: reviewer.agentType, prompt,
@@ -555,7 +555,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   });
   await resume(f.store, { ...actor, cwd: f.repo });
   const sameModel = await prepareReview();
-  const toolArgs = { agent_type: reviewer.agentType, prompt: sameModel.dispatchPlan.prompt };
+  const toolArgs = { agent_type: reviewer.agentType, prompt: sameModel.task };
   const originalArgs = { ...toolArgs, model: parentModel, reasoning_effort: 'max' };
   const fail = (args, error) => handleHook(f.store, 'postToolUseFailure', {
     ...dispatch, toolArgs: args, error,
@@ -615,7 +615,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
 
   const retryWithoutRejectedModel = async () => {
     const prep = await prepareReview();
-    const args = { ...toolArgs, prompt: prep.dispatchPlan.prompt };
+    const args = { ...toolArgs, prompt: prep.task };
     assert.match((await fail({ ...args, model: parentModel, reasoning_effort: 'max' }, rejection)).additionalContext,
       /model-unavailable.*no model override, no reasoning_effort override/u);
     return { prep, args };
@@ -752,12 +752,12 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   }
   const explicitReview = await prepareReview();
   synchronous.inlineWithoutIdOverrideMismatch = await synchronousOutcome(
-    explicitReview, { ...originalArgs, prompt: explicitReview.dispatchPlan.prompt },
+    explicitReview, { ...originalArgs, prompt: explicitReview.task },
     { ...cleanVerdict, status: 'completed', model: hostDefaultModel },
   );
   const backgroundReview = await prepareReview();
   synchronous.backgroundWithoutIdOverrideMismatch = await synchronousOutcome(
-    backgroundReview, { ...originalArgs, prompt: backgroundReview.dispatchPlan.prompt, mode: 'background' },
+    backgroundReview, { ...originalArgs, prompt: backgroundReview.task, mode: 'background' },
     { ...cleanVerdict, status: 'completed', model: hostDefaultModel },
   );
   const confirmedCompletion = { status: 'Passed', model: hostDefaultModel, confirmed: true, confirmedByHost: true };
@@ -870,7 +870,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     const prep = await prepareReview();
     const agentId = `fixture-${name}`;
     await handleHook(f.store, 'postToolUse', { ...dispatch,
-      toolArgs: { ...originalArgs, prompt: prep.dispatchPlan.prompt, mode: 'background' },
+      toolArgs: { ...originalArgs, prompt: prep.task, mode: 'background' },
       toolResult: { agentId, status: 'running' },
     });
     const request = { ...context, toolName: 'read_agent', toolArgs: { agent_id: agentId } };
@@ -899,7 +899,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   const multipartReview = await prepareReview();
   const multipartAgent = 'fixture-serialized-multipart';
   await handleHook(f.store, 'postToolUse', { ...dispatch,
-    toolArgs: { ...originalArgs, prompt: multipartReview.dispatchPlan.prompt, mode: 'background' },
+    toolArgs: { ...originalArgs, prompt: multipartReview.task, mode: 'background' },
     toolResult: { agentId: multipartAgent, status: 'running' },
   });
   const multipartRequest = { ...context, toolName: 'read_agent', toolArgs: { agent_id: multipartAgent } };
@@ -941,13 +941,13 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   ]) {
     const prep = await prepareReview();
     const reply = await handleHook(f.store, 'postToolUseFailure', {
-      ...dispatch, toolArgs: { ...originalArgs, prompt: prep.dispatchPlan.prompt },
+      ...dispatch, toolArgs: { ...originalArgs, prompt: prep.task },
       toolResult: { ...cleanVerdict, status, model }, error: rejection,
     });
     const record = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
     callbackOutcomes[name] = {
       state: record.state, fallback: Boolean(record.fallbackDispatched),
-      retry: /Retry this attempt once/u.test(reply.additionalContext ?? ''),
+      retry: /Start the same review once more/u.test(reply.additionalContext ?? ''),
     };
   }
   for (const [name, failed, model, serialized = false] of [
@@ -965,13 +965,13 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     };
     const event = serialized && failed ? 'postToolUseFailure' : 'postToolUse';
     const reply = await handleHook(f.store, event, {
-      ...dispatch, toolArgs: { ...originalArgs, prompt: prep.dispatchPlan.prompt },
+      ...dispatch, toolArgs: { ...originalArgs, prompt: prep.task },
       toolResult: serialized ? JSON.stringify(toolResult) : toolResult,
     });
     const record = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
     callbackOutcomes[name] = {
       state: record.state, fallback: Boolean(record.fallbackDispatched),
-      retry: /Retry this attempt once/u.test(reply.additionalContext ?? ''),
+      retry: /Start the same review once more/u.test(reply.additionalContext ?? ''),
     };
   }
   const ackReview = await prepareReview();
@@ -987,7 +987,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     const toolError = mixedAlias ?
       { findingsCount: 0, cause: JSON.stringify({ findingsCount: 0, detail }) } : { cause: detail };
     const reply = await handleHook(f.store, 'postToolUse', {
-      ...dispatch, toolArgs: { ...originalArgs, prompt: ackReview.dispatchPlan.prompt, mode: 'background' },
+      ...dispatch, toolArgs: { ...originalArgs, prompt: ackReview.task, mode: 'background' },
       toolResult: { textResultForLlm: JSON.stringify({
         agentId: name, status: 'running', ...reviewFields, toolError,
       }) },
@@ -995,11 +995,11 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     const session = await readJson(f.store.sessionPath(f.sessionId));
     callbackOutcomes[name] = {
       saved: session.backgroundDocReviewAgents?.[name]?.attemptId === ackReview.attemptId,
-      retry: /Retry this attempt once/u.test(reply.additionalContext ?? ''),
+      retry: /Start the same review once more/u.test(reply.additionalContext ?? ''),
     };
   }
 
-  const ackArgs = { ...originalArgs, prompt: ackReview.dispatchPlan.prompt, mode: 'background' };
+  const ackArgs = { ...originalArgs, prompt: ackReview.task, mode: 'background' };
   const ackRecord = () => readJson(f.store.recordPath(f.workItemId, ackReview.attemptId));
   const mixedIdentity = agentId => ({ findingsCount: 0,
     cause: JSON.stringify({ findingsCount: 0, detail: { agentId } }) });
@@ -1091,7 +1091,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
         ...cleanVerdict, cause: { model: hostDefaultModel },
       } },
     });
-    assert.doesNotMatch(aliasFailure.additionalContext ?? '', /Retry this attempt once/u);
+    assert.doesNotMatch(aliasFailure.additionalContext ?? '', /Start the same review once more/u);
     assert.deepEqual(await ackRecord(), initialAck);
   }
   const matchingFailure = await handleHook(f.store, 'postToolUseFailure', {
@@ -1099,9 +1099,9 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     error: { message: 'Task failed', cause: { model: parentModel, message: rejection } },
     reason: { ...cleanVerdict, model: hostDefaultModel, reasoningEffort: 'high' },
   });
-  assert.match(matchingFailure.additionalContext, /Retry this attempt once/u);
+  assert.match(matchingFailure.additionalContext, /Start the same review once more/u);
   assert.deepEqual(await backgroundHandles(), confirmedHandles);
-  const fallbackArgs = { ...toolArgs, prompt: ackReview.dispatchPlan.prompt };
+  const fallbackArgs = { ...toolArgs, prompt: ackReview.task };
   await completeWithFakeHost(fallbackArgs, { reportModel: true });
   const fallbackObservation = await readObservedReviewVerdict(f.store, f.workItemId, ackReview.attemptId);
   assert.equal(fallbackObservation?.status, 'Passed');
@@ -1118,26 +1118,26 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   ]) {
     const rejected = await prepareReview();
     const reply = await handleHook(f.store, 'postToolUse', {
-      ...dispatch, toolArgs: { ...ackArgs, prompt: rejected.dispatchPlan.prompt }, toolResult,
+      ...dispatch, toolArgs: { ...ackArgs, prompt: rejected.task }, toolResult,
     });
     const record = await readJson(f.store.recordPath(f.workItemId, rejected.attemptId));
     assert.equal(record.status, 'Blocked');
     assert.equal(record.fallbackDispatched, undefined);
-    assert.doesNotMatch(reply.additionalContext ?? '', /Retry this attempt once/u);
+    assert.doesNotMatch(reply.additionalContext ?? '', /Start the same review once more/u);
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, rejected.attemptId), null);
     assert.deepEqual(await backgroundHandles(), confirmedHandles);
   }
 
   const unownedAck = await prepareReview();
   await handleHook(f.store, 'postToolUse', {
-    ...dispatch, toolArgs: { ...ackArgs, prompt: unownedAck.dispatchPlan.prompt },
+    ...dispatch, toolArgs: { ...ackArgs, prompt: unownedAck.task },
     toolResult: { textResultForLlm: JSON.stringify({ status: 'running', toolError: { agent_id: 'alias-only' } }) },
   });
   assert.deepEqual(await backgroundHandles(), confirmedHandles);
   assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, unownedAck.attemptId), null);
 
   const mixedFailure = await prepareReview();
-  const mixedRequest = { ...dispatch, toolArgs: { ...originalArgs, prompt: mixedFailure.dispatchPlan.prompt, mode: 'sync' } };
+  const mixedRequest = { ...dispatch, toolArgs: { ...originalArgs, prompt: mixedFailure.task, mode: 'sync' } };
   const mixedBefore = await readJson(f.store.recordPath(f.workItemId, mixedFailure.attemptId));
   for (const model of [hostDefaultModel, parentModel]) {
     const reply = await handleHook(f.store, 'postToolUse', { ...mixedRequest,
@@ -1146,14 +1146,14 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
       } },
     });
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, mixedFailure.attemptId), null);
-    if (model === parentModel) assert.match(reply.additionalContext ?? '', /Retry this attempt once/u);
+    if (model === parentModel) assert.match(reply.additionalContext ?? '', /Start the same review once more/u);
     else {
-      assert.doesNotMatch(reply.additionalContext ?? '', /Retry this attempt once/u);
+      assert.doesNotMatch(reply.additionalContext ?? '', /Start the same review once more/u);
       assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, mixedFailure.attemptId)), mixedBefore);
     }
   }
   const currentAgent = 'current-fallback-handle';
-  const mixedFallbackArgs = { ...toolArgs, prompt: mixedFailure.dispatchPlan.prompt };
+  const mixedFallbackArgs = { ...toolArgs, prompt: mixedFailure.task };
   await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: { ...mixedFallbackArgs, mode: 'background' },
     toolResult: { status: 'running', agentId: currentAgent } });
   const currentHandle = (await backgroundHandles())[currentAgent];
@@ -1176,7 +1176,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   const mixedCallback = await prepareReview();
   const mixedCallbackBefore = await readJson(f.store.recordPath(f.workItemId, mixedCallback.attemptId));
   const mixedCallbackRequest = { ...mixedRequest,
-    toolArgs: { ...mixedRequest.toolArgs, prompt: mixedCallback.dispatchPlan.prompt } };
+    toolArgs: { ...mixedRequest.toolArgs, prompt: mixedCallback.task } };
   for (const [event, model, retry] of [
     ['postToolUse', parentModel, false],
     ['postToolUseFailure', hostDefaultModel, false],
@@ -1189,18 +1189,18 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     });
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, mixedCallback.attemptId), null);
     if (retry) {
-      assert.match(reply.additionalContext ?? '', /Retry this attempt once/u);
+      assert.match(reply.additionalContext ?? '', /Start the same review once more/u);
       const record = await readJson(f.store.recordPath(f.workItemId, mixedCallback.attemptId));
       assert.equal(record.fallbackDispatched, true);
     } else {
-      assert.doesNotMatch(reply.additionalContext ?? '', /Retry this attempt once/u);
+      assert.doesNotMatch(reply.additionalContext ?? '', /Start the same review once more/u);
       assert.deepEqual(await readJson(f.store.recordPath(f.workItemId, mixedCallback.attemptId)), mixedCallbackBefore);
     }
   }
 
   const effortReview = await prepareDocReview(f.store, { ...actor, scope: 'per-doc',
     role: 'requirements', parentSessionModel: parentModel });
-  const effortArgs = { ...originalArgs, prompt: effortReview.dispatchPlan.prompt };
+  const effortArgs = { ...originalArgs, prompt: effortReview.task };
   await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: { ...effortArgs, mode: 'background' },
     toolResult: { agentId: 'effort-review', status: 'running' },
   });
@@ -1237,7 +1237,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   ]) {
     const prep = await prepareReview();
     await handleHook(f.store, 'postToolUse', { ...dispatch,
-      toolArgs: { ...originalArgs, prompt: prep.dispatchPlan.prompt, mode: 'background' },
+      toolArgs: { ...originalArgs, prompt: prep.task, mode: 'background' },
       toolResult: { agentId: name, status: 'running' },
     });
     const request = { ...context, toolName: 'read_agent', toolArgs: { agent_id: name } };
@@ -1268,7 +1268,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
     const attempt = await readJson(f.store.recordPath(f.workItemId, prep.attemptId));
     assert.equal(await readObservedReviewVerdict(f.store, f.workItemId, prep.attemptId), null, name);
     callbackOutcomes[name] = {
-      status: attempt.status ?? null, retry: /Retry this attempt once/u.test(reply.additionalContext ?? ''),
+      status: attempt.status ?? null, retry: /Start the same review once more/u.test(reply.additionalContext ?? ''),
       consumed: (await backgroundHandles())?.[name] === undefined,
     };
   }
@@ -1278,7 +1278,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   });
   await resume(f.store, { ...actor, cwd: f.repo });
   const unknownParent = await prepareReview(null);
-  const unknownArgs = { ...toolArgs, prompt: unknownParent.dispatchPlan.prompt };
+  const unknownArgs = { ...toolArgs, prompt: unknownParent.task };
   const agentId = 'fixture-default-review';
   await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: { ...unknownArgs, mode: 'background' },
     toolResult: { status: 'running', agentId, model: 'ack-only-model' } });
@@ -1299,7 +1299,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   for (const wrapper of ['message', 'summary']) {
     const wrapped = await prepareReview(null);
     const wrappedAgentId = `fixture-default-${wrapper}`;
-    const args = { ...toolArgs, prompt: wrapped.dispatchPlan.prompt, mode: 'background' };
+    const args = { ...toolArgs, prompt: wrapped.task, mode: 'background' };
     await handleHook(f.store, 'postToolUse', { ...dispatch, toolArgs: args,
       toolResult: { agentId: wrappedAgentId, status: 'running', model: 'ack-only-model' } });
     await collect(wrappedAgentId, {
@@ -1316,7 +1316,7 @@ test('T-221 reviewer model, reasoning effort normalization and session-model fal
   const prepareSpecialist = () => prepareDocReview(f.store, { ...actor, scope: 'per-doc',
     role: 'requirements', parentSessionModel: parentModel,
     reviewer: { agentType: specialist, rationale: 'Independent fixture specification review' } });
-  const specialistArgs = prep => ({ ...originalArgs, agent_type: specialist, prompt: prep.dispatchPlan.prompt });
+  const specialistArgs = prep => ({ ...originalArgs, agent_type: specialist, prompt: prep.task });
   for (const disabled of [false, true]) {
     await handleHook(f.store, 'sessionStart', { ...context, source: 'resume' }, {
       startup: { unattended: true, model: parentModel,

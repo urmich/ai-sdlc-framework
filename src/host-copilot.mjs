@@ -133,7 +133,9 @@ the words \`User responded: \`, which Copilot puts in front.
     QUESTION_RULE: `Do not use \`ask_user\`:
 its answers do not count in this session, and in autopilot Copilot writes them
 itself.`,
-    REVIEWER_NOTE: '',
+    REVIEWER_NOTE: `   Use the \`task\` tool, one call for each reviewer in the same message. Pass the
+   agent type as \`agent_type\`.
+`,
     END_TURN: 'end your turn, in autopilot with\n  `task_complete`',
   },
   typedMessage,
@@ -144,7 +146,15 @@ itself.`,
   ranModel,
   endedCalls,
   readHook,
-  writeHook: (event, result, advisory) => {
+  writeHook: (event, result, advisory, payload = {}) => {
+    if (event === 'gate' && result.enforced) {
+      return JSON.stringify({ permissionDecision: result.permissionDecision, permissionDecisionReason: result.permissionDecisionReason });
+    }
+    if (event === 'gate' && result.replacedArgs) {
+      const given = payload.toolArgs ?? payload.tool_input;
+      const { model: ignoredModel, reasoning_effort: ignoredEffort, ...rest } = typeof given === 'string' ? JSON.parse(given) : given;
+      return JSON.stringify({ modifiedArgs: { ...rest, ...result.replacedArgs } });
+    }
     if (event !== 'gate' || !(result.advisory || result.unmanaged)) return JSON.stringify(result);
     return advisory ? `${JSON.stringify({ type: 'progress', message: advisory })}\n{}` : '{}';
   },

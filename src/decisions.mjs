@@ -10,6 +10,7 @@ import { activeStartupGeneration, captureDocReviewSnapshotSet, clearPendingDecis
   computeDelegatedProvenanceMap, invalidateStaleDocReviewScope, isSnapshotStaleError,
   resolveDelegatedDecisionBinding, specTransitionRequirement, validateAutomaticCandidateInputs, validateEventStructure,
   readDocReviewSession, withSessionStartupLock } from './doc-review.mjs';
+import { requireNoEarlyChanges } from './early-changes.mjs';
 import { holdsInput } from './hosts.mjs';
 import { candidateContentDigest, candidateSnapshot } from './validation.mjs';
 import { effectiveStagingExecution, stagingExecutionMatches } from './staging.mjs';
@@ -181,6 +182,7 @@ export async function prepareDecision(store, input) {
     let preparedSnapshots;
     let delegatedDocReview;
     if (input.delegated === true) {
+      await requireNoEarlyChanges(store, { ...tx, records: tx.all() });
       try {
         await captureDocReviewSnapshotSet(store, input.workItemId, roles, { persist: false });
         preparedSnapshots = await snapshots(store, input.workItemId, roles, { persist: true });

@@ -1,5 +1,5 @@
 // The OpenAI chat protocol, which Copilot CLI accepts from a custom provider.
-import { startScriptedModel as start, text } from '../cli-sessions/scripted-model.mjs';
+import { callsOf, startScriptedModel as start, text } from '../cli-sessions/scripted-model.mjs';
 
 // How Copilot asks the model to summarize a conversation that it compacts.
 const SUMMARY_REQUEST = 'Please create a detailed summary of the conversation so far.';
@@ -8,18 +8,20 @@ const protocol = {
   isTurn: url => url.endsWith('/chat/completions'),
   other: () => ({ object: 'list', data: [{ id: 'scripted' }] }),
   read({ messages, tools }) {
-    const last = text(messages.at(-1).content);
+    // The results of calls that were made at once come one after another.
+    const last = messages.at(-1).role === 'tool' ? text(messages.slice(messages.findLastIndex(message => message.role !== 'tool') + 1)
+      .map(message => ({ text: text(message.content) }))) : text(messages.at(-1).content);
     return { kind: last.startsWith(SUMMARY_REQUEST) ? 'compaction' : 'turn', last, messages,
       prompt: messages.filter(message => message.role === 'user').map(message => text(message.content)).join('\n'),
       afterTool: messages.at(-1).role === 'tool', tools: tools?.map(tool => tool.function.name) ?? [],
       context: messages.map(message => text(message.content)).join('\n') };
   },
   reply(step, body, count) {
-    const message = step.tool ? { role: 'assistant', content: null, tool_calls: [{
-      index: 0, id: `call_${count}`, type: 'function',
-      function: { name: step.tool, arguments: JSON.stringify(step.args) },
-    }] } : { role: 'assistant', content: step.text };
-    const finish_reason = step.tool ? 'tool_calls' : 'stop';
+    const calls = callsOf(step);
+    const message = calls.length ? { role: 'assistant', content: null, tool_calls: calls.map(({ tool, args }, index) => ({
+      index, id: `call_${count}_${index}`, type: 'function', function: { name: tool, arguments: JSON.stringify(args) },
+    })) } : { role: 'assistant', content: step.text };
+    const finish_reason = calls.length ? 'tool_calls' : 'stop';
     const reply = { id: `reply-${count}`, created: 1, model: 'scripted' };
     const tokens = step.fillContext ? 115_000 : 10;
     const usage = { prompt_tokens: tokens, completion_tokens: 5, total_tokens: tokens + 5 };

@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LIMITS, byteSize, digest, fingerprint, id, isHeld, now, object, requireThat, safeRecord, text } from './core.mjs';
 import { canonicalPath, exists, immutableJson, readJson, updateJson, writeJson } from './files.mjs';
-import { classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
+import { READ_TOOLS, classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
   normalizeHook, publicHookInvocationEvents } from './gate.mjs';
 import { pruneWork, recordOperation } from './operations.mjs';
 import { currentCycle, stagePassed } from './authority.mjs';
@@ -17,7 +17,9 @@ import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionSt
   persistSessionGeneration, plannedReviewModel,
   readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, reviewDispatchMismatch, unattendedGuide,
   withSessionStartupLock } from './doc-review.mjs';
+import { saysUndelivered } from './review-task.mjs';
 import { sessionMode } from './unattended.mjs';
+import { noteEarlyChanges, withDeliveredTask } from './unattended-rules.mjs';
 
 // A CLI can run the session-start and first-prompt hooks together, and both update
 // the session record. If either gave up, the session would silently start without
@@ -195,7 +197,10 @@ async function withAgentReport(store, sessionId, agentId, payload) {
   return { ...payload, toolResult: { ...payload.toolResult, content: [{ type: 'text', text: saved.report }] } };
 }
 
-const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with ${host.name} and host/external controls. Reported pipeline monitoring alone needs no development work item.`;
+const undeliveredNote = review => `The reviewer did not get the task of review ${review}, so its answer does not count. ` +
+  'Nothing is lost: start the same review again in the same way.';
+
+const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory while the user approves each step: classify the request and honor an explicit user stage override after at most one warning. Unattended mode enforces their order. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; other enforcement remains with ${host.name} and host/external controls. Reported pipeline monitoring alone needs no development work item.`;
 
 /**
  * `options` tells what the payload cannot, and comes from the adapter in hosts.mjs:
@@ -204,8 +209,21 @@ const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory: classify th
  */
 export async function handleHook(store, event, payload, options = {}) {
   const result = await processHook(store, event, payload, options);
-  if (['postToolUse', 'postToolUseFailure'].includes(event)) await tidyRecords(store, normalizeHook(payload).sessionId);
-  return result;
+  if (!['postToolUse', 'postToolUseFailure'].includes(event)) return result;
+  const { sessionId, toolName } = normalizeHook(payload);
+  await tidyRecords(store, sessionId);
+  const early = READ_TOOLS.has(toolName) ? '' : await earlyChangesNote(store, sessionId);
+  return early ? { ...result, additionalContext: [result.additionalContext, early].filter(Boolean).join(' ') } : result;
+}
+
+async function earlyChangesNote(store, sessionId) {
+  try {
+    return await noteEarlyChanges(store, sessionId);
+  } catch (error) {
+    // Preparing the next review compares the files again.
+    if (isHeld(error) || ['LOCK_BUSY', 'RECOVERY', 'GIT', 'BINDING'].includes(error.code)) return '';
+    throw error;
+  }
 }
 
 // The end of a turn archives finished records. An unattended session can work for hours in one turn.
@@ -333,6 +351,8 @@ async function processHook(store, event, payload, options) {
       { forceNewCycle: true });
     throw error;
   }
+  const { hook: delivered, undelivered } = await withDeliveredTask(store, state.records, normalized);
+  normalized = delivered;
   const requestFingerprint = fingerprint(rawNormalized.toolName, rawNormalized.toolArgs,
     await canonicalPath(rawNormalized.cwd));
   const matchingOperations = state.records.filter(r => r.type === 'operation' &&
@@ -616,7 +636,7 @@ async function processHook(store, event, payload, options) {
     await store.clearAssurancePending(session.workItemId, assuranceToken);
     const model = failed.fallbackModel ? `model=${failed.fallbackModel}` : 'no model override';
     return {
-      additionalContext: `Automatic document review ${failed.attemptId} encountered ${failed.fallbackCategory}. Retry this attempt once with ${model}, no reasoning_effort override, and the same complete prompt. Finalize with fallbackUsed=true, fallbackCategory=${failed.fallbackCategory}, and fallbackReason. A failed retry is Blocked.`,
+      additionalContext: `Automatic document review ${failed.attemptId} encountered ${failed.fallbackCategory}. Start the same review once more in the same way. The framework then starts it with ${model}, no reasoning_effort override. A failed retry is Blocked.`,
     };
   };
   const settleReviewRuntimeFailure = async (error, correlation) => {
@@ -832,6 +852,7 @@ async function processHook(store, event, payload, options) {
       [primaryFailure.text, errors.text].filter(Boolean).join(': ') : '';
     return {
       verdict,
+      undelivered: saysUndelivered(native ? native.body ?? '' : primaryText),
       terminalModel,
       effectiveAgentId,
       backgroundDispatch: identityMatches && backgroundDispatch && allowsExecutionState('running'),
@@ -913,6 +934,11 @@ async function processHook(store, event, payload, options) {
           correlation.dispatch, terminalModel, await actualModelOf(correlation));
         const planned = observed?.modelConfirmedByHost && plannedReviewModel(preparedReviewAttempt(correlation));
         const otherModel = planned ? `The reviewer of ${attemptId} ran on ${observed.actualModel} instead of ${planned}. The record says so. ` : '';
+        if (observed?.waitingFor) {
+          await store.clearAssurancePending(session.workItemId, assuranceToken);
+          return { additionalContext: `The result of ${correlation.dispatch.agentType} is recorded. This review also needs that of ${
+            observed.waitingFor.join(' and ')}. Record the verdict and fix findings only after all of them have answered.` };
+        }
         if (otherModel && !observed.findingsPartial) {
           await store.clearAssurancePending(session.workItemId, assuranceToken);
           return { additionalContext: otherModel.trim() };
@@ -928,6 +954,10 @@ async function processHook(store, event, payload, options) {
         if (!['ID_CONFLICT', 'PROVENANCE'].includes(error.code)) throw error;
         conflict = error.message;
       }
+    }
+    if (!isBackgroundDispatch && !verdict && identityMatches && envelope.undelivered) {
+      await store.clearAssurancePending(session.workItemId, assuranceToken);
+      return { additionalContext: undeliveredNote(preparedReviewAttempt(correlation)?.sequence) };
     }
     if (attemptId) {
       const failed = await failOpenDocReviewAttempt(
@@ -972,13 +1002,13 @@ async function processHook(store, event, payload, options) {
   } : null;
   const taskAttempt = taskCorrelation && preparedReviewAttempt(taskCorrelation);
   const delayedTask = Boolean(taskAttempt && !isCurrentReviewAttempt(taskAttempt));
-  let mismatchNote = '';
+  let mismatchNote = undelivered ? undeliveredNote(undelivered) : '';
   if (event === 'postToolUse' && taskCorrelation && !taskAttempt) {
     const attemptId = extractDocReviewAttemptId(taskCorrelation.attemptId, taskCorrelation.prompt);
     const attempt = state.records.find(record => record.id === attemptId && record.sessionId === sessionId);
     const reason = attempt && reviewDispatchMismatch(attempt, taskCorrelation.dispatch);
     if (reason) {
-      mismatchNote = `The result of this reviewer does not count for review ${attemptId}: ${reason}. Start the reviewer again with exactly the values and the complete prompt of its dispatchPlan.`;
+      mismatchNote = `The result of this reviewer does not count for review ${attemptId}: ${reason}. Start the reviewer again with the line and the agent type that \`prepare\` returned.`;
       await noteInSession(store, sessionId, { reviewMismatch: { attemptId, reason } });
     }
   }

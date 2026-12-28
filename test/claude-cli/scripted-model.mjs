@@ -1,5 +1,5 @@
 // The Anthropic Messages protocol, which Claude Code speaks with ANTHROPIC_BASE_URL.
-import { startScriptedModel as start, text } from '../cli-sessions/scripted-model.mjs';
+import { callsOf, startScriptedModel as start, text } from '../cli-sessions/scripted-model.mjs';
 
 // How Claude Code asks the model to summarize a conversation that it compacts.
 const SUMMARY_REQUEST = 'Your task is to create a detailed summary of the conversation';
@@ -25,20 +25,23 @@ const protocol = {
       context: [text(system), ...messages.map(message => text(message.content))].join('\n') };
   },
   reply(step, { model }, count) {
-    const block = step.tool ? { type: 'tool_use', id: `toolu_${count}_${Date.now()}`, name: step.tool, input: step.args } :
-      { type: 'text', text: step.text };
+    const calls = callsOf(step);
+    const content = calls.length ? calls.map(({ tool, args }, index) =>
+      ({ type: 'tool_use', id: `toolu_${count}_${index}_${Date.now()}`, name: tool, input: args })) : [{ type: 'text', text: step.text }];
     const usage = { input_tokens: step.fillContext ? 990_000 : 10, output_tokens: 5 };
-    const stop_reason = step.tool ? 'tool_use' : 'end_turn';
+    const stop_reason = calls.length ? 'tool_use' : 'end_turn';
     const message = { id: `msg_${count}_${Date.now()}`, type: 'message', role: 'assistant', model, stop_sequence: null };
     const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
     return {
-      whole: { ...message, content: [block], stop_reason, usage },
+      whole: { ...message, content, stop_reason, usage },
       events: [
         event('message_start', { message: { ...message, content: [], stop_reason: null, usage } }),
-        event('content_block_start', { index: 0, content_block: step.tool ? { ...block, input: {} } : { ...block, text: '' } }),
-        event('content_block_delta', { index: 0, delta: step.tool ?
-          { type: 'input_json_delta', partial_json: JSON.stringify(step.args) } : { type: 'text_delta', text: step.text } }),
-        event('content_block_stop', { index: 0 }),
+        ...content.flatMap((block, index) => [
+          event('content_block_start', { index, content_block: calls.length ? { ...block, input: {} } : { ...block, text: '' } }),
+          event('content_block_delta', { index, delta: calls.length ?
+            { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } : { type: 'text_delta', text: block.text } }),
+          event('content_block_stop', { index }),
+        ]),
         event('message_delta', { delta: { stop_reason, stop_sequence: null }, usage }),
         event('message_stop', {}),
       ],

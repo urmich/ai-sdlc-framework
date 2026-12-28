@@ -7,8 +7,9 @@ session ignore this file and ask the user for each approval. Never decide for
 yourself that a session is unattended.
 
 An unattended run takes one task from Requirements to a draft pull request.
-Independent reviews replace the user's approvals between the stages. Everything
-else in the installed instructions still applies.
+Independent reviews replace the user's approvals between the stages, and the framework
+enforces the order of the stages. Everything else in the installed instructions still
+applies.
 
 ## 1. Authority
 
@@ -75,6 +76,23 @@ Before you write the Test Plan, find the environment for the
 [runtime test](#6-runtime-test). `sdlc status` names the next step. Refresh orientation with `sdlc resume` and
 `sdlc context ack` when registering a document invalidates it.
 
+**A stage begins only when the one before it is finished.** The framework checks this at every
+tool call:
+
+- Before Coding, only the registered documents of this work and `.sdlc/config.json` change.
+  Register a document with `planned: true` before you write it. Write temporary files outside
+  the project.
+- If another project file changed too early, whatever changed it, undo that first. Every other
+  step is refused until then.
+- A pull request comes after the code review.
+
+**Save each finished step.** If the task allows commits, commit after each passed review, and push
+the feature branch too if the task allows a push. A new session can then go on from there.
+
+**Stop if you cannot finish.** If the reviews do not come to an end or your budget is nearly used,
+do not go on without them. Commit what is finished, report the open findings and the next step, and
+do not begin the next stage.
+
 Write diagrams in the document text, for example as Mermaid or tables, and create
 no image files for specifications. If a specification already relies on an image
 that carries requirements, tests or design decisions, register the image under
@@ -82,26 +100,36 @@ the same role with its own `artifactId`.
 
 ## 4. Running a review
 
-1. **Choose the reviewer.** Inspect the session's enabled tools, subagents and
-   plugins. Choose a fresh, independent, read-only capability by what it can
-   review, not by its name: one that suits the document's role for `per-doc`,
-   coherence across all documents for `final-3doc`, and code for the candidate.
-   It must run without a person, read the exact inputs and return a result that
-   the host can observe. Do not install or enable tools, elevate access or search
-   for reviewers externally. If none qualifies, report the review as blocked.
-   Never review your own work instead.
-2. **Prepare.** Run `sdlc doc-review prepare` or `sdlc candidate-review prepare`
-   with the reviewer and why it fits.
-3. **Dispatch.** Pass the complete `dispatchPlan.prompt` unchanged; it already
-   carries the scope and inputs. Always pass `dispatchModel` and
-   `dispatchReasoningEffort` of the plan too, unless they are null. They are those of this
-   session or the ones that the user chose. If the host rejects them, use the reported
-   fallback once. The reviewer returns one JSON object with `verdict`, `findingsCount` and
-   actionable findings. If a hook then says that the result does not count, start the
-   reviewer again as it says.
+1. **Choose the reviewers.** Read the descriptions of all reviewers, subagents and review skills
+   that this session offers.
+   Choose the one that is best suited to judge this kind of artifact. Add others if the artifact
+   touches an area that needs special knowledge, for example a security reviewer for sign-in,
+   permissions, keys or personal data.
+   An agent made for searching, exploring or quick answers is not a reviewer. Use it only if
+   nothing else can judge the artifact.
+   A reviewer may be able to change files, but it must not change any during the review.
+   For each chosen reviewer, write one sentence that says which part of its description makes it
+   suitable for this artifact.
+
+   Each reviewer is a subagent that starts fresh, is independent, runs without a person, reads the
+   exact inputs and returns a result that {{HOST}} can observe. A review skill gives a subagent its
+   method. Do not install or enable tools, elevate access or search for reviewers externally. If
+   none qualifies, report the review as blocked. Never review your own work instead.
+2. **Prepare.** Run `sdlc doc-review prepare` or `sdlc candidate-review prepare` with
+   `reviewers`, a list of 1 to 4 `{agentType,rationale}`. The rationale is your sentence.
+   Together they are one review: all of them check the same version, and it passes only if every
+   one passes.
+3. **Start.** Give every reviewer the text in `start` as its whole prompt, all at the same time.
+   The framework replaces this text with the complete task and adds the model and the effort, so
+   what you see is only the short line. That is intended. What you add does not reach the
+   reviewer. The framework refuses a review with a task of your own: never call something else
+   the review of your work, also not in the draft. Change no file until every reviewer has answered, or
+   the review does not count. If a hook says that a result does not count, start that reviewer
+   again as it says.
 {{REVIEWER_NOTE}}4. **Finalize.** Record the observed verdict and count at once, before you fix anything,
-   with `sdlc doc-review finalize` or `sdlc candidate-review finalize`. The framework saw
-   which model and effort ran and adds them. An acknowledgment or a claim by the reviewer
+   with `sdlc doc-review finalize` or `sdlc candidate-review finalize` and the number of the
+   `review`. With several reviewers, count the findings of all of them. The framework saw which
+   model and effort ran and adds them. An acknowledgment or a claim by the reviewer
    is not a result.
 5. **Fix findings.** Then prepare the next review. `prepare` decides what it covers
    and returns `passKind`:

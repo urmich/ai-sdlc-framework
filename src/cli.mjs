@@ -82,6 +82,13 @@ const HOOK_LOCK = { waitMs: 2000 };
 // records for many seconds. The time limits of these hooks leave room for every wait.
 // `sdlc resume` waits as long for such a hook.
 const TOOL_HOOK_LOCK = { waitMs: 20_000, retryMs: 50 };
+// What the agent needs to start the reviewers. The task itself goes to them directly, from the records.
+const forAgent = ({ review, scope, roleKey, passKind, reviewers, dispatchPlan }) => ({ review, scope,
+  ...(scope === 'per-doc' ? { role: roleKey } : {}), passKind, start: dispatchPlan.prompt, reviewers,
+  dispatchModel: dispatchPlan.dispatchModel, dispatchReasoningEffort: dispatchPlan.dispatchReasoningEffort,
+  ...(dispatchPlan.fallbackUsed ? { fallbackCategory: dispatchPlan.fallbackCategory, fallbackReason: dispatchPlan.fallbackReason } : {}),
+  nextAction: `Start ${reviewers.length > 1 ? 'each of these reviewers at the same time' : 'the reviewer'} with the text in \`start\` as its whole prompt. ` +
+    'The framework replaces that text with the complete task, which is intended. Change no file until the review has ended.' });
 const packageMetadata = await readJson(new URL('../package.json', import.meta.url));
 export const HELP = `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]
@@ -206,7 +213,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     if (call?.sessionModel) await rememberSessionModel(store, call.payload.sessionId, call.sessionModel);
     const result = !call ? {} : command === 'gate' ? await gate(store, call.payload) :
       await handleHook(store, call.event, call.payload, call.options);
-    return { result, output: host.writeHook(event, result, advisoryText(result)), exitCode: 0 };
+    return { result, output: host.writeHook(event, result, advisoryText(result), body), exitCode: 0 };
   }
   let workItemId = flags['work-item'] ?? body.workItemId;
   const independent = ['init', 'create', 'adopt', 'receipt', 'monitor', 'maintenance', 'worktree'].includes(command);
@@ -261,11 +268,11 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       if (subcommand === 'prepare') {
         const scope = flags.scope ?? session.scope;
         requireThat(scope !== 'candidate', 'INPUT', 'Use candidate-review prepare for code review');
-        result = await prepareDocReview(store, {
+        result = forAgent(await prepareDocReview(store, {
           ...session,
           scope,
           ...(flags.role ? { role: flags.role } : {}),
-        });
+        }));
       } else if (subcommand === 'finalize') {
         result = await finalizeDocReview(store, session, { requireObservedVerdict: true, candidate: false });
       } else if (subcommand === 'status') {
@@ -273,7 +280,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       } else throw new SdlcError('INPUT', 'Use doc-review prepare|finalize|status');
       break;
     case 'candidate-review':
-      if (subcommand === 'prepare') result = await prepareDocReview(store, { ...session, scope: 'candidate' });
+      if (subcommand === 'prepare') result = forAgent(await prepareDocReview(store, { ...session, scope: 'candidate' }));
       else if (subcommand === 'finalize') {
         result = await finalizeDocReview(store, session, { requireObservedVerdict: true, candidate: true });
       } else if (subcommand === 'status') result = await candidateReviewStatus(store, workItemId);

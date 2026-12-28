@@ -2,11 +2,12 @@
 // from the test's script. The CLI itself runs each requested tool, hook and sub-agent.
 import http from 'node:http';
 
+export const callsOf = step => step.calls ?? (step.tool ? [step] : []);
 export const text = content => typeof content === 'string' ? content :
   Array.isArray(content) ? content.map(part => part.text ?? (part.content === undefined ? '' : text(part.content))).join('\n') : '';
 
 /**
- * A step names a tool with its arguments, or a text. `fillContext: true` reports a
+ * A step names a tool with its arguments, several `calls` of tools at once, or a text. `fillContext: true` reports a
  * nearly full context window, so that the CLI compacts the conversation. `done: true`
  * marks the last step of the main agent.
  *

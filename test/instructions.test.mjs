@@ -177,6 +177,7 @@ test('T-43 installed instructions keep framework guardrails advisory', async () 
   assert.match(global, /operating[- ]system[\s\S]*network[\s\S]*identity and access management[\s\S]*repository\/provider/iu);
   assert.match(global, /bookkeeping rejects[\s\S]*requested tool action[\s\S]*unmanaged/iu);
   assert.match(global, /framework hook must not veto/iu);
+  assert.match(global, /In unattended mode nobody approves the steps, so there the framework enforces the\s+order of the stages/u);
 
   for (const skill of ['sdlc', 'sdlc-requirements', 'sdlc-test-design',
     'sdlc-technical-design', 'sdlc-coding']) {

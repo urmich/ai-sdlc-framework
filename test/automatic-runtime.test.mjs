@@ -124,10 +124,10 @@ async function completeAutomaticReview(f, cycle) {
 async function passReview(f, scope) {
   const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
   const agentType = 'implementation-review-fixture';
-  const { attemptId, dispatchPlan } = await prepareDocReview(f.store, { ...actor, ...scope,
+  const { attemptId, task } = await prepareDocReview(f.store, { ...actor, ...scope,
     reviewer: { agentType, rationale: 'Independently review the runtime fixture and specs' } });
   const hook = { cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
-    toolArgs: { agent_type: agentType, prompt: dispatchPlan.prompt } };
+    toolArgs: { agent_type: agentType, prompt: task } };
   assert.equal(Boolean((await gate(f.store, hook)).unmanaged), false);
   await handleHook(f.store, 'postToolUse', { ...hook,
     toolResult: { verdict: 'Passed', findingsCount: 0, findings: [] } });

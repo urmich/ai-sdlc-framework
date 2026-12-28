@@ -26,7 +26,7 @@ const FIELDS = {
     'fallbackCategory', 'fallbackDispatched', 'runtimeFallbackCategory', 'runtimeFallbackReason', 'fallbackFailureId',
     'reviewingSessionId', 'reviewingStartupGenerationId', 'reviewingStartupConfigDigest',
     'entryPerDocReviewId', 'enteredViaChangesRequired', 'phaseGeneration',
-    'candidateCycleId', 'candidateIdentity', 'comparisonBasesDigest', 'reviewer', 'observedReview',
+    'candidateCycleId', 'candidateIdentity', 'comparisonBasesDigest', 'reviewer', 'reviewers', 'observedReview',
     'passKind', 'observedPassKind', 'findingReviewId', 'findingProof', 'focusedPassReviewId', 'earlierFullReviews', 'dispatchPromptDigest',
     'terminalObservationDigest', 'actualModel'],
   operation: ['sessionId', 'repositoryId', 'bindingKey', 'class', 'action', 'target', 'status', 'correlationKey',

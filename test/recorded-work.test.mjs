@@ -167,7 +167,7 @@ async function followsSessionModel(t, name, session, planned, others) {
   await host.session({ model: others[0], effort: 'low' });
   await host.session(session);
   let attempt = await f.prepare();
-  const { dispatchModel: model, dispatchReasoningEffort: effort, prompt } = attempt.dispatchPlan;
+  const { task: prompt, dispatchPlan: { dispatchModel: model, dispatchReasoningEffort: effort } } = attempt;
   assert.deepEqual([model, effort], [planned, 'high']);
   const full = name === 'claude' ? 'claude-opus-5-6' : planned;
   assert.equal(await host.review({ prompt, model, effort, ran: full, output: FINDING }), '');
@@ -178,7 +178,7 @@ async function followsSessionModel(t, name, session, planned, others) {
   // Another model ran, although the agent followed the plan. The review counts, and the record says so.
   await f.write('Core works without input.');
   attempt = await f.prepare();
-  assert.match(await host.review({ prompt: attempt.dispatchPlan.prompt, model, effort, ran: others[1], output: FINDING }),
+  assert.match(await host.review({ prompt: attempt.task, model, effort, ran: others[1], output: FINDING }),
     new RegExp(`ran on ${others[1]} instead of ${planned}\\. The record says so`, 'u'));
   result = await f.finalize(attempt, { status: 'ChangesRequired', findingsCount: 1 });
   assert.deepEqual([result.effectiveModel, result.actualModel], [others[1], others[1]]);
@@ -186,11 +186,11 @@ async function followsSessionModel(t, name, session, planned, others) {
   // The agent left out the model. That is fine if the session's own ran, and not if another one did.
   await f.write('Core works without input and twice.');
   attempt = await f.prepare();
-  assert.match(await host.review({ prompt: attempt.dispatchPlan.prompt, ran: others[1], output: PASSED }),
+  assert.match(await host.review({ prompt: attempt.task, ran: others[1], output: PASSED }),
     new RegExp(`without model=${planned} and ran on ${others[1]}`, 'u'));
   await assert.rejects(() => f.finalize(attempt), { code: 'STALE' });
   attempt = await f.prepare();
-  await host.review({ prompt: attempt.dispatchPlan.prompt, ran: full, output: PASSED });
+  await host.review({ prompt: attempt.task, ran: full, output: PASSED });
   result = await f.finalize(attempt);
   assert.deepEqual([result.status, result.actualModel], ['Passed', full]);
 }
@@ -209,7 +209,7 @@ test('T-262 the result of a review counts for the version that the reviewer read
   // The agent corrects the document before it records the findings. Copilot writes its log a little late.
   let attempt = await f.prepare();
   await host.log({ type: 'session.start', data: {} });
-  await Promise.all([host.review({ prompt: attempt.dispatchPlan.prompt, ...started, ran: null, output: FINDING }),
+  await Promise.all([host.review({ prompt: attempt.task, ...started, ran: null, output: FINDING }),
     pause(400).then(() => host.log({ type: 'subagent.started', agentId: 'a1', data: { toolCallId: 'call_1', model: 'gpt-6.2-sol' } }))]);
   await f.write('Core works, and an error is reported.');
   await assert.rejects(() => f.finalize(attempt), { message: /ChangesRequired/u });
@@ -221,13 +221,13 @@ test('T-262 the result of a review counts for the version that the reviewer read
 
   // A pass says nothing about a version that the reviewer has not read.
   attempt = await f.prepare();
-  await host.review({ prompt: attempt.dispatchPlan.prompt, ...started, output: PASSED });
+  await host.review({ prompt: attempt.task, ...started, output: PASSED });
   await f.write('Core works, and an error is reported at once.');
   await assert.rejects(() => f.finalize(attempt), { code: 'STALE' });
 
   // Another prompt, model, effort or agent does not count, and the agent hears why.
   attempt = await f.prepare();
-  const { prompt } = attempt.dispatchPlan;
+  const { task: prompt } = attempt;
   for (const [change, reason] of [[{ prompt: `${prompt}\nBe quick.` }, 'its prompt differs'],
     [{ model: 'gpt-6-nano' }, 'its model is gpt-6-nano, planned was gpt-6.2-sol'],
     [{ effort: 'low' }, 'its reasoning effort is low, planned was high']]) {
@@ -254,7 +254,7 @@ test('T-262 a blocked review that version 0.6.0 recorded does not lock the work 
   const reasons = JSON.stringify({ verdict: 'Blocked', findingsCount: 1, findings: ['The snapshot could not be read'] });
   const review = async (output, result) => {
     const attempt = await f.prepare();
-    const { prompt, dispatchModel: model, dispatchReasoningEffort: effort } = attempt.dispatchPlan;
+    const { task: prompt, dispatchPlan: { dispatchModel: model, dispatchReasoningEffort: effort } } = attempt;
     await f.host.review({ prompt, model, effort, output });
     return f.finalize(attempt, result);
   };

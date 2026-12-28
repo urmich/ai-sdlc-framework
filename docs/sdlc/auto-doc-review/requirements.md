@@ -260,8 +260,12 @@ a code reviewer for everything.
 **Definition of Done**
 
 - AC-226.1: Installed guidance separates the review of documents from the review of code
-  and tests. The agent inspects the reviewers available in its session and chooses by
-  what they can do, not by a fixed command, agent, plugin or vendor name.
+  and tests. The agent reads the descriptions of all reviewers, subagents and review skills
+  of its session and chooses the one that is best suited to this kind of artifact, not a
+  fixed command, agent, plugin or vendor name. It adds others for areas that need special
+  knowledge, such as security. An agent made for searching or quick answers is not a
+  reviewer unless nothing else can judge the artifact. For each one it writes one sentence
+  that says which part of its description makes it suitable.
 - AC-226.2: The reviewer must be able to read the exact input and to run without a user.
   Choosing one installs or enables nothing and widens no access. If none can run, the
   review is reported as blocked.
@@ -490,8 +494,43 @@ needs no separate trusted host and no result comes from the agent.
   the framework runs exactly these commands, the caller cannot supply one, and the exit
   code decides.
 
+## FR-238: Enforce the order of an unattended run
+
+In unattended mode nobody notices when the agent skips a step. The framework therefore
+enforces the order of the stages there, and it gives the reviewers their task itself.
+
+**Definition of Done**
+
+- AC-238.1: A step that comes too early is refused before it runs, with the reason and the
+  next step. Before Coding the agent can change only the registered documents of its work
+  and `.sdlc/config.json`. Files outside the project stay free. A pull request is refused
+  until the code review has passed, and the code review until the local tests have passed.
+- AC-238.2: After each command the framework compares the files, because a shell command can
+  write them too. If a project file changed too early, every further step is refused until
+  the change is undone. A commit does not hide it. What was there before the run, and what a
+  merge brings from others, does not count. Preparing a review and an approval by review
+  check the same.
+- AC-238.3: In a session in which the user approves each step, nothing is refused. If the
+  check before a step fails or takes too long, the step runs, and the comparison after it
+  finds an early change.
+- AC-238.4: The agent saves each finished step: it commits after each passed review, and
+  pushes the feature branch if the task allows a push. If the reviews do not come to an end
+  or the budget is nearly used, it commits what is finished, reports the open findings and
+  stops. It does not begin the next stage.
+- AC-238.5: The agent starts a review with its number only. The framework puts the complete
+  task from its records in the place of this text, with the planned model and effort, and
+  keeps a record of that. A reviewer that did not get the task says so, does not count, and
+  can be started again for the same review. A review with a task that the agent wrote is
+  refused.
+- AC-238.6: Up to four reviewers can judge one review. All of them check the same version.
+  Their findings form one list, and the review passes only if every one passes. It counts as
+  one review.
+- AC-238.7: If a project file changes while a review runs, its result does not count.
+
 ## Constraints and boundaries
 
+- **No security boundary:** The checks of FR-238 keep an agent on its way. They do not
+  stop a program that wants to get around them.
 - **Runtime:** Node.js >= 22, zero third-party runtime dependencies, cross-platform
   (Windows, macOS, Linux).
 - **Host boundary:** The command changes only the framework's mode. It does not
@@ -512,6 +551,9 @@ needs no separate trusted host and no result comes from the agent.
   model and effort. Require a runtime test before sign-off.
 - User request (2026-12-22): add a command that runs a planned test and records its
   result, and close the gaps between a task and its draft pull request.
+- User decision (2026-12-28), after a run in which the agent wrote code before the design and
+  reviewed it with a task of its own: the framework enforces the order in unattended mode. In
+  every other session the user can change it at any time.
 - User decision (2026-12-23): unattended mode applies to one session, not to all
   sessions of a user. Code decides it from the first message, not the agent or the
   model. The same command must hold for other agent CLIs and custom harnesses.
