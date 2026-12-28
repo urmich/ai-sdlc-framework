@@ -17,5 +17,5 @@ Read this in an unattended session after the code review has passed, together wi
    change, any residue, and what a person must do next. Say it first if a required
    review or test is missing, also when the run ends without a draft.
 
-`sdlc/cli/pull-requests-and-external-actions.md` describes the input of these commands. A draft is not a merge-readiness claim. `sdlc pr evaluate` with
+`sdlc/cli/pull-requests.md` describes the input of these commands. A draft is not a merge-readiness claim. `sdlc pr evaluate` with
 `purpose: "sign-off"` assesses that separately.

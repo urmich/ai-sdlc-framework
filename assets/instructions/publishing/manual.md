@@ -9,3 +9,5 @@ Read this in a session in which unattended mode is off, together with
 - An early document or draft PR is visibly unreviewed and grants no Review completion.
 - After a PR exists, candidate-changing fixes require local tests and `{{REVIEW_COMMAND}}`
   before the next push. An unchanged reviewed candidate needs no duplicate Review.
+
+`sdlc/cli/pull-requests.md` describes the commands for pull requests.

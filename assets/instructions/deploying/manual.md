@@ -37,3 +37,4 @@ A fix from any environment returns to local units and `{{REVIEW_COMMAND}}`, not 
 remote-only retry. Consent for an old cycle is not reusable.
 
 [Monitoring](../monitoring/common.md) describes how to track the pipelines that you start.
+`sdlc/cli/dev-and-staging-evidence.md` describes the commands that record the results.

@@ -28,3 +28,5 @@ reports a run that you should watch.
 - Report origin, monitoring gaps and terminal results. Retain terminal notices until they are
   delivered. Observation grants no consent: never infer tests or stage approval from it.
 - The offline ledger has no connector access and cannot poll while its host stops.
+
+`sdlc/cli/external-actions-and-pipelines.md` describes the commands for both.

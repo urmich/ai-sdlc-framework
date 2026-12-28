@@ -51,7 +51,8 @@ You rarely type these commands yourself. The agent runs most of them while you w
 | [`gate`, `hook EVENT`](#hooks-and-the-gate) | Entry points that the agent CLI calls |
 
 **Also described here:** the [review that you start yourself](#candidate-review-through-the-built-in-review),
-the [configuration](#configuration), and [storage and limits](#storage-and-limits).
+[Test Plans from version 0.6.0](#test-plans-from-version-060), the [configuration](#configuration),
+and [storage and limits](#storage-and-limits).
 
 ## Conventions
 
@@ -400,6 +401,7 @@ is run. Its table needs these columns:
 
 More about a test, such as its edge cases and boundaries, can follow below the table in any
 form. The framework writes `NotRun`, `Passed` or `Failed` into `Status`.
+[Test Plans from version 0.6.0](#test-plans-from-version-060) stay valid as they are.
 
 ### Run planned local tests
 
@@ -462,7 +464,7 @@ sdlc test record --work-item wi-example
 
 Input: `{testId,status,did,saw}` with the status `Passed` or `Failed`.
 
-#### Test Plans from version 0.6.0
+## Test Plans from version 0.6.0
 
 A Test Plan of an older version also says how each test runs. It stays valid as it is, with
 these columns:
@@ -483,6 +485,10 @@ test of the agent that has not passed yet, or the ones in `--test`. Tests with t
 command share one run. Exit code 0 is `Passed`, and any other is `Failed`. The answer has
 `runs`, with the end of the output, and `remaining`, with the reason for each test that did not
 run.
+
+## DEV and STAGING evidence
+
+These commands record results that `sdlc test run` cannot see.
 
 ### Evidence commands
 
@@ -657,64 +663,13 @@ was left out, the next review covers the full scope again.
 
 A passed code review completes the review step. It gives no permission to publish.
 
-## Pull requests and external actions
+## Pull requests
 
 The agent performs these actions with your own tools. The CLI records what was
 permitted and what happened.
 
-### Which commands need an adapter
-
-The CLI believes no statement about a server that it cannot verify. Such facts need a
-*trusted host*: a program that calls the framework with verifier functions for your
-provider.
-
-| Works with the installed CLI | Needs a trusted host |
-| --- | --- |
-| `pr description-prepare`, `pr runtime-report`, `op prepare`, `op show` | `repository observe`, `pr prepare`, `pr adopt`, `pr create-result`, `pr update`, a successful `op record` of a remote action, `evidence artifact`, a passing sign-off |
-
-Without a trusted host the agent opens the pull request with its own tools, and the
-framework does not follow it. To write one, see
-[Provider adapters](../integrations/provider-adapters.md) and
-[GitHub](../integrations/github-adapters.md).
-
-### External operations
-
-One operation stands for one external action, such as a push or a deployment.
-
-1. `op prepare`: `{workItemId,sessionId,operationId?,action,request,correlationKey,intent}`,
-   where `request` is the exact `{toolName,toolArgs,cwd}`.
-2. `op mark-dispatching --operation ID`, immediately before the call.
-3. The agent makes the call. The gate accepts exactly one matching call.
-4. `op record`: `{workItemId,operationId,status,handle?,evidenceRef?,target?,requestFingerprint?,expectedMet?,providerStatus?}`.
-5. `op reconcile`, with the same input, after a read-only query when the result was
-   unclear.
-
-`op show --operation ID` shows the record.
-
-- **States:** `prepared`, `dispatching`, `submitted`, `running`, then `succeeded`,
-  `failed` or `cancelled`. `not-started` needs proof that nothing was sent.
-- **A lost answer makes the operation uncertain.** Never repeat it. Query the provider
-  and reconcile. An override of the rule `uncertain-retry` permits a new operation; the
-  old one stays visible.
-- An operation ID belongs to one request. A different request returns `ID_CONFLICT`.
-- After the agent's tool call returns, the operation is marked uncertain, because the hook
-  data cannot tell a late answer from a repeated call. Reconcile it.
-- A managed push has one remote, one push URL and one full
-  `refs/heads/source:refs/heads/target`. Force and delete need their own overrides.
-- Publishing code and every DEV, STAGING or PROD action need a passed code review of the
-  current candidate.
-
-**`action`** has a `class` and the fields that belong to it, such as `repositoryId`,
-`environment`, `target`, `sourceRef`, `targetRef`, `sourceRevision`, `artifactId`,
-`deploymentId`, `testId`, `owner`, `host`, `provider`, `pipeline` and `stages`.
-
-| Group | Classes |
-| --- | --- |
-| Local work | `read`, `bookkeeping`, `document`, `configuration`, `code`, `local-build`, `test` |
-| Publishing | `push`, `pr-create`, `pr-update`, `pr-validation`, `merge`, `auto-merge`, `policy-bypass` |
-| Delivery | `build`, `artifact`, `artifact-produce`, `pipeline`, `deploy`, `notification` |
-| Recommendations | `recommend-staging`, `recommend-prod` |
-| Not managed | `destructive`, `unknown` |
+The table in [Which commands need an adapter](#which-commands-need-an-adapter) says what works
+without one.
 
 ### Pull request commands
 
@@ -788,6 +743,62 @@ Each check has its ID, status, revisions, `evidenceRef` and the identity of its 
   STAGING.
 - Facts older than one minute must be read again.
 - "Ready" is an answer, not a permission.
+
+## External actions and pipelines
+
+### Which commands need an adapter
+
+The CLI believes no statement about a server that it cannot verify. Such facts need a
+*trusted host*: a program that calls the framework with verifier functions for your
+provider.
+
+| Works with the installed CLI | Needs a trusted host |
+| --- | --- |
+| `pr description-prepare`, `pr runtime-report`, `op prepare`, `op show` | `repository observe`, `pr prepare`, `pr adopt`, `pr create-result`, `pr update`, a successful `op record` of a remote action, `evidence artifact`, a passing sign-off |
+
+Without a trusted host the agent opens the pull request with its own tools, and the
+framework does not follow it. To write one, see
+[Provider adapters](../integrations/provider-adapters.md) and
+[GitHub](../integrations/github-adapters.md).
+
+### External operations
+
+One operation stands for one external action, such as a push or a deployment.
+
+1. `op prepare`: `{workItemId,sessionId,operationId?,action,request,correlationKey,intent}`,
+   where `request` is the exact `{toolName,toolArgs,cwd}`.
+2. `op mark-dispatching --operation ID`, immediately before the call.
+3. The agent makes the call. The gate accepts exactly one matching call.
+4. `op record`: `{workItemId,operationId,status,handle?,evidenceRef?,target?,requestFingerprint?,expectedMet?,providerStatus?}`.
+5. `op reconcile`, with the same input, after a read-only query when the result was
+   unclear.
+
+`op show --operation ID` shows the record.
+
+- **States:** `prepared`, `dispatching`, `submitted`, `running`, then `succeeded`,
+  `failed` or `cancelled`. `not-started` needs proof that nothing was sent.
+- **A lost answer makes the operation uncertain.** Never repeat it. Query the provider
+  and reconcile. An override of the rule `uncertain-retry` permits a new operation; the
+  old one stays visible.
+- An operation ID belongs to one request. A different request returns `ID_CONFLICT`.
+- After the agent's tool call returns, the operation is marked uncertain, because the hook
+  data cannot tell a late answer from a repeated call. Reconcile it.
+- A managed push has one remote, one push URL and one full
+  `refs/heads/source:refs/heads/target`. Force and delete need their own overrides.
+- Publishing code and every DEV, STAGING or PROD action need a passed code review of the
+  current candidate.
+
+**`action`** has a `class` and the fields that belong to it, such as `repositoryId`,
+`environment`, `target`, `sourceRef`, `targetRef`, `sourceRevision`, `artifactId`,
+`deploymentId`, `testId`, `owner`, `host`, `provider`, `pipeline` and `stages`.
+
+| Group | Classes |
+| --- | --- |
+| Local work | `read`, `bookkeeping`, `document`, `configuration`, `code`, `local-build`, `test` |
+| Publishing | `push`, `pr-create`, `pr-update`, `pr-validation`, `merge`, `auto-merge`, `policy-bypass` |
+| Delivery | `build`, `artifact`, `artifact-produce`, `pipeline`, `deploy`, `notification` |
+| Recommendations | `recommend-staging`, `recommend-prod` |
+| Not managed | `destructive`, `unknown` |
 
 ### repository observe
 
