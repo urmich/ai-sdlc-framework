@@ -4,7 +4,7 @@ The detailed design of the framework itself. For an introduction, read the
 [Design Overview](../../architecture/design-overview.md) first.
 
 - [Requirements](requirements.md): FR-001 to FR-054
-- [Test Plan](test-plan.md): T-01 to T-60 and T-263 to T-266
+- [Test Plan](test-plan.md): T-01 to T-60 and T-263 to T-268
 
 Everything here is implemented, except [section 17](#17-third-party-oss-trust-and-supply-chain-evidence)
 (FR-054), which is a proposal. Later features have their own design:
@@ -695,8 +695,9 @@ loads a compact summary and relevant run references, not every monitored run.
 
 Limits are checked before an action becomes effective. No silent truncation,
 implicit scope reduction, or dropping of recovery-critical records is permitted.
-On overflow, prune eligible records, then report the remaining capacity problem
-before starting more work. A status summary names omitted detail and a targeted
+Eligible records are pruned at the end of a turn, and after a tool call once the active records
+fill half of their space. On overflow, report the remaining capacity problem and the command
+that prunes before starting more work. A status summary names omitted detail and a targeted
 lookup rather than cutting a sentence that contains an approval condition.
 
 | Record | Eligible for removal |
@@ -769,7 +770,9 @@ is unsupported; no false "user-verified" record is fabricated.
 A receipt has no credit while a command that might call the input hooks is noted as
 running. An agent CLI does not report the end of a command that the user declined, so the
 note ends at the latest with the turn, when no command of it can still run. The hook of a
-sub-agent's end does not count as the end of the turn.
+sub-agent's end does not count as the end of the turn. If the CLI keeps a log of the session
+that names the end of each tool call, the hook of the next message or tool call looks there
+first and drops the note of every call that has ended.
 
 Runtime receipts reduce accidental self-approval. A process able to modify the
 runtime adapter and local stores can still tamper with them; this is explicitly

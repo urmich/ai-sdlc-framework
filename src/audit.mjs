@@ -47,6 +47,11 @@ export function parseEvents(message, workItemId) {
   }
   return events;
 }
+/** The highest number of a decision that the Git history holds for this work item. */
+export async function lastAuditSequence(member, workItemId) {
+  const commits = await history(member);
+  return Math.max(0, ...commits.flatMap(({ message }) => parseEvents(message, workItemId)).map(event => event.sequence));
+}
 export async function formatAudit(store, workItemId, eventIds = []) {
   const state = await store.load(workItemId);
   const events = state.records.filter(r => r.type === 'event' && (!eventIds.length || eventIds.includes(r.id)));

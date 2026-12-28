@@ -147,7 +147,9 @@ repository. Its records stay in the home folder.
 
 Input: `{workItemId,repositoryId,sessionId,cwd}`
 
-- **`init`** (or `create`) starts a work item at Requirements.
+- **`init`** (or `create`) starts a work item at Requirements. If the branch holds a work
+  item from another home folder or computer, it starts that one again. Its documents stay
+  registered, but its approvals and reviews do not count here, and the `warning` says so.
 - **`adopt`** (or `init --adopt`) registers existing work. `historyStartsAt` names the
   commit from which the framework knows the history; the default is the current one.
   This imports no approvals.
@@ -245,7 +247,9 @@ Resolving one conflict does not waive another rule.
 ### prune
 
 Archives finished operations, replaced evidence, inactive permissions and solved
-conflicts. It keeps everything that is open, uncertain or still needed.
+conflicts. It keeps everything that is open, uncertain or still needed. This also happens by
+itself at the end of a turn, and during a long one. If a command is refused with `CAPACITY`,
+run it yourself.
 
 ## Decisions
 

@@ -88,6 +88,11 @@ in progress is kept and continues in its phase.
 - `sdlc artifact register` names planned tests that `sdlc test run` will not run because of
   their Location. Before, you only heard about it after the commit.
 - `sdlc audit record` finds the repository by itself if the work item has only one.
+- Work from another computer could not be started again: `sdlc init` refused, and
+  `sdlc resume` then took over the old approvals from the Git history. `init` now starts it
+  again at Requirements, with its documents but without its approvals.
+- A long unattended run could stop because the records of the work item had become too large.
+  Finished records are now also archived during a run.
 - `sdlc init` warns if another agent has unfinished work in the same checkout, and shows how to
   create a worktree of your own.
 

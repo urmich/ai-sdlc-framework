@@ -377,18 +377,25 @@ export async function stayAttended(t, { cli, tools }) {
 }
 
 /** The user approves the Requirements in a dialog that the CLI shows for the agent's question. */
-export async function approveInDialog(t, { cli, tools, question, unwrap }) {
+export async function approveInDialog(t, { cli, tools, question, unwrap, decline }) {
   const APPROVAL = 'The requirements are approved. Write the test plan.';
   const workspace = await cli.createWorkspace(tools);
   t.after(() => workspace.remove());
   await workspace.install();
   let asked = false;
   let answered = false;
+  let waits = false;
+  let declined = false;
   const model = await cli.startScriptedModel({ launchPrompt: TASK,
     reviewer() { assert.fail('This session starts no sub-agent'); },
     async* main(conversation) {
       const self = agent(conversation, workspace, cli);
       const actor = yield* self.start();
+      if (decline) {
+        waits = true;
+        assert.ok((yield self.run('npm run dev | tee dev.log', 'Start the app')).includes(decline.instead));
+        declined = true;
+      }
       yield* self.prepareWorktree();
       yield* self.write('requirements', REQUIREMENTS);
       const decision = yield* self.must('decision prepare', { ...actor, kind: 'approval',
@@ -404,6 +411,13 @@ export async function approveInDialog(t, { cli, tools, question, unwrap }) {
     } });
   const window = await workspace.openWindow({ modelUrl: model.url, prompt: TASK, timeoutMs: 60_000, attended: true });
   try {
+    if (decline) {
+      // The user declines a command and says something else instead. No hook hears about the end of the command.
+      await window.waitFor(() => model.failure || waits);
+      await pause(2000);
+      await window.press(decline.key);
+      await window.type(decline.instead, () => model.failure || declined);
+    }
     await window.waitFor(() => model.failure || asked);
     // The dialog appears a moment after the question.
     await pause(2000);

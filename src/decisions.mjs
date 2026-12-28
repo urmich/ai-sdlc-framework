@@ -245,7 +245,7 @@ export async function prepareDecision(store, input) {
     const prevPeak = peakMap.get(pending.id);
     if (!prevPeak || byteSize(pending) > byteSize(prevPeak)) peakMap.set(pending.id, pending);
     requireThat(byteSize([...peakMap.values()]) <= LIMITS.workingSet, 'CAPACITY',
-      'Working set budget exceeded; prune superseded records before preparing a decision');
+      'Working set budget exceeded; archive the finished records with `sdlc prune` before preparing a decision');
     for (const obsoletePending of obsoletePendings) {
       tx.remove(obsoletePending.id);
     }

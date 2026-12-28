@@ -129,7 +129,7 @@ in WSL ran in a container there. The code has changed since, so the tests count 
 | Test I, second part | Sessions 1, 3 and 4 passed. Session 2 failed: tested on DEV instead of locally | Sessions 1 and 4 passed, 3 partly. Session 2 failed: tested on DEV instead of locally | Sessions 1 and 2 partly: the reviews did not end within the cost limit. 3 and 4 not run |
 | Test J | Passed on Windows. In WSL, passed tests became invalid later | The update passed on both systems, the review of the change was not recorded | Small change in WSL passed, without an update |
 
-The calculator worked in every session. T-41, T-226, T-233, T-240, T-248 and T-261 to T-266 cover the
+The calculator worked in every session. T-41, T-226, T-233, T-240, T-248 and T-261 to T-268 cover the
 fixes without a live model. Only a new round can show how a live model works with the new review
 procedure and the new text about DEV.
 

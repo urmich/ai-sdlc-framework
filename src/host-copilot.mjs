@@ -94,6 +94,14 @@ async function ranModel({ home, sessionId, toolCallId, agentId }) {
   }
 }
 
+async function endedCalls({ home, sessionId, calls }) {
+  const ended = new Set();
+  for await (const { data } of sessionEvents(home, sessionId, ['tool.execution_complete'])) {
+    if (calls.includes(data.toolCallId)) ended.add(data.toolCallId);
+  }
+  return ended;
+}
+
 // A sub-agent of Copilot has a session of its own, so a stop without an agent ends the turn.
 const readHook = (event, payload) => ({ event, payload,
   options: event === 'agentStop' && payload?.agentId === undefined ? { turnEnded: true } : {} });
@@ -134,6 +142,7 @@ itself.`,
   isOwnAnswer: answer => OWN_ANSWER.test(answer),
   sessionModel,
   ranModel,
+  endedCalls,
   readHook,
   writeHook: (event, result, advisory) => {
     if (event !== 'gate' || !(result.advisory || result.unmanaged)) return JSON.stringify(result);

@@ -76,7 +76,7 @@ test('T-240 a Copilot window runs unattended only if its first message starts wi
 
 test('T-240 an approval that the user types into Copilot\'s question dialog counts', {
   timeout: 2 * TIMEOUT_MS, skip: process.platform === 'win32' && 'Needs the script command of Linux or macOS',
-}, t => approveInDialog(t, { cli, tools,
+}, t => approveInDialog(t, { cli, tools, decline: { key: '3', instead: 'Do not start the app.' },
   question: message => ({ tool: 'ask_user', args: { message, requestedSchema: { type: 'object',
     properties: { answer: { type: 'string', title: 'Your answer' } }, required: ['answer'] } } }),
   unwrap: answer => /^User responded: (.*)$/u.exec(answer.trim())?.[1] }));

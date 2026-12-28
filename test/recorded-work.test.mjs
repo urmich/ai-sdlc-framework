@@ -32,6 +32,12 @@ export const validationDeclarations = {
   }]}, {"id": "T-266", "selectors": [{
     "name": "T-266 a commit without a recorded review result gives one reminder",
     "parents": []
+  }]}, {"id": "T-267", "selectors": [{
+    "name": "T-267 a work item from another computer starts again without its approvals",
+    "parents": []
+  }]}, {"id": "T-268", "selectors": [{
+    "name": "T-268 a long turn without a break does not fill the records of the work item",
+    "parents": []
   }]}],
   "applicability": [{
     "names": ["T-262 a Copilot reviewer gets the model and effort of the session, and the record says which model ran",
@@ -42,7 +48,9 @@ export const validationDeclarations = {
       "T-264 a decision that cannot be recorded is refused at once with the way out",
       "T-264 every rule that a check asks for can be overridden",
       "T-265 restoring a work item keeps passed tests while other tools run",
-      "T-266 a commit without a recorded review result gives one reminder"],
+      "T-266 a commit without a recorded review result gives one reminder",
+      "T-267 a work item from another computer starts again without its approvals",
+      "T-268 a long turn without a break does not fill the records of the work item"],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "recorded-work",
     "reason": "PR-only regression for results that real sessions lost, without starting a CLI or a model.",
@@ -60,15 +68,17 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle, OVERRIDE_RULE_FAMILIES, OVERRIDE_RULES } from '../src/authority.mjs';
 import { runCli } from '../src/cli.mjs';
-import { digest, SdlcError } from '../src/core.mjs';
+import { byteSize, digest, LIMITS, SdlcError } from '../src/core.mjs';
+import { formatAudit } from '../src/audit.mjs';
 import { applyDecision, prepareDecision } from '../src/decisions.mjs';
 import { finalizeDocReview, prepareDocReview } from '../src/doc-review.mjs';
 import { readJson, withLock, writeJson } from '../src/files.mjs';
 import { HOSTS } from '../src/hosts.mjs';
+import { pruneWork } from '../src/operations.mjs';
 import { resume } from '../src/recovery.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
 import { startCycle } from '../src/validation.mjs';
-import { artifact, cli, coding, completeReview, fixture, grant, observeFixtureRepository, recordFixtureTests } from './helpers.mjs';
+import { artifact, captureUserInput, cli, coding, completeReview, fixture, grant, observeFixtureRepository, recordFixtureTests } from './helpers.mjs';
 
 const TASK = 'Add CSV export and open a draft PR against main.';
 const PASSED = JSON.stringify({ verdict: 'Passed', findingsCount: 0, findings: [] });
@@ -103,7 +113,7 @@ function play(f, name) {
       },
       submit: prompt => call('userPromptSubmitted', { ...actor, prompt }),
       endTurn: agent => call('agentStop', { ...actor, ...agent }),
-      shell: (event, command) => call(event, { ...actor, toolName: 'bash', toolArgs: { command },
+      shell: (event, command, toolCallId) => call(event, { ...actor, toolCallId, toolName: 'bash', toolArgs: { command },
         ...(event === 'gate' ? {} : { toolResult: { resultType: 'success', textResultForLlm: '' } }) }),
       session: ({ model, effort }) => log({ type: 'session.model_change', data: { newModel: model, reasoningEffort: effort } }),
       review: async ({ prompt, model, effort, ran = model, output, toolCallId = 'call_1' }) => {
@@ -281,6 +291,21 @@ test('T-263 a command without a reported end does not cost the user a later answ
   assert.equal(await answer('Approve Requirements, please'), 'direct-uncredited');
   await host.endTurn();
   assert.equal(await answer('Approve Requirements now'), 'supported-input-hook');
+
+  // Copilot calls no hook for a command that the user declines, but its log shows the end.
+  const ends = toolCallId => host.log({ type: 'tool.execution_complete', data: { toolCallId, success: false, error: { code: 'rejected' } } });
+  await host.shell('gate', 'npm run dev | tee dev.log', 'call_8');
+  await host.shell('gate', 'npm run watch | tee watch.log', 'call_9');
+  await ends('call_8');
+  assert.equal(await answer('Approve Test Design'), 'direct-uncredited');
+  await ends('call_9');
+  assert.equal(await answer('Approve Test Design now'), 'supported-input-hook');
+  await host.shell('gate', 'npm run dev | tee dev.log', 'call_10');
+  await ends('call_10');
+  const selected = await host.receipts(() => host.call('postToolUse', { sessionId: f.sessionId, cwd: f.repo, toolName: 'ask_user',
+    toolArgs: { message: 'Do you approve the Technical Design?' },
+    toolResult: { resultType: 'success', textResultForLlm: 'User responded: I approve' } }));
+  assert.deepEqual([selected.source, selected.captureProvenance], ['ask_user', 'supported-input-hook']);
 });
 
 test('T-264 a decision that cannot be recorded is refused at once with the way out', async t => {
@@ -466,4 +491,71 @@ test('T-266 a commit without a recorded review result gives one reminder', async
   await recordFixtureTests(f.store, next, cycleTests(next).filter(item => item.environment === 'local' && item.checkpoint === 'pre-review'));
   await completeReview(f, next);
   assert.equal(await commit(), '', 'The result is recorded');
+});
+
+test('T-267 a work item from another computer starts again without its approvals', async t => {
+  const f = await coding(await fixture(t));
+  await f.runGit('add', '.');
+  await f.runGit('commit', '-qm', 'Approve the documents', '-m', (await formatAudit(f.store, f.workItemId)).trailers);
+  const { workItemId } = f;
+  // The same branch, but a home that has never seen the work item.
+  const { store } = await fixture(t, { initialize: false });
+  const actor = { workItemId, sessionId: 'session-b' };
+  await captureUserInput(store, { sessionId: actor.sessionId, input: 'Continue the work.' });
+  const unknown = { code: 'BINDING', message: /has no records of work item wi-test\. .*start it again here with `sdlc init`: approvals and reviews do not carry over/u };
+  await assert.rejects(() => resume(store, { cwd: f.repo, sessionId: actor.sessionId }), unknown);
+  await assert.rejects(() => prepareDecision(store, { ...actor, kind: 'approval',
+    effect: { transition: { from: 'requirements', to: 'test-design' } } }), unknown);
+
+  const started = await store.init({ ...actor, repositoryId: 'primary', cwd: f.repo });
+  assert.match(started.warning, /started with another agent CLI, home or computer\. Its approvals and reviews do not count here/u);
+  const restored = await resume(store, { cwd: f.repo, sessionId: actor.sessionId });
+  assert.equal(restored.phase, 'requirements');
+  assert.deepEqual((await store.records(workItemId)).filter(record => record.type === 'event'), []);
+  assert.equal((await store.init({ ...actor, repositoryId: 'primary', cwd: f.repo })).warning, undefined, 'Only the first start is a new one');
+  await grant({ ...f, store, sessionId: actor.sessionId }, 'approval',
+    { transition: { from: 'requirements', to: 'test-design' } }, { prepared: true });
+  assert.deepEqual((await store.records(workItemId)).filter(record => record.type === 'event').map(event => event.sequence), [4],
+    'The history already holds three decisions');
+
+  // The first computer gets both kinds with the branch, and keeps its own state.
+  await f.runGit('add', '.');
+  await f.runGit('commit', '-qm', 'Approve again', '-m', (await formatAudit(store, workItemId)).trailers);
+  await resume(store, { cwd: f.repo, sessionId: actor.sessionId });
+  assert.equal((await store.load(workItemId)).checkpoint.phase, 'test-design');
+
+  // Lost records of the same home still come back from the history.
+  await fs.rm(path.join(f.store.workPath(workItemId), 'checkpoint.json'));
+  await assert.rejects(() => f.store.init({ workItemId, sessionId: f.sessionId, repositoryId: 'primary', cwd: f.repo }),
+    { code: 'RECOVERY', message: /run sdlc resume/u });
+});
+
+test('T-268 a long turn without a break does not fill the records of the work item', async t => {
+  const rows = Array.from({ length: 40 }, (_, index) => `| T-${index} | FR-001 | AC-001.1 | local | unit | pre-review | automated | agent | local | ${
+    'The export contains every row in its order. '.repeat(12)} | test/unit.mjs | NotRun |`);
+  const f = await coding(await fixture(t), { testPlan: ['# Plan',
+    '| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Status |',
+    `|${' --- |'.repeat(12)}`, ...rows].join('\n') });
+  const host = play(f, 'copilot');
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const size = async () => byteSize(await f.store.records(f.workItemId));
+  let last;
+  const validate = async round => {
+    await fs.writeFile(path.join(f.repo, 'core.mjs'), `export const round = ${round};\n`);
+    ({ cycle: last } = await startCycle(f.store, { ...actor, cause: 'Validate the candidate' }));
+  };
+  let rounds = 0;
+  while (await size() < LIMITS.workingSet / 2) await validate(rounds++);
+  await recordFixtureTests(f.store, last, cycleTests(last));
+  // The agent never ends its turn. The hook after a tool archives what is finished.
+  assert.equal(await host.shell('postToolUse', 'git status'), '');
+  const { records, checkpoint } = await f.store.load(f.workItemId);
+  assert.equal(records.filter(record => record.type === 'cycle').length, 1);
+  assert.equal(currentCycle(records, checkpoint).id, last.id);
+  assert.equal(Object.keys(currentCycle(records, checkpoint).results).length, 40, 'The current results stay');
+
+  // Without a hook, the refusal names the way out.
+  await assert.rejects(async () => { for (;;) await validate(rounds++); }, { code: 'CAPACITY', message: /Run `sdlc prune`/u });
+  await pruneWork(f.store, f.workItemId);
+  await validate(rounds++);
 });

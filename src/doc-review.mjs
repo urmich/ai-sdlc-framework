@@ -1609,7 +1609,7 @@ export async function prepareDocReview(store, input) {
       // verdicts and runtime Blocked records always fit inside the pre-removal persisted peak.
       const TERMINAL_AGGREGATE_HEADROOM = 4096;
       requireThat(byteSize([...peakMap.values()]) + TERMINAL_AGGREGATE_HEADROOM <= LIMITS.workingSet, 'CAPACITY',
-        'Working set budget exceeded; prune or archive superseded records before preparing document review');
+        'Working set budget exceeded; archive the finished records with `sdlc prune` before preparing document review');
 
       const sequence = await nextDocReviewSequence(
         store, input.workItemId, tx.all(), 'attemptSequence', scopeKey);

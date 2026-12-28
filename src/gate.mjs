@@ -1135,6 +1135,7 @@ async function recordUnmanagedInvocation(store, payload) {
           if (requests.length >= 32) session.unmanagedInputHookOverflow = true;
           session.unmanagedInputHookRequests = [...requests,
             { requestFingerprint,
+              ...(payload.toolCallId ? { toolCallId: payload.toolCallId } : {}),
               ...(publicHookEvents.length ? { publicHookEvents } : {}) }].slice(-32);
         }
         workItemId = session.workItemId;

@@ -395,8 +395,8 @@ export function summaryPage(items, base, field, { offset = 0, limit = 100, comma
     count = Math.floor(count / 2);
   }
 }
-export function budget(value, limit, label) {
-  requireThat(byteSize(value) <= limit, 'CAPACITY', `${label} exceeds ${limit} UTF-8 bytes; no data was truncated`);
+export function budget(value, limit, label, wayOut = '') {
+  requireThat(byteSize(value) <= limit, 'CAPACITY', `${label} exceeds ${limit} UTF-8 bytes; no data was truncated${wayOut}`);
   return value;
 }
 export function safeRecord(value, limit = LIMITS.record) {

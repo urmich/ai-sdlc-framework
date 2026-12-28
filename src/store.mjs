@@ -7,6 +7,7 @@ import { atomicWrite, canonicalPath, exists, immutableJson, isRunningElsewhere, 
   readBytes, readJson, readJsonEntries, safePath, updateJson, withLock, writeJson } from './files.mjs';
 import { DEFAULT_HOST, hostHome, HOSTS, installedHost } from './hosts.mjs';
 import { bindingKey, checkoutIdentity, git, identity, repositoryPaths, requireCompleteHistory, sameBinding, validateAutomaticWorktree, validateBinding, validateWorktreeBinding } from './git.mjs';
+import { lastAuditSequence } from './audit.mjs';
 import { validateManifest, validateRecord } from './schemas.mjs';
 import { sameNativePath, withinNativePath } from './platform.mjs';
 import { bindCandidateReviewEvidence, currentCycle, currentTestEvidence, latestCandidateReviewAttempt,
@@ -27,6 +28,7 @@ import { readValidationObject } from './validation-catalog.mjs';
 
 const emptyRegistry = () => ({ schemaVersion: 1, revision: 0, bindings: {} });
 const registryLockOptions = { waitMs: 15_000, retryMs: 50 };
+const PRUNE = '. Run `sdlc prune`, which archives the finished records, and repeat the command';
 // How a read fails when another process replaces or removes the file at that moment.
 const REPLACED_FILE = ['STALE', 'ENOENT', ...(process.platform === 'win32' ? ['EPERM', 'EACCES', 'EBUSY'] : [])];
 const LOAD_ATTEMPTS = 5;
@@ -764,8 +766,18 @@ export class Store {
     budget(records, LIMITS.workingSet, 'Active work-item records');
     return records;
   }
+  // The repository names the work item, but its records stay in the home that made them.
+  async requireRecords(workItemId) {
+    const kept = await Promise.all(['binding.json', 'checkpoint.json'].map(name => exists(path.join(this.workPath(workItemId), name))));
+    requireThat(kept.some(Boolean), 'BINDING', `${this.home} has no records of work item ${workItemId}. If it was started with another ` +
+      'agent CLI, home or computer, continue it there, or start it again here with `sdlc init`: approvals and reviews do not carry over');
+  }
   async metadata(workItemId) {
-    const metadata = await readJson(path.join(this.workPath(workItemId), 'binding.json'), { limit: LIMITS.checkpoint });
+    const metadata = await readJson(path.join(this.workPath(workItemId), 'binding.json'), { limit: LIMITS.checkpoint })
+      .catch(async error => {
+        if (error.code === 'ENOENT') await this.requireRecords(workItemId);
+        throw error;
+      });
     object(metadata, ['schemaVersion', 'revision', 'workItemId', 'coordinatorId', 'members']);
     requireThat(metadata.workItemId === workItemId && metadata.schemaVersion === 1, 'SCHEMA', 'Invalid work-item binding');
     return metadata;
@@ -969,7 +981,7 @@ export class Store {
       const projected = projectCheckpoint(tx.checkpoint, [...pending.values()]);
       projected.revision = state.checkpoint.revision + 1;
       budget(projected, LIMITS.checkpoint, 'Checkpoint');
-      budget([...pending.values()], LIMITS.workingSet, 'Active work-item records');
+      budget([...pending.values()], LIMITS.workingSet, 'Active work-item records', PRUNE);
       // Retention can durably archive obsolete records under this same lock.
       const persistedRecords = await this.records(workItemId);
       const peak = new Map(persistedRecords.map(record => [record.id, record]));
@@ -977,7 +989,7 @@ export class Store {
         const previous = peak.get(record.id);
         if (!previous || byteSize(record) > byteSize(previous)) peak.set(record.id, record);
       }
-      budget([...peak.values()], LIMITS.workingSet, 'Persisted pre-removal working set');
+      budget([...peak.values()], LIMITS.workingSet, 'Persisted pre-removal working set', PRUNE);
       requireThat(projected.blockerRefs.length <= LIMITS.blockers, 'CAPACITY', 'At most 20 active blockers are allowed');
       requireThat([...pending.values()].filter(r => r.type === 'operation' && !['succeeded', 'failed', 'cancelled', 'not-started'].includes(r.status)).length <= LIMITS.unresolved,
         'CAPACITY', 'At most 20 unresolved operations are allowed; reconcile existing work');
@@ -1029,11 +1041,17 @@ export class Store {
           'BINDING', 'Work item already bound elsewhere; use member mapping');
         if (input.historyStartsAt) requireThat(/^[a-f0-9]{40,64}$/u.test(input.historyStartsAt), 'INPUT', 'Adoption boundary must be a full commit ID');
         const metadata = oldBinding ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId, members: [member] };
+        const checkpointFile = path.join(directory, 'checkpoint.json');
+        let startsAgain = false;
         const persistBinding = async file => {
           const previous = await readJson(file, { optional: true });
           if (previous) requireThat(previous.workItemId === workItemId && previous.coordinatorId === member.repositoryId, 'BINDING', 'Existing manifest conflicts');
-          const manifest = previous ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId,
-            repositoryIds: [member.repositoryId], artifacts: [], historyStartsAt: input.adopt ? (input.historyStartsAt ?? member.head) : null };
+          const recorded = await exists(checkpointFile);
+          startsAgain = Boolean(previous && !oldBinding && !recorded);
+          // Another home started it. Its approvals are in the history up to here, and they do not count in this one.
+          const manifest = startsAgain ? { ...previous, revision: previous.revision + 1, historyStartsAt: member.head ?? null } :
+            previous ?? { schemaVersion: 1, revision: 0, workItemId, coordinatorId: member.repositoryId,
+              repositoryIds: [member.repositoryId], artifacts: [], historyStartsAt: input.adopt ? (input.historyStartsAt ?? member.head) : null };
           if (automatic) {
             await this.claimAutomaticWorktrees(registry, metadata, oldBinding ? await this.records(workItemId) : []);
             // Git reservations are already durable: interruption here must not admit another owner.
@@ -1042,13 +1060,17 @@ export class Store {
             await this.fault('init:automatic-reservation');
           }
           await writeJson(file, manifest);
-          await writeJson(bindingFile, metadata);
-          const checkpointFile = path.join(directory, 'checkpoint.json');
-          if (!(await exists(checkpointFile)) && (previous || oldBinding)) {
-            await writeJson(this.recoveryPath(workItemId), { workItemId, required: true });
-            requireThat(false, 'RECOVERY', 'Existing work item is missing its checkpoint; run sdlc resume instead of reinitializing');
+          if (startsAgain) {
+            // New decisions get new numbers, because the first home can meet both kinds in the history.
+            await writeJson(checkpointFile, { ...emptyCheckpoint(workItemId, member.repositoryId),
+              policyGeneration: await lastAuditSequence(member, workItemId) });
           }
-          if (!(await exists(checkpointFile))) {
+          await writeJson(bindingFile, metadata);
+          if (!recorded && !startsAgain) {
+            if (oldBinding) {
+              await writeJson(this.recoveryPath(workItemId), { workItemId, required: true });
+              requireThat(false, 'RECOVERY', 'Existing work item is missing its checkpoint; run sdlc resume instead of reinitializing');
+            }
             await writeJson(checkpointFile, emptyCheckpoint(workItemId, member.repositoryId));
           }
           if (!automatic) {
@@ -1060,6 +1082,8 @@ export class Store {
         else await this.#withInteractiveManifestReservations(metadata, resolveManifest, persistBinding);
         await this.bindSession(sessionId, workItemId, member);
         const warnings = [
+          startsAgain ? 'This work item was started with another agent CLI, home or computer. Its approvals and reviews do not count here, ' +
+            'so it starts again at Requirements. Its documents stay registered. Tell the user, and ask again for each approval.' : undefined,
           input.adopt ? 'Adoption imports identity, not historical approval or Coding authority.' : undefined,
           automatic ? input.adopt ? undefined : await defaultBranchWarning(metadata, member, await this.records(workItemId)) :
             await sharedCheckoutWarning(this, metadata, member, workItemId),
@@ -1182,10 +1206,6 @@ export class Store {
     }
     requireThat(candidates.size === 1, 'BINDING', candidates.size ? 'Multiple plausible work items; select explicitly and resolve conflicting bindings' : 'No recoverable work-item binding; initialize or explicitly map the coordinator');
     const workItemId = [...candidates][0];
-    // The repository names the work item, but its records stay in the home that made them.
-    requireThat(await exists(path.join(this.workPath(workItemId), 'binding.json')), 'BINDING',
-      `${this.home} has no records of work item ${workItemId}. It was started with another agent CLI, home or computer. ` +
-      'Continue it there, or start it again here with `sdlc init`: approvals and reviews do not carry over');
     const metadata = await this.metadata(workItemId);
     const member = metadata.members.find(m => bindingKey(m) === bindingKey(observed));
     requireThat(member, 'BINDING', 'Current branch/worktree has no matching member binding; old phase is not authority');

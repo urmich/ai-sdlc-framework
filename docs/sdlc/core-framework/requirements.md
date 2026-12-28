@@ -1102,6 +1102,9 @@ and the lightweight references needed to locate those records.
   retired from the active working set once no current result, unresolved
   operation, or applicable authority depends on them. Archival preserves
   recovery/history without allowing repeated results to exhaust active capacity.
+  This also happens during a turn as soon as the active records fill half of their space,
+  because an unattended session can work for hours in one turn. A refusal for lack of space
+  names the command that archives finished records.
 - AC-028.9: Pruning preserves any event still referenced by the current Review or
   another active dependency. A monotonic event-sequence high-water mark prevents
   sequence reuse after an older or highest-sequence event is archived.
@@ -1215,6 +1218,10 @@ action. The existence of saved documents alone does not satisfy this requirement
   hook was stopped before it had checked the files. Results of DEV and STAGING are
   dropped then, because the stopped action may have changed them. A hook that cannot
   check the files yet keeps the results and says so.
+- AC-030.12: A work item whose records are in another home or on another computer starts
+  again at Requirements with `sdlc init`. The approvals and reviews in the Git history before
+  that point do not count there, also after a recovery, and the result tells the user so. Its
+  registered documents stay. Every command that needs the missing records names this way.
 
 **Source:** S-19, S-44.
 
@@ -1267,8 +1274,9 @@ information throughout the lifecycle.
   instructions that authorize tool execution or bypass approval gates.
 - AC-032.4: A command that might call the input hooks, and whose end nobody reported,
   takes the credit from a user message only until the end of the turn. So a command that
-  the user declined or interrupted does not cost a later answer. The refusal says how the
-  user can answer again.
+  the user declined or interrupted does not cost a later answer. If the log of the session
+  shows that the command has ended, already the next answer counts, also in the same turn.
+  The refusal says how the user can answer again.
 - AC-032.5: A push or pull request permission that needs facts of a hosting service is
   refused at once if no trusted adapter has observed the repository. The message says that
   other fields do not change that, and that the user's message itself is the permission.

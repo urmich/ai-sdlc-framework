@@ -1,8 +1,8 @@
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { LIMITS, digest, fingerprint, id, isHeld, now, object, requireThat, safeRecord, text } from './core.mjs';
-import { canonicalPath, immutableJson, readJson, updateJson, writeJson } from './files.mjs';
+import { LIMITS, byteSize, digest, fingerprint, id, isHeld, now, object, requireThat, safeRecord, text } from './core.mjs';
+import { canonicalPath, exists, immutableJson, readJson, updateJson, writeJson } from './files.mjs';
 import { classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
   normalizeHook, publicHookInvocationEvents } from './gate.mjs';
 import { pruneWork, recordOperation } from './operations.mjs';
@@ -25,6 +25,8 @@ import { sessionMode } from './unattended.mjs';
 // a while. The time limits of the hooks leave room for every wait.
 const SESSION_LOCK = { waitMs: 3000 };
 const RECOVERY_WAIT_MS = 20_000;
+// Records that cannot be archived must not start the clean-up after every tool call.
+const TIDY_STEP = 16 * 1024;
 
 async function persistReceipt(store, input, captureProvenance) {
   object(input, ['sessionId', 'source', 'input', 'timestamp', 'pendingDecisionId', 'sourceRef'],
@@ -61,11 +63,11 @@ export async function captureReceipt(store, input) {
 async function completeInputHookInvocation(store, event, hook) {
   const file = store.sessionPath(hook.sessionId);
   const session = await readJson(file, { optional: true });
-  if (!session?.unmanagedInputHookRequests?.length || !hook.cwd || !hook.toolName) return session;
+  if (!session?.unmanagedInputHookRequests?.length || !hook.cwd || !hook.toolName) return;
   const requestFingerprint = fingerprint(hook.toolName, hook.toolArgs,
     await canonicalPath(hook.cwd));
   const publicHookEvents = await publicHookInvocationEvents(hook);
-  return updateJson(file, {}, current => {
+  await updateJson(file, {}, current => {
     // Caller-supplied completion fields cannot credit an active public callback.
     if (current.unmanagedInputHookRequests?.some(request =>
       request.publicHookEvents?.includes(event))) return current;
@@ -111,6 +113,18 @@ async function remindOfReview(store, session, { toolArgs }) {
   const { reviewCommand } = store.host;
   return `No result of ${reviewCommand} is recorded for this candidate. If it has passed, ask the user in your next message to confirm ` +
     'that the review is complete, and record the answer as a review-result decision. If it has not run, tell the user. Nothing was blocked.';
+}
+
+// No hook reports the end of a command that the user declined. The log of the session can.
+async function forgetEndedRequests(store, sessionId) {
+  const file = store.sessionPath(sessionId);
+  const waiting = (await readJson(file, { optional: true }))?.unmanagedInputHookRequests ?? [];
+  const calls = waiting.map(request => request.toolCallId).filter(Boolean);
+  if (!calls.length || !store.host.endedCalls) return;
+  const ended = await store.host.endedCalls({ home: store.home, sessionId, calls });
+  if (!ended.size) return;
+  await updateJson(file, {}, current => ({ ...current, unmanagedInputHookRequests:
+    (current.unmanagedInputHookRequests ?? []).filter(request => !ended.has(request.toolCallId)) }), SESSION_LOCK);
 }
 
 // No command of the turn is running any more, although nobody reported its end.
@@ -189,6 +203,26 @@ const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory: classify th
  * prompts the agent scheduled, and which sub-agent's report belongs to the result.
  */
 export async function handleHook(store, event, payload, options = {}) {
+  const result = await processHook(store, event, payload, options);
+  if (['postToolUse', 'postToolUseFailure'].includes(event)) await tidyRecords(store, normalizeHook(payload).sessionId);
+  return result;
+}
+
+// The end of a turn archives finished records. An unattended session can work for hours in one turn.
+async function tidyRecords(store, sessionId) {
+  const session = await readJson(store.sessionPath(sessionId), { optional: true });
+  if (!session?.workItemId || await exists(store.assurancePath(session.workItemId))) return;
+  try {
+    const size = async () => byteSize(await store.records(session.workItemId));
+    if (await size() < Math.max(LIMITS.workingSet / 2, (session.tidiedSize ?? 0) + TIDY_STEP)) return;
+    await pruneWork(store, session.workItemId);
+    await noteInSession(store, sessionId, { tidiedSize: await size() });
+  } catch (error) {
+    if (!isHeld(error)) throw error;
+  }
+}
+
+async function processHook(store, event, payload, options) {
   const { sessionId } = normalizeHook(payload);
   const reviewCommand = store.host.words.REVIEW_COMMAND;
   requireThat(sessionId, 'HOOK', 'Hook payload needs a session ID');
@@ -206,11 +240,12 @@ export async function handleHook(store, event, payload, options = {}) {
   let preloadedSession;
   let assuranceToken;
   if (['postToolUse', 'postToolUseFailure'].includes(event)) {
-    preloadedSession = await completeInputHookInvocation(store, event, rawNormalized);
+    await completeInputHookInvocation(store, event, rawNormalized);
   }
+  if (['userPromptSubmitted', 'postToolUse', 'postToolUseFailure'].includes(event)) await forgetEndedRequests(store, sessionId);
   if (['postToolUse', 'postToolUseFailure'].includes(event) &&
       rawNormalized.toolName !== 'ask_user') {
-    preloadedSession ??= await readJson(store.sessionPath(sessionId), { optional: true });
+    preloadedSession = await readJson(store.sessionPath(sessionId), { optional: true });
     if (preloadedSession?.workItemId) {
       assuranceToken = await store.markAssurancePending(preloadedSession.workItemId,
         `Recheck candidate after ${event}:${rawNormalized.toolName ?? 'unknown-tool'}`);

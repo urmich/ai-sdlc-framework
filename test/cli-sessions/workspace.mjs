@@ -171,6 +171,10 @@ export function openWindow(command, { cwd, env, timeoutMs }) {
   return {
     waitFor: condition => pressUntil(condition, 100),
     type: (message, received) => pressUntil(received, 5000, message, '\r'),
+    async press(key) {
+      child.stdin.write(key);
+      await pause(1000);
+    },
     async close() {
       await pressUntil(() => !open, 0, '\x03');
       await closed;
