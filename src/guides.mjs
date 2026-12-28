@@ -29,10 +29,8 @@ export const startGuideFiles = session => START[mode(session)];
 export const startGuides = (store, session) =>
   startGuideFiles(session).map(file => path.join(store.home, 'sdlc', 'instructions', ...file.split('/'))).join(' and ');
 
+// The always-loaded instructions say where this folder is. Its path could be too long for the summary of `resume`.
+const named = files => files.length ? `Read in sdlc/instructions when the job begins: ${files.join(', ')}` : null;
 /** One line that names the guides of a stage, for the mode of this session. */
-export function namedGuides(store, files) {
-  return files.length ? `Read in ${path.join(store.home, 'sdlc', 'instructions')} when the job begins: ${files.join(', ')}` : null;
-}
-export const stageGuides = (store, session, stage) => namedGuides(store, guideFiles(session, stage));
-export const resumeGuides = (store, session, stage) =>
-  namedGuides(store, [...startGuideFiles(session), ...guideFiles(session, stage)]);
+export const stageGuides = (session, stage) => named(guideFiles(session, stage));
+export const resumeGuides = (session, stage) => named([...startGuideFiles(session), ...guideFiles(session, stage)]);

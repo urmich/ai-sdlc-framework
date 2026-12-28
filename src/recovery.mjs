@@ -945,7 +945,7 @@ export async function resume(store, input) {
       docReviewSequences: await readDocReviewSequences(store, workItemId),
       candidateReview, specificationReview,
     }),
-    guides: resumeGuides(store, currentSession,
+    guides: resumeGuides(currentSession,
       candidateReview?.review ? 'publishing' : state.checkpoint.phase),
     ...(autoDocSummary ? { autoDocReview: {
       enabled: true,
@@ -998,7 +998,10 @@ export async function resume(store, input) {
     delete result.repositories;
     result.repositoryDetailNotice = 'Use detailCommand --offset 0 --limit 100 for repository identities.';
   }
+  // The always-loaded instructions name the guides as well, so the documents come first.
+  if (outputBytes() > LIMITS.context) delete result.guides;
   if (outputBytes() > LIMITS.context) {
+    result.guides = summary.guides;
     const inventory = state.manifest.artifacts.map(artifact => ({
       role: artifact.role,
       repositoryId: artifactRepositoryId(artifact, state.manifest),
@@ -1049,7 +1052,6 @@ export async function resume(store, input) {
       delete result.detailCommand;
       result.detailNotice = 'Use sdlc status for full orientation details.';
     }
-    // The always-loaded instructions name the guide as well.
     if (outputBytes() > LIMITS.context) delete result.guides;
     if (outputBytes() > LIMITS.context) {
       result.nextAction = 'Run sdlc status for details.';

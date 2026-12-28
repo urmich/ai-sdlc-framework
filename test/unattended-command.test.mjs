@@ -252,14 +252,13 @@ test('T-242 the mode and its guide survive a compaction', async t => {
   const orientation = async () => (await resume(f.store, { cwd: f.repo, sessionId: f.sessionId, workItemId: f.workItemId }));
   await started(f, f.sessionId, { initialPrompt: `/sdlc-unattended ${TASK}` });
   await handleHook(f.store, 'preCompact', { sessionId: f.sessionId, cwd: f.repo, trigger: 'auto' });
-  const folder = path.join(f.home, 'sdlc', 'instructions');
   const { autoDocReview, guides } = await orientation();
   assert.equal(autoDocReview.enabled, true);
-  assert.equal(guides, `Read in ${folder} when the job begins: starting/common.md, starting/unattended.md, knowledge-retrieval/common.md, reviewing/unattended.md`);
+  assert.equal(guides, 'Read in sdlc/instructions when the job begins: starting/common.md, starting/unattended.md, knowledge-retrieval/common.md, reviewing/unattended.md');
   await started(f, f.sessionId, { source: 'resume', initialPrompt: 'Continue' });
   const ordinary = await orientation();
   assert.equal(ordinary.autoDocReview, undefined);
-  assert.equal(ordinary.guides, `Read in ${folder} when the job begins: starting/common.md, starting/manual.md, knowledge-retrieval/common.md`);
+  assert.equal(ordinary.guides, 'Read in sdlc/instructions when the job begins: starting/common.md, starting/manual.md, knowledge-retrieval/common.md');
 });
 
 test('T-242 initialization names a missing default branch before any work', async t => {

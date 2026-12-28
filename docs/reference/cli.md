@@ -229,8 +229,8 @@ exist on another page.
 - **`resume`** rebuilds the state from the records and the commits, finds changed files
   and uncertain operations, and returns the document paths, the next action and a
   token. The summary has at most 1.5 KiB; `detailCommand` leads to the rest. `guides` names the
-  installed instructions that the current stage and the mode of the session need. A step to the
-  next stage returns it too.
+  installed instructions that the current stage and the mode of the session need, unless the
+  summary would get too long. A step to the next stage returns it too.
 - **`context ack --token TOKEN`** confirms that the session has read this state. It is
   accepted in the same session, while nothing has changed since.
 

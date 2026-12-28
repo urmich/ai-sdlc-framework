@@ -189,7 +189,7 @@ export function agent(conversation, workspace, cli) {
       const decision = yield* self.decide({ from, to });
       assert.equal(decision.error, undefined, `${from} to ${to} was refused: ${JSON.stringify(decision.error)}`);
       const { guides } = yield* self.must('decision apply --delegated', { ...actor, decisionId: decision.id });
-      assert.equal(guides, stageGuides({ home: workspace.cliHome }, UNATTENDED, to), 'The step to the next stage names its guides');
+      assert.equal(guides, stageGuides(UNATTENDED, to), 'The step to the next stage names its guides');
     },
   };
   return self;
@@ -274,7 +274,7 @@ async function* deliver(self, actor, workspace, cli) {
   yield self.run('echo The conversation goes on', 'Continue after the compaction');
   const { autoDocReview, guides } = yield* self.recover();
   assert.equal(autoDocReview.enabled, true);
-  assert.equal(guides, `Read in ${path.join(workspace.cliHome, 'sdlc', 'instructions')} when the job begins: ` +
+  assert.equal(guides, 'Read in sdlc/instructions when the job begins: ' +
     'starting/common.md, starting/unattended.md, testing/common.md, reviewing/unattended.md');
 
   // R2, in the background: a reviewer without a verdict does not count.

@@ -231,7 +231,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   'Supply the evidence file only through --evidence-file');
   // The next stage has other guides, and they depend on the mode of the session.
   const withGuides = async (value, stage) => {
-    const guides = stage && stageGuides(store, await readDocReviewSession(store, session.sessionId), stage);
+    const guides = stage && stageGuides(await readDocReviewSession(store, session.sessionId), stage);
     return guides ? { ...value, guides } : value;
   };
   let result;
