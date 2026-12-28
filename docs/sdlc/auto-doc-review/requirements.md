@@ -513,7 +513,7 @@ enforces the order of the stages there, and it gives the reviewers their task it
   until the code review has passed, and the code review until the local tests have passed.
   A pull request is also refused in a session without a work item, and if the command names the
   program by its path, sets a variable or an option before the action, or stands inside another
-  command.
+  command. A text that only quotes such a command, for example a commit message, is not refused.
 - AC-238.2: After each command the framework compares the files, because a shell command can
   write them too. If a project file changed too early, every further step is refused until
   the change is undone. A commit does not hide it. What was there before the run, and what a

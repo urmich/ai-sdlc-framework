@@ -178,7 +178,7 @@ async function session(t, startup = { unattended: true }) {
     async allows(...args) {
       assert.notEqual((await before(...args)).permissionDecision, 'deny', JSON.stringify(args));
       // A command that runs ends too.
-      if (args[0] === 'bash') await f.after(...args);
+      if (['bash', 'powershell'].includes(args[0])) await f.after(...args);
     },
     async refuses(reason, ...args) {
       const { permissionDecision, permissionDecisionReason } = await before(...args);
@@ -198,6 +198,8 @@ test('T-271 an unattended session cannot change project files before Coding', as
   await f.refuses(/the work item has not begun.*core\.txt/u, ...create(f.file('core.txt')));
   await f.allows(...create(f.file('.sdlc/config.json')));
   await f.refuses(/no work item yet.*sdlc init/u, ...shell('gh pr create --draft'));
+  await f.refuses(/no work item yet/u, 'powershell', { command: 'Write-Output "Opened $(gh pr create --draft)"' });
+  await f.allows('powershell', { command: 'git commit --allow-empty -m "Use `gh pr create --draft` later"' });
   await f.begin();
   await f.refuses(/at Requirements.*until Coding begins: docs\/requirements\.md.*`planned: true`/u, ...create(f.file('docs/requirements.md')));
   await f.document(true);
@@ -264,9 +266,11 @@ test('T-271 an unattended pull request waits for the code review', async t => {
   for (const command of ['gh pr create --draft', 'git push -u origin feature/fixture && gh pr create --draft', 'az repos pr create --draft',
     'glab mr create --draft', 'gh api repos/example/core/pulls -f title=Core', 'GH_TOKEN="$TOKEN" gh pr create --draft', '/usr/bin/gh pr create',
     'gh -R example/core pr create --draft', 'gh pr -R example/core create', 'url=$(gh pr create --draft)', '(cd app && gh pr create)',
-    'env GH_TOKEN=x gh api repos/example/core/pulls -f title=Core', 'echo "Opened $(gh pr create --draft)"']) await f.refuses(unreviewed, ...shell(command));
+    'env GH_TOKEN=x gh api repos/example/core/pulls -f title=Core', 'echo "Opened $(gh pr create --draft)"',
+    'git commit --allow-empty -m "$(cat <<\'EOF\'\nText\nEOF\n)" && gh pr create --draft', 'echo "$(cat <<\'EOF\'\nText\nEOF\n) $(gh pr create --draft)"']) await f.refuses(unreviewed, ...shell(command));
   await f.refuses(unreviewed, 'mcp__github__create_pull_request', { title: 'Core', draft: true });
   for (const command of ['git push -u origin feature/fixture', 'gh pr view 1', 'gh -R example/core pr list', 'echo "gh pr create"', 'git commit --allow-empty -m "Explain gh pr create"', 'gh api repos/example/core/pulls',
+    'git commit --allow-empty -m "Use \\`gh pr create --draft\\` later"', 'git commit --allow-empty -m "$(cat <<\'EOF\'\nUse `gh pr create --draft` or $(gh pr create --draft) later\nEOF\n)"',
     'gh api repos/example/core/pulls/1/comments -f body=Done']) await f.allows(...shell(command));
   await grant(f, 'override', { rules: ['candidate-review'], reason: 'The user reviews the code in the pull request' });
   await f.allows(...shell('gh pr create --draft'));

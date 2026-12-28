@@ -35,9 +35,12 @@ function subcommands(rest, count) {
 const PULL_REQUEST_TOOL = /(?:create|open)[_-]?(?:draft[_-]?)?(?:pull|merge)[_-]?request|(?:pull|merge)[_-]?requests?[_-]?create/iu;
 const PULL_REQUEST_COMMAND = /^(?:gh pr (?:create|new)|az repos pr create|glab mr (?:create|new))$/u;
 const PULL_REQUEST_API = /^\s*api\b(?=[\s\S]*\/pulls(?![\w/]))(?=[\s\S]*(?:\s-X\s*POST|\s--method[\s=]+POST|\s-[fF]\b|\s--(?:raw-)?field\b|\s--input\b))/u;
+// A quoted here-document is only text, for example a commit message in `$(cat <<'EOF' … EOF)`.
+const QUOTED_DOCUMENT = /\$\(\s*cat\s+-?\s*['\\]([\w-]+)'?\s[\s\S]*?\s\1\s*\)/gu;
 const opensPullRequest = ({ toolName }, commands) => PULL_REQUEST_TOOL.test(toolName) ||
-  // A command can stand inside another one, for example in `url=$(gh pr create)`.
-  commands.some(({ code }) => code.split(/\$\(|`/u).some(part => {
+  // A command can stand inside another one, for example in `url=$(gh pr create)`. In PowerShell a backtick only escapes.
+  commands.some(({ code }) => (toolName === 'powershell' ? code.split(/(?<!`)\$\(/u) :
+    code.replace(QUOTED_DOCUMENT, '$(cat)').split(/(?<!\\)(?:\$\(|`)/u)).some(part => {
     const { name, rest } = programOf(part);
     return PULL_REQUEST_COMMAND.test([name, ...subcommands(rest, name === 'az' ? 3 : 2)].join(' ')) ||
       name === 'gh' && PULL_REQUEST_API.test(rest);

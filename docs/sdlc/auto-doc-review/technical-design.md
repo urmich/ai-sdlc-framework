@@ -456,7 +456,9 @@ They act only if `isAutonomousDocReviewActive()` says that the session is unatte
 1. **Before a tool call,** `gate()` calls `unattendedRule()`. It refuses an edit of a project
    file before Coding, a pull request before the code review, and a review with a task of the
    agent. `programOf()` finds the program of a command behind variables, folders and programs
-   such as `env`, also inside `$(…)`. A session without a work item cannot have a passed review,
+   such as `env`, also inside `$(…)`. It leaves out what the shell does not run there: an escaped
+   backtick, every backtick in PowerShell, and the text of a quoted here-document, in which agents often
+   write a commit message. A session without a work item cannot have a passed review,
    so a pull request is refused there too. `projectFiles()` leaves out registered documents, also planned ones, and files
    outside the project. Another checkout of the same repository belongs to the project.
 2. **After a tool call,** `noteEarlyChanges()` compares the files with the state at
