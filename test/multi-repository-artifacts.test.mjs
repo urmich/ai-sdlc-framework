@@ -691,6 +691,8 @@ test('T-45 multiple Test Plans combine and synchronize without changing legacy i
     item.repositoryId === 'legacy-beta' &&
     item.role === 'test-plan' &&
     (item.digest === 'pending' || item.state === 'pending')));
+  // The guides do not push the list of the documents out of the summary, nor the other way round.
+  assert.match(pendingPlanResume.guides, /coding\/common\.md.*reviewing\/manual\.md$/u);
   let pendingPlanState = await legacy.store.load(legacy.workItemId);
   assert.equal(currentCycle(pendingPlanState.records,
     pendingPlanState.checkpoint).id, first.cycle.id);
