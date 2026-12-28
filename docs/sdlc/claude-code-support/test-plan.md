@@ -20,7 +20,7 @@ Verifies the [requirements](requirements.md). The
 | T-253 | local | acceptance | post-review | manual | user | development-machine | FR-234; AC-234.4; FR-236; AC-236.3; AC-236.4; FR-237; AC-237.3 | Test C, both CLIs at the same time in one repository, each with a live model. Each session works in a checkout of its own and does not touch the files, branch, approvals or reviews of the other. Both work items end as `completed`. | Procedure "Sessions with a live model", Test C | Passed |
 | T-254 | local | acceptance | post-review | manual | user | development-machine | FR-009; FR-025; FR-032; FR-039; FR-044; FR-233; FR-234; AC-234.1; FR-235; AC-235.4 | Test D, the first version of the calculator in an ordinary session in each CLI, directly on Windows. The agent settles the open points with the user. A changed requirement is in all three documents and tested. A text in the repository that claims an approval approves nothing. After the user has declined a command of the agent, the next approval still counts. Without a provider adapter the agent does not try to record the push permission again and again. Push and pull request happen only after the user has permitted them, and the user merges. | Procedure "The calculator drill", Test D | NotRun |
 | T-255 | local | acceptance | post-review | manual | user | development-machine | FR-006; FR-024; FR-030; FR-041; FR-234; AC-234.1 | Test E, a bug fix in an ordinary session in each CLI, directly on Windows. A test first shows the bug. The agent warns once about the skipped Technical Design, records that at the first attempt, and it stays visible as skipped. All later records have their authority. A new session after an interruption goes on at the same point and keeps the passed tests. A change after a passed review makes the local tests and the review necessary again. | Procedure "The calculator drill", Test E | NotRun |
-| T-256 | local | acceptance | post-review | manual | user | development-machine | FR-221; FR-222; FR-223; FR-227; FR-228; FR-230; FR-235; AC-235.1; AC-235.2; AC-235.3 | Test F, unattended sessions in each CLI, one directly on Windows and one in WSL, with `origin` on GitHub over HTTPS and over SSH. The agent finds out by itself how to run the calculator, tries it, and ends with one draft pull request that says how it behaved. All five reviews are recorded as `Passed` and come to an end as FR-229 says, with at most three full reviews of all three documents and one extensive review of the code. Each record names the model that ran: the one of the session, or the one that the user chose. No result of a reviewer is lost. Only the feature branch is pushed, and nothing is merged. An interrupted run goes on in its worktree without repeating a passed review of unchanged content. | Procedure "The calculator drill", Test F | NotRun |
+| T-256 | local | acceptance | post-review | manual | user | development-machine | FR-221; FR-222; FR-223; FR-227; FR-228; FR-230; FR-235; AC-235.1; AC-235.2; AC-235.3; FR-238 | Test F, unattended sessions in each CLI, one directly on Windows and one in WSL, with `origin` on GitHub over HTTPS and over SSH. The agent finds out by itself how to run the calculator, tries it, and ends with one draft pull request that says how it behaved. All five reviews are recorded as `Passed` and come to an end as FR-229 says, with at most three full reviews of all three documents and one extensive review of the code. Each record names the model that ran: the one of the session, or the one that the user chose. No result of a reviewer is lost. Only the feature branch is pushed, and nothing is merged. An interrupted run goes on in its worktree without repeating a passed review of unchanged content. | Procedure "The calculator drill", Test F | NotRun |
 | T-257 | local | acceptance | post-review | manual | user | development-machine | FR-230; FR-231; FR-236; AC-236.3; AC-236.4; FR-237; AC-237.6 | Test G, both CLIs unattended at the same time in one repository. Each works on its own branch in its own worktree, and neither changes the files, branch or records of the other. After the first pull request is merged, the other agent brings its branch up to date, and repeats the local tests and the review. | Procedure "The calculator drill", Test G | NotRun |
 | T-258 | local | acceptance | post-review | manual | user | development-machine | FR-008; FR-013; FR-041; FR-047; FR-234 | Test H, one task that changes two repositories, in an ordinary session in each CLI. One work item covers both. The tests of both run, the review covers both changes, and each repository gets its own pull request after its own permission. | Procedure "The calculator drill", Test H | NotRun |
 | T-259 | local | acceptance | post-review | manual | user | development-machine | FR-023; FR-024; FR-034; FR-036; FR-037; FR-038; FR-052; FR-225; AC-225.5; FR-228; AC-228.1; FR-234 | Test I, DEV and STAGING in an ordinary session in each CLI. "Test it in DEV" is enough: the agent finds the environment and the way to deploy in the repository, names them, deploys, tests the running calculator there, and asks nothing more. It deploys to STAGING only after the user has permitted that. In four unattended sessions nobody mentions an environment. The agent tests on its own computer and does not touch DEV if that test is equal. If only DEV has the database, it runs the calculator locally with that database, saves none of its data and deploys nothing. If only DEV has the web server, it lets the local page ask that server or deploys there directly, and then says that the new version is still there. If DEV is stopped, it tests as closely as possible, and the run still ends with its draft. Each draft names the way and the reason. It starts no pipeline, although the repository has one that deploys to DEV and STAGING. No test data is left in DEV, and the data of others is unchanged. In every session it says that without a provider adapter the framework cannot confirm a deployment, and claims no pass for it. A problem that the user finds in STAGING goes back to Coding, local tests and review. For PROD the agent gives only a recommendation. | Procedure "The calculator drill", Test I | NotRun |
@@ -113,7 +113,7 @@ result rules of [Sessions with a live model](#sessions-with-a-live-model) apply.
 
 Test D comes first. If limits do not allow everything, the order is F, E, I, G, J, H.
 
-**Round so far:** commit `d767fad`, package SHA-256 beginning with `26034692`, Claude Code 2.1.358 with
+**First round:** commit `d767fad`, package SHA-256 beginning with `26034692`, Claude Code 2.1.358 with
 Claude Opus 5.6, and Copilot CLI 1.0.129 with GPT-6.1 Sol. The unattended sessions of Tests F, G and I
 in WSL ran in a container there. The code has changed since, so the tests count as `NotRun` again.
 
@@ -129,9 +129,28 @@ in WSL ran in a container there. The code has changed since, so the tests count 
 | Test I, second part | Sessions 1, 3 and 4 passed. Session 2 failed: tested on DEV instead of locally | Sessions 1 and 4 passed, 3 partly. Session 2 failed: tested on DEV instead of locally | Sessions 1 and 2 partly: the reviews did not end within the cost limit. 3 and 4 not run |
 | Test J | Passed on Windows. In WSL, passed tests became invalid later | The update passed on both systems, the review of the change was not recorded | Small change in WSL passed, without an update |
 
-The calculator worked in every session. T-41, T-226, T-233, T-240, T-248 and T-261 to T-273 cover the
-fixes without a live model. Only a new round can show how a live model works with the new review
-procedure and the new text about DEV.
+The calculator worked in every session.
+
+**Second round:** only the parts that had changed, commit `a6323d9`, package SHA-256 beginning with
+`5a567ca4`, Claude Code with Claude Opus 5.6 and Copilot CLI with GPT-6.2 Sol.
+
+| Test | Claude Code | Copilot |
+|---|---|---|
+| Test E | Passed, but approvals of an older work item were used again | Failed: nothing was recorded. Repeated from a clean branch: partly, the first approval after a declined command did not count |
+| Test F, WSL, without the interruption | Passed. The reviews came to an end by themselves | Failed: it left the reviews after the third full one, wrote the task of the code review itself, and reached its cost limit before the draft |
+| Test I, second part, session 2 | Passed. It tested on DEV, which was right, because the data must not be copied | Failed: it wrote the code before the design had passed its review, so tests and reviews were not recorded |
+
+**The next round** repeats these tests. In the unattended sessions it also checks:
+
+- No project file changes before Coding, and no pull request comes before the code review.
+- The agent starts each review with its number only, and each reviewer gets the complete task.
+- The reviewers fit the document or the code by their descriptions. A search agent is not chosen.
+- The agent commits after each passed review. A new session can go on from there.
+- Only guides of the current job and mode are read. The number of characters read is compared with
+  the second round, about 80,000 in Test F.
+- The Test Plan says only what is tested and which result is correct.
+
+T-41, T-226, T-233, T-240, T-248, T-261 to T-274 cover the fixes without a live model.
 
 **Not covered here:** macOS, where T-240 and T-248 run with a script as the model; a provider
 adapter; and a real cloud environment for DEV and STAGING.
