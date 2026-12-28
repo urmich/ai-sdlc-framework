@@ -129,6 +129,35 @@ export function rebaseDocumentationLinks(contents, from, to) {
   return result;
 }
 
+/**
+ * Divides one page into an index and a file for each `##` topic, so that a reader needs only the topic at hand.
+ * The topics in `kept` stay in the index. Returns the files by name, with links that fit their new place.
+ */
+export function splitPage(contents, { from, index, directory, kept }) {
+  const parts = [{ file: index, lines: [] }];
+  let fenced = false;
+  for (const line of contents.split('\n')) {
+    if (line.startsWith('```')) fenced = !fenced;
+    const topic = !fenced && line.startsWith('## ') ? line.slice(3) : null;
+    if (topic !== null) {
+      const file = kept.includes(topic) ? index : `${directory}/${[...headingAnchors(line)][0]}.md`;
+      if (parts.at(-1).file !== file) parts.push({ file, lines: [] });
+    }
+    parts.at(-1).lines.push(topic !== null && parts.at(-1).file !== index ? `# ${topic}` : line);
+  }
+  const owners = new Map(parts.flatMap(part =>
+    [...headingAnchors(part.lines.join('\n'))].map(anchor => [anchor, part.file])));
+  return new Map(parts.map(({ file, lines }) => {
+    const text = rebaseDocumentationLinks(`${lines.join('\n').trimEnd()}\n`, from, file);
+    const page = path.posix.relative(path.posix.dirname(file), from);
+    return [file, text.replaceAll(new RegExp(`\\]\\(${page.replaceAll('.', '\\.')}#([\\w-]+)\\)`, 'gu'), (link, anchor) => {
+      const owner = owners.get(anchor);
+      if (!owner) return link;
+      return `](${owner === file ? '' : path.posix.relative(path.posix.dirname(file), owner)}#${anchor})`;
+    })];
+  }));
+}
+
 export async function checkDocumentationLinks(documents, lookup) {
   const diagnostics = [];
   const edges = new Map();

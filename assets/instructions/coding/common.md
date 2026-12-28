@@ -12,7 +12,7 @@ configuration changes after Coding is authorized.
   separately unless the user explicitly includes them.
 - Preserve existing user changes and public behavior unless the approved
   requirement intentionally changes them.
-- Do not commit or push without applicable user authority. When commits are
+- Do not commit or push without the user's authority. When commits are
   authorized, commit before final validation: a later commit of code, tests or a
   changed specification invalidates the validation and Review. A commit that adds
   only the results recorded in the Test Plan does not.

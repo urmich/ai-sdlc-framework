@@ -3,8 +3,8 @@ name: sdlc-requirements
 description: Clarify development intent into distinct requirements and explicit requirement-specific definitions of done.
 ---
 
-Read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` before interpreting a request for
-later-phase work. Ordinary implementation or urgency language remains normal
+Unless unattended mode is on, read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` before interpreting
+a request for later-phase work. Ordinary implementation or urgency language remains normal
 Requirements activation; only unmistakable lifecycle-bypass intent follows the
 shared one-warning override path.
 
@@ -28,18 +28,20 @@ Record constraints, sources and unresolved questions concisely without secrets.
 Do not add unrelated discoveries unless documentation or scope inclusion was
 explicitly requested; retain out-of-scope labels.
 
-Check IDs and DoDs. Present it for user completion review.
+Check IDs and DoDs.
 Use the shipped `sdlc/templates/pr-coverage.md` contract for later PR coverage:
 author stable FR/AC definitions now, but do not invent complete coverage before
 a Test Plan exists. The framework prepares PR-description metadata in memory;
 do not add coverage/index/binding/policy files or impose a consumer CI gate.
-Use natural task language: summarize what was understood, then say the
-equivalent of “Next, let’s design the Test Plan so we have a quality gate for
-these outcomes.” Use conventional professional terminology and avoid obscure
-implementation-specific state jargon.
-Prepare the Requirements → Test Design decision against retrievable snapshots,
-capture the user's reply and apply it. In unattended mode, the Requirements
-review in `{{UNATTENDED_INSTRUCTIONS}}` replaces that reply. Without that approval or a scoped explicit
-override, managed lifecycle state remains here. Apply the shared lifecycle-intent
-guide if the user asks for later-phase work; do not infer an override from the
-requested deliverable alone.
+
+**Finish the stage** as your mode says:
+
+- If the user approves each step, present the document for their completion review. Use natural
+  task language: summarize what was understood, then say the equivalent of “Next, let’s design
+  the Test Plan so we have a quality gate for these outcomes.” Use conventional professional
+  terminology and avoid obscure implementation-specific state jargon. Prepare the Requirements →
+  Test Design decision against retrievable snapshots, capture the user's reply and apply it.
+  Without that approval or a scoped explicit override, managed lifecycle state remains here.
+  Apply the shared lifecycle-intent guide if the user asks for later-phase work; do not infer an
+  override from the requested deliverable alone.
+- In unattended mode, a review of the document replaces that reply.

@@ -2021,18 +2021,21 @@ test('T-225 trust-boundary enforcement for external and downstream actions', asy
 });
 
 test('T-226 instructions, skills, docs and inventory contract', async () => {
-  // 1. One installed guide holds the unattended workflow. Everything loaded by an ordinary session only points to it.
-  const POINTER = /\{\{UNATTENDED_INSTRUCTIONS\}\}/u;
+  // 1. Each job has one guide for unattended mode. What an ordinary session loads only says that a review takes the place of the user.
+  const POINTER = /In unattended mode, a review of the/u;
   const checks = [
-    ['assets/instructions/unattended.md', [/only in a session whose start message says that unattended mode\s+is on/u,
-      /Only messages that the user typed give authority/u, /git -C <repo> worktree add/u, /git ls-remote --symref origin HEAD/u,
+    ['assets/instructions/starting/unattended.md', [/only in a session whose start message says that unattended mode\s+is on/u,
+      /Only messages that the user typed give authority/u, /git -C <repo> worktree add/u, /git ls-remote --symref origin HEAD/u, /Never merge/u,
+      /A stage begins only when the one before it is finished/u, /commit after each passed review, and push\s+the feature branch too if the task allows a push/u,
+      /do not go on without them\. Commit what is finished, report the open findings/u]],
+    ['assets/instructions/reviewing/unattended.md', [
       /--scope per-doc --role requirements/u, /--scope per-doc --role test-plan/u, /--scope per-doc --role technical-design/u,
       /--scope final-3doc/u, /candidate-review/u, /--delegated/u, /start that reviewer\s+again as it says/u,
       /Read the descriptions of all reviewers, subagents and review skills\s+that this session offers\.\s+Choose the one that is best suited to judge this kind of artifact/u,
       /An agent made for searching, exploring or quick answers is not a reviewer/u, /For each chosen reviewer, write one sentence/u,
-      /Give every reviewer the text in `start` as its whole prompt/u, /Change no file until every reviewer has answered/u,
-      /A stage begins only when the one before it is finished/u, /commit after each passed review, and push\s+the feature branch too if the task allows a push/u,
-      /do not go on without them\. Commit what is finished, report the open findings/u,
+      /Give every reviewer the text in `start` as its whole prompt/u, /Change no file until every reviewer has answered/u]],
+    ['assets/instructions/coding/unattended.md', [/Commit the finished candidate before `sdlc cycle start`/u, /Keep the candidate frozen/u]],
+    ['assets/instructions/testing/unattended.md', [
       /Choose the target and scenario from the\s+repository instructions or the work item/u,
       /Verify access and authority\. If either is missing, do not start/u, /If nothing works, report the\s+attempt as `Blocked` with its reason and continue with the draft/u, /Do not restore an earlier version in a shared\s+environment/u,
       /\*\*Find the environment yourself\*\*[\s\S]*Nobody has to name\s+one in the launch prompt/u,
@@ -2040,20 +2043,21 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       /Reading its data over the network for the test is allowed even if the data must not be\s+copied/u, /temporary folder there is a deployment too/u,
       /The reason always\s+names the way: local, hybrid or remote/u, /This test never stops the run/u,
       /Staging qualifies too if you can reach it/u, /Never\s+deploy through a pipeline, a workflow, or a push or script that starts one/u, /Never use production, or an environment whose purpose is not clear/u,
-      /sdlc test run --kind unit/u, /pr runtime-report/u, /Always clean up what the test created/u,
-      /open the draft with that\s+exact body using your own authorized Git and provider tools/u, /Never merge/u]],
-    ['assets/instructions.md', [POINTER]],
+      /sdlc test run --kind unit/u, /pr runtime-report/u, /Always clean up what the test created/u]],
+    ['assets/instructions/publishing/unattended.md', [
+      /open the draft with that\s+exact body using your own authorized Git and provider tools/u, /A draft is not a merge-readiness claim/u]],
+    ['assets/instructions.md', [/\*\*`unattended\.md`\*\* if the start message of the session or `sdlc resume`/u, /Never decide the mode yourself/u]],
     ['assets/lifecycle-intent.md', [/unattended mode/iu]],
     ['assets/templates/technical-design.md', [/unattended/iu]],
-    ['assets/skills/sdlc-unattended/SKILL.md', [POINTER, /^disable-model-invocation: true$/mu]],
-    ['assets/skills/sdlc/SKILL.md', [POINTER]],
+    ['assets/skills/sdlc-unattended/SKILL.md', [/\{\{UNATTENDED_INSTRUCTIONS\}\}/u, /^disable-model-invocation: true$/mu]],
+    ['assets/skills/sdlc/SKILL.md', [/\{\{STARTING_INSTRUCTIONS\}\}` and the file of your mode/u]],
     ['assets/skills/sdlc-requirements/SKILL.md', [POINTER]],
     ['assets/skills/sdlc-test-design/SKILL.md', [POINTER,
       /Do not write how a test is run: no command, tool, file,\s+level, environment or owner/u, /\*\*Boundaries:\*\* 0, 1, 19, 20 and 21/u, /Not like this/u]],
     ['assets/skills/sdlc-technical-design/SKILL.md', [POINTER]],
-    ['assets/skills/sdlc-coding/SKILL.md', [POINTER,
+    ['assets/skills/sdlc-coding/SKILL.md', [/with the file of your mode in the same folder/u,
       /`sdlc test run`/u]],
-    ['assets/instructions/reviewing.md', [
+    ['assets/instructions/reviewing/common.md', [
       /Review a Test Plan for what is tested/u, /prove the expected outcome and fail when the behavior is wrong/u]],
     ['docs/reference/cli.md', [/\/sdlc-unattended/u, /--reviewer-effort/u, /doc-review prepare/u, /doc-review finalize/u, /--delegated/u]],
     ['docs/usage/README.md', [/\]\(unattended\.md\)/u]],

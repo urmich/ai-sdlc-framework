@@ -7,4 +7,4 @@
   [GitHub](../integrations/github-adapters.md): the modules for integrations
 
 An installed copy of the CLI reference is in `sdlc/cli.md` in the home folder of your
-agent CLI. It describes the version that you installed.
+agent CLI, with a file for each topic in `sdlc/cli/`. It describes the version that you installed.

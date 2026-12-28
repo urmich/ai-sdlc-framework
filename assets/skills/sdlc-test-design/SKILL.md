@@ -3,13 +3,13 @@ name: sdlc-test-design
 description: Design traceable tests before solution design and maintain one living Test Design/Test Plan with truthful execution status.
 ---
 
-Read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` before interpreting a request for
-design or implementation. Follow its normal-activation and unmistakable-override
+Unless unattended mode is on, read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` before interpreting
+a request for design or implementation. Follow its normal-activation and unmistakable-override
 rules without manufacturing Test Design completion.
 
 Resume and acknowledge orientation. Read the agreed requirements and their DoDs.
-Read `{{KNOWLEDGE_INSTRUCTIONS}}` and `{{TESTING_INSTRUCTIONS}}` before
-designing the test strategy.
+Read `{{KNOWLEDGE_INSTRUCTIONS}}` and sections 1 and 2 of `{{TESTING_INSTRUCTIONS}}` before
+designing the test strategy. The other sections are for implementing and running the tests.
 Use one logical Test Plan, which may span multiple registered member documents
 with stable `artifactId` values. Honor the user's authorized locations rather
 than creating accidental duplicates. Map globally unique T IDs to FR IDs and
@@ -59,10 +59,13 @@ Consumer CI adoption is optional; this framework never installs a required gate
 into unrelated projects.
 
 Plan/register each exact Test Plan locator before creating a new file, finalize
-registration after content exists, check the aggregate plan, review coverage and request completion/advancement
-approval naturally: explain once that Technical Design will agree on the
-solution architecture against this quality gate before coding. Managed lifecycle state
-does not enter Technical Design before that authorization. In unattended mode,
-the Test Plan review in `{{UNATTENDED_INSTRUCTIONS}}` replaces it. Apply the shared
-lifecycle-intent guide to any request for later-phase work. Continue refining
-this same document in later phases.
+registration after content exists, check the aggregate plan and review coverage. Continue
+refining this same document in later phases.
+
+**Finish the stage** as your mode says:
+
+- If the user approves each step, request completion/advancement approval naturally: explain
+  once that Technical Design will agree on the solution architecture against this quality gate
+  before coding. Managed lifecycle state does not enter Technical Design before that
+  authorization. Apply the shared lifecycle-intent guide to any request for later-phase work.
+- In unattended mode, a review of the Test Plan replaces that approval.

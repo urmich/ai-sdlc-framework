@@ -15,8 +15,9 @@ import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionSt
   docReviewStartupIsCurrent, extractDocReviewAttemptId, failOpenDocReviewAttempt,
   markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, passesSessionModel,
   persistSessionGeneration, plannedReviewModel,
-  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, reviewDispatchMismatch, unattendedGuide,
+  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, reviewDispatchMismatch,
   withSessionStartupLock } from './doc-review.mjs';
+import { startGuides } from './guides.mjs';
 import { saysUndelivered } from './review-task.mjs';
 import { sessionMode } from './unattended.mjs';
 import { noteEarlyChanges, withDeliveredTask } from './unattended-rules.mjs';
@@ -161,7 +162,7 @@ async function decideSessionMode(store, sessionId, settings, { startupToken, sou
         await persistSessionGeneration(store, sessionId, result.activeGeneration);
         session.docReviewStartupToken = startupToken;
       }
-      context = autonomousSessionStartContext(session, unattendedGuide(store));
+      context = autonomousSessionStartContext(session, startGuides(store, session));
       return session;
     }, SESSION_LOCK);
   }, { waitMs: 1000 });
@@ -200,7 +201,7 @@ async function withAgentReport(store, sessionId, agentId, payload) {
 const undeliveredNote = review => `The reviewer did not get the task of review ${review}, so its answer does not count. ` +
   'Nothing is lost: start the same review again in the same way.';
 
-const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory while the user approves each step: classify the request and honor an explicit user stage override after at most one warning. Unattended mode enforces their order. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; other enforcement remains with ${host.name} and host/external controls. Reported pipeline monitoring alone needs no development work item.`;
+const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory while the user approves each step: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; other enforcement remains with ${host.name} and host/external controls. Reported pipeline monitoring alone needs no development work item.`;
 
 /**
  * `options` tells what the payload cannot, and comes from the adapter in hosts.mjs:
@@ -288,7 +289,7 @@ async function processHook(store, event, payload, options) {
   }
   if (event === 'sessionStart' && options.continues) {
     const session = await readDocReviewSession(store, sessionId);
-    return { additionalContext: `${BASE_CONTEXT(store.host)}${autonomousSessionStartContext(session, unattendedGuide(store))}` };
+    return { additionalContext: `${BASE_CONTEXT(store.host)}${autonomousSessionStartContext(session, startGuides(store, session))}` };
   }
   if (['sessionStart', 'preCompact', 'sessionEnd'].includes(event)) {
     const startupToken = event === 'sessionStart' ? await markDocReviewStartup(store, sessionId) : null;

@@ -1721,8 +1721,8 @@ allowing target-repository rules to remain authoritative.
 
 **Definition of Done**
 
-- AC-043.1: Installation owns and deploys
-  `sdlc/instructions/{knowledge-retrieval,coding,testing,building,reviewing}.md`
+- AC-043.1: Installation owns and deploys the guides in
+  `sdlc/instructions/<job>/`, for example `sdlc/instructions/coding/common.md`,
   and update/uninstall treat them like other hash-protected framework files.
 - AC-043.2: Global instructions and phase skills explicitly direct the agent to
   read the focused files relevant to the current task rather than relying only
@@ -1755,8 +1755,17 @@ allowing target-repository rules to remain authoritative.
 - AC-043.9: Deterministic tests verify file separation, substantive concepts,
   skill/global references, package inclusion, install/update/uninstall behavior,
   and absence of copied repository-specific technologies.
+- AC-043.10: Each job has a folder: `common.md` holds what applies in every session, and
+  `manual.md` and `unattended.md` hold only what differs in that mode. A file exists only
+  if it has content, and no guide leads to a guide of the other mode. An agent may read more
+  if it needs to.
+- AC-043.11: The framework names the guides that the mode and the stage need: at the start of
+  an unattended session, in `sdlc resume`, and at each step to the next stage. The
+  always-loaded instructions hold only what every session needs.
+- AC-043.12: The installed command reference is an index with one file for each topic, so
+  that an agent reads only the commands it needs. The guide of a job names its topic.
 
-**Source:** S-43.
+**Source:** S-43, and a user decision (2026-12-28) to separate the instructions by job and mode.
 
 ### 6.16 Cross-platform host and shell support
 

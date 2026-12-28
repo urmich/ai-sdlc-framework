@@ -70,6 +70,5 @@ of fixes before publication.
   candidate again.
 - A clean framework Review remains separate from provider reviewer approval,
   PR validation, merge authority, artifact production, and deployment consent.
-- Record Review completion only through current candidate-bound evidence and
-  explicit user confirmation, or in unattended mode through the observed result
-  that its guide describes.
+- Record Review completion only through current candidate-bound evidence, as the
+  guide of your mode describes.

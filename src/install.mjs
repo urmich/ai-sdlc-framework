@@ -7,7 +7,7 @@ import { atomicWrite, canonicalPath, exists, readBytes, readJson,
   recoverDeadLock, safePath, updateJson, withLock, within,
   writeJson } from './files.mjs';
 import { platformCapabilities } from './platform.mjs';
-import { checkPackagedDocumentation, rebaseDocumentationLinks } from './documentation-links.mjs';
+import { checkPackagedDocumentation, rebaseDocumentationLinks, splitPage } from './documentation-links.mjs';
 import { DEFAULT_HOST, guideFor, holdsInput, HOSTS, isGuideOfAnother, selectHost } from './hosts.mjs';
 import { installPhase, installProgress, observeInstallOperation, observeInstallPhase } from './install-progress.mjs';
 
@@ -25,7 +25,7 @@ const REQUIRED_INSTALLED_FILES = [
     'planned-tests', 'platform', 'policy', 'pr', 'pr-description', 'provider-adapters', 'recovery', 'schemas',
     'readiness-cli', 'repository-observations', 'staging', 'store', 'tool-arguments',
     'validation', 'validation-catalog', 'validation-evidence', 'validation-readiness',
-    'validation-report', 'test-results', 'runtime-validation', 'review-task', 'early-changes', 'unattended-rules', 'unattended'].map(name => `sdlc/src/${name}.mjs`),
+    'validation-report', 'test-results', 'runtime-validation', 'review-task', 'early-changes', 'unattended-rules', 'guides', 'unattended'].map(name => `sdlc/src/${name}.mjs`),
   'sdlc/src/github.mjs',
   ...['connection', 'execution-adapter', 'host', 'repository', 'schemas',
     'store-bridge', 'transport']
@@ -42,9 +42,18 @@ const REQUIRED_INSTALLED_FILES = [
   ...['engineering-instructions', 'requirements', 'technical-design',
     'test-plan', 'pr-coverage'].map(name => `sdlc/templates/${name}.md`),
   'sdlc/templates/pr-coverage.schema.json',
-  ...['knowledge-retrieval', 'coding', 'testing', 'building',
-    'reviewing', 'unattended'].map(name => `sdlc/instructions/${name}.md`),
+  ...['starting', 'knowledge-retrieval', 'coding', 'testing', 'building', 'reviewing', 'publishing', 'monitoring']
+    .map(job => `sdlc/instructions/${job}/common.md`),
+  ...['starting', 'coding', 'testing', 'reviewing', 'publishing'].flatMap(job =>
+    ['manual', 'unattended'].map(mode => `sdlc/instructions/${job}/${mode}.md`)),
+  'sdlc/instructions/deploying/manual.md',
 ];
+const GUIDE_MARKERS = {
+  STARTING: 'starting/common.md', KNOWLEDGE: 'knowledge-retrieval/common.md', CODING: 'coding/common.md',
+  TESTING: 'testing/common.md', BUILDING: 'building/common.md', REVIEWING: 'reviewing/common.md',
+  PUBLISHING: 'publishing/common.md', MONITORING: 'monitoring/common.md', UNATTENDED: 'starting/unattended.md',
+};
+const CLI_REFERENCE = 'sdlc/docs/reference/cli.md';
 export const BLOCK_START = '<!-- ai-sdlc-framework:start -->';
 export const BLOCK_END = '<!-- ai-sdlc-framework:end -->';
 export const HOOK_EVENTS = ['sessionStart', 'userPromptSubmitted', 'preToolUse', 'postToolUse', 'postToolUseFailure', 'preCompact', 'agentStop', 'sessionEnd'];
@@ -254,12 +263,9 @@ async function distributionOperation(home, sourceRoot, host) {
     NODE_EXECUTABLE: process.execPath,
     SDLC_ENTRY: entry,
     SDLC_HOME: path.join(home, 'sdlc'),
-    KNOWLEDGE_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'knowledge-retrieval.md'),
-    CODING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'coding.md'),
-    TESTING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'testing.md'),
-    BUILDING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'building.md'),
-    REVIEWING_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'reviewing.md'),
-    UNATTENDED_INSTRUCTIONS: path.join(home, 'sdlc', 'instructions', 'unattended.md'),
+    GUIDES: path.join(home, 'sdlc', 'instructions'),
+    ...Object.fromEntries(Object.entries(GUIDE_MARKERS).map(([marker, guide]) =>
+      [`${marker}_INSTRUCTIONS`, path.join(home, 'sdlc', 'instructions', ...guide.split('/'))])),
     LIFECYCLE_INTENT_INSTRUCTIONS: path.join(home, 'sdlc',
       'lifecycle-intent.md'),
   };
@@ -324,7 +330,6 @@ async function distributionOperation(home, sourceRoot, host) {
       await readBytes(path.join(sourceRoot, name), LIMITS.artifact)));
   }
   for (const [name, source] of [
-    ['cli.md', 'docs/reference/cli.md'],
     ['provider-adapters.md', 'docs/integrations/provider-adapters.md'],
     ['github-adapters.md', 'docs/integrations/github-adapters.md'],
   ]) {
@@ -335,6 +340,10 @@ async function distributionOperation(home, sourceRoot, host) {
       `sdlc/${source}`, `sdlc/${name}`);
     files.set(`sdlc/${name}`, Buffer.from(installed));
   }
+  // The agent reads the index and the file of its topic. The guides link to the whole page in `docs`.
+  requireThat(files.has(CLI_REFERENCE), 'INSTALL', `Replacement package is incomplete: missing ${CLI_REFERENCE}`);
+  for (const [name, text] of splitPage(files.get(CLI_REFERENCE).toString('utf8'), { from: CLI_REFERENCE,
+    index: 'sdlc/cli.md', directory: 'sdlc/cli', kept: ['Command index', 'Conventions'] })) files.set(name, Buffer.from(text));
   files.set('sdlc/lifecycle-intent.md', renderWords(
     await readBytes(path.join(sourceRoot, 'assets', 'lifecycle-intent.md')), host.words));
   const instructions = render(

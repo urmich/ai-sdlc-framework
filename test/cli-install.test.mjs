@@ -174,7 +174,7 @@ test('T-23 install/update/uninstall preserve user files, paths with spaces, modi
   assert.equal(hooks.hooks.preToolUse[0].args[0], path.join(f.home, 'sdlc/bin/sdlc.mjs'));
   assert.deepEqual(hooks.hooks.preToolUse[0].args.slice(-2), ['--home', f.home]);
   for (const name of ['knowledge-retrieval', 'coding', 'testing', 'building', 'reviewing']) {
-    assert.ok(await fs.stat(path.join(f.home, `sdlc/instructions/${name}.md`)));
+    assert.ok(await fs.stat(path.join(f.home, `sdlc/instructions/${name}/common.md`)));
   }
   assert.ok(await fs.stat(path.join(f.home, 'sdlc/provider-adapters.md')));
   const lifecycleIntent = path.join(f.home, 'sdlc/lifecycle-intent.md');
@@ -184,16 +184,16 @@ test('T-23 install/update/uninstall preserve user files, paths with spaces, modi
     /After session resume or compaction[\s\S]*An accepted token[\s\S]*does not prove reading/u);
   const installedCodingSkill = await fs.readFile(
     path.join(f.home, 'skills/sdlc-coding/SKILL.md'), 'utf8');
+  assert.ok(installedGlobal.includes(JSON.stringify(path.join(f.home, 'sdlc/instructions'))));
   for (const name of ['knowledge-retrieval', 'coding', 'testing', 'building', 'reviewing']) {
-    const installedPath = path.join(f.home, `sdlc/instructions/${name}.md`);
-    assert.ok(installedGlobal.includes(JSON.stringify(installedPath)));
+    const installedPath = path.join(f.home, `sdlc/instructions/${name}/common.md`);
+    assert.ok(installedGlobal.includes(`\`${name}/common.md\``));
     assert.ok(installedCodingSkill.includes(JSON.stringify(installedPath)));
-    const source = canonicalInstalledText(await fs.readFile(path.join('assets', 'instructions', `${name}.md`)));
+    const source = canonicalInstalledText(await fs.readFile(path.join('assets', 'instructions', name, 'common.md')));
     assert.equal(await fs.readFile(installedPath, 'utf8'),
       source.toString('utf8').replaceAll('{{PROJECT_INSTRUCTIONS}}', DEFAULT_HOST.words.PROJECT_INSTRUCTIONS),
       'Installed focused guidance must preserve the current source instructions');
   }
-  assert.ok(installedGlobal.includes(JSON.stringify(lifecycleIntent)));
   for (const skill of ['sdlc', 'sdlc-requirements', 'sdlc-test-design',
     'sdlc-technical-design', 'sdlc-coding']) {
     assert.ok((await fs.readFile(path.join(f.home, 'skills', skill,
@@ -205,7 +205,7 @@ test('T-23 install/update/uninstall preserve user files, paths with spaces, modi
       'sdlc-technical-design', 'sdlc-coding'].map(skill =>
       fs.readFile(path.join(f.home, 'skills', skill, 'SKILL.md'), 'utf8')))),
     await fs.readFile(path.join(f.home, 'sdlc/templates/test-plan.md'), 'utf8'),
-    await fs.readFile(path.join(f.home, 'sdlc/cli.md'), 'utf8'),
+    ...await Promise.all((await fs.readdir(path.join(f.home, 'sdlc/cli'))).map(name => fs.readFile(path.join(f.home, 'sdlc/cli', name), 'utf8'))),
   ].join('\n');
   for (const obsolete of [
     'STAGING testing is user-owned on an authorized machine',

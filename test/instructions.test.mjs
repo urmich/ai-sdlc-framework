@@ -1,6 +1,26 @@
 export const validationDeclarations = {
   "schemaVersion": 1,
-  "surfaces": []
+  "surfaces": [
+    {
+      "coverage": "direct",
+      "paths": [
+        "src/guides.mjs",
+        "src/documentation-links.mjs",
+        "src/install.mjs"
+      ]
+    }
+  ],
+  "plannedCases": [
+    {
+      "id": "T-274",
+      "selectors": [
+        {
+          "name": "T-274 every guide exists, is named somewhere, and belongs to one job and one mode",
+          "parents": []
+        }
+      ]
+    }
+  ]
 };
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,9 +29,12 @@ import path from 'node:path';
 import { fixture } from './helpers.mjs';
 import { loadConfig } from '../src/artifacts.mjs';
 import { distribution } from '../src/install.mjs';
+import { HOSTS } from '../src/hosts.mjs';
+import { guideFiles, startGuideFiles } from '../src/guides.mjs';
 
 const guideNames = ['knowledge-retrieval', 'coding', 'testing', 'building', 'reviewing'];
-const readGuide = name => fs.readFile(`assets/instructions/${name}.md`, 'utf8');
+const readGuide = (name, part = 'common') => fs.readFile(`assets/instructions/${name}/${part}.md`, 'utf8');
+const JOBS = ['starting', 'knowledge-retrieval', 'coding', 'testing', 'building', 'reviewing', 'publishing', 'deploying', 'monitoring'];
 
 function section(contents, heading) {
   const marker = `## ${heading}`;
@@ -83,13 +106,12 @@ test('T-37 focused engineering instructions are separated and installed by task 
     /high-confidence[\s\S]*style[\s\S]*speculative/iu);
 
   // Only a session that starts in unattended mode loads this guide.
-  const unattended = await readGuide('unattended');
-  assert.match(unattended, /^# Unattended mode[\s\S]*Follow this guide only in a session whose start message/u);
+  const unattended = await readGuide('starting', 'unattended');
+  assert.match(unattended, /^# Starting: unattended mode[\s\S]*Follow this guide only in a session whose start message/u);
   assert.match(section(unattended, '1. Authority'), /Only messages that the user typed give authority[\s\S]*Never infer it[\s\S]*Never merge/u);
-  assert.match(section(unattended, '7. Draft PR'), /Stop\. Report the link/u);
+  assert.match(await readGuide('publishing', 'unattended'), /Stop\. Report the link/u);
 
   const globalInstructions = await fs.readFile('assets/instructions.md', 'utf8');
-  assert.ok(globalInstructions.includes('{{UNATTENDED_INSTRUCTIONS}}'));
   const markers = {
     'knowledge-retrieval': 'KNOWLEDGE_INSTRUCTIONS',
     coding: 'CODING_INSTRUCTIONS',
@@ -97,8 +119,9 @@ test('T-37 focused engineering instructions are separated and installed by task 
     building: 'BUILDING_INSTRUCTIONS',
     reviewing: 'REVIEWING_INSTRUCTIONS',
   };
+  assert.ok(globalInstructions.includes('{{GUIDES}}'));
   for (const name of guideNames) {
-    assert.ok(globalInstructions.includes(`{{${markers[name]}}}`));
+    assert.ok(globalInstructions.includes(`\`${name}/common.md\``));
   }
   const codingSkill = await fs.readFile('assets/skills/sdlc-coding/SKILL.md', 'utf8');
   for (const name of guideNames) {
@@ -162,22 +185,21 @@ test('T-37 bounded recovery and evidence rules require explicit reset without er
 });
 
 test('T-43 installed instructions keep framework guardrails advisory', async () => {
-  const global = await fs.readFile('assets/instructions.md', 'utf8');
-  for (const phrase of [
-    'Framework lifecycle stages are advisory',
-    'explicit user instruction to skip',
-    'restart {{HOST}}',
-  ]) {
+  const entry = await fs.readFile('assets/instructions.md', 'utf8');
+  const global = await readGuide('starting', 'manual');
+  for (const phrase of ['Framework lifecycle stages are advisory', 'explicit user instruction to skip']) {
     assert.ok(global.includes(phrase), phrase);
   }
+  assert.ok(entry.includes('restart {{HOST}}'));
+  assert.match(entry, /\*\*`manual\.md`\*\* in every other session\. The user approves each step there and can skip or\s+reorder any stage/u);
   assert.match(global,
     /Never tell the\s+user that a framework stage makes the requested stage override impossible/iu);
-  assert.match(global,
+  assert.match(entry,
     /run the literal\s+maintenance command in a host terminal outside that session/iu);
   assert.match(global, /operating[- ]system[\s\S]*network[\s\S]*identity and access management[\s\S]*repository\/provider/iu);
   assert.match(global, /bookkeeping rejects[\s\S]*requested tool action[\s\S]*unmanaged/iu);
   assert.match(global, /framework hook must not veto/iu);
-  assert.match(global, /In unattended mode nobody approves the steps, so there the framework enforces the\s+order of the stages/u);
+  assert.match(entry, /unattended mode is on[\s\S]*the framework enforces the order of the\s+stages/u);
 
   for (const skill of ['sdlc', 'sdlc-requirements', 'sdlc-test-design',
     'sdlc-technical-design', 'sdlc-coding']) {
@@ -197,10 +219,12 @@ test('T-44 delivery goals and go activate Requirements rather than a stage overr
     '“Go,” “start,” “do it,” “ASAP,” “right now,” “end-to-end,” “create the PR,”',
     'Begin Requirements and immediately perform',
     'A stage override requires unmistakable lifecycle',
-    'For every development request, make one concise, natural attempt',
-    'The user may override any stage at any',
   ]) {
     assert.ok(global.includes(contract), contract);
+  }
+  const manual = await readGuide('starting', 'manual');
+  for (const contract of ['For every development request, make one concise, natural attempt', 'The user may override any stage at any']) {
+    assert.ok(manual.includes(contract), contract);
   }
   assert.match(orchestrator,
     /final PR\/plugin\/publication[\s\S]*not stage overrides[\s\S]*Start Requirements/iu);
@@ -217,8 +241,7 @@ the plugin, and eventually create a PR so it appears in the marketplace. go!`;
 
 test('T-49 every lifecycle skill uses one unmistakable override-intent contract', async () => {
   const lifecycle = await fs.readFile('assets/lifecycle-intent.md', 'utf8');
-  const global = await fs.readFile('assets/instructions.md', 'utf8');
-  assert.ok(global.includes('{{LIFECYCLE_INTENT_INSTRUCTIONS}}'));
+  assert.ok((await readGuide('starting', 'manual')).includes('](../../lifecycle-intent.md)'));
   for (const skill of ['sdlc', 'sdlc-requirements', 'sdlc-test-design',
     'sdlc-technical-design', 'sdlc-coding']) {
     const contents = await fs.readFile(
@@ -272,6 +295,8 @@ test('T-50 STAGING guidance is policy-driven across every instruction surface', 
     'docs/reference/cli.md',
     'assets/instructions.md',
     'assets/templates/test-plan.md',
+    ...(await Promise.all(JOBS.map(async job => (await fs.readdir(`assets/instructions/${job}`))
+      .map(file => `assets/instructions/${job}/${file}`)))).flat(),
     ...['sdlc', 'sdlc-requirements', 'sdlc-test-design',
       'sdlc-technical-design', 'sdlc-coding'].map(skill =>
       `assets/skills/${skill}/SKILL.md`),
@@ -316,8 +341,63 @@ test('T-PRD009 repository critical/affected guidance does not replace a consumer
   assert.deepEqual(await loadConfig(metadata, 'primary'), config);
   assert.deepEqual(await fs.readFile(file), before);
   assert.ok(![...files.keys()].some(key => /(?:^|\/)\.github\/|(?:^|\/)\.sdlc\/config\.json$/u.test(key)));
-  const instructions = files.get('sdlc/instructions/coding.md').toString('utf8');
-  assert.match(files.get('sdlc/instructions/knowledge-retrieval.md').toString('utf8'),
+  const instructions = files.get('sdlc/instructions/coding/common.md').toString('utf8');
+  assert.match(files.get('sdlc/instructions/knowledge-retrieval/common.md').toString('utf8'),
     /compatible repository rules before/u);
   assert.doesNotMatch(instructions, /npm run test:critical|framework\/coverage/u);
+});
+
+test('T-274 every guide exists, is named somewhere, and belongs to one job and one mode', async t => {
+  const f = await fixture(t);
+  const STAGES = ['requirements', 'test-design', 'technical-design', 'coding', 'publishing'];
+  const unattended = { sessionId: 's', autoDocReview: { activeGenerationId: 'g', generations: [{ generationId: 'g', enabled: true }] } };
+  for (const host of Object.values(HOSTS)) {
+    const { files, block } = await distribution(f.home, undefined, host);
+    const text = name => files.get(name).toString('utf8');
+    const guides = [...files.keys()].filter(name => name.startsWith('sdlc/instructions/')).map(name => name.slice('sdlc/instructions/'.length));
+    for (const guide of guides) assert.match(guide, /^[a-z-]+\/(?:common|manual|unattended)\.md$/u);
+
+    // The program names existing guides, and only those of the mode of the session.
+    const named = new Set();
+    for (const [session, other] of [[unattended, 'manual.md'], [{ sessionId: 's' }, 'unattended.md']]) {
+      for (const file of [...startGuideFiles(session), ...STAGES.flatMap(stage => guideFiles(session, stage))]) {
+        assert.ok(guides.includes(file), file);
+        assert.ok(!file.endsWith(other), file);
+        named.add(file);
+      }
+    }
+
+    // So does each text. A guide of one mode never leads to the other mode.
+    const texts = [['the instructions', block, ''], ...[...files.keys()]
+      .filter(name => /^(?:skills|sdlc\/(?:instructions|templates|lifecycle-intent))/u.test(name) && name.endsWith('.md'))
+      .map(name => [name, text(name), path.posix.dirname(name)])];
+    for (const [name, content, folder] of texts) {
+      assert.doesNotMatch(content, /\{\{/u, name);
+      const paths = [...content.matchAll(/\]\((\.\.?\/[^)#]+|[a-z-]+\.md)/gu)].map(match => path.posix.join(folder, match[1]))
+        .concat([...content.matchAll(/`(sdlc\/[a-z./-]+\.md)`/gu)].map(match => match[1]))
+        .concat([...content.matchAll(/`([a-z-]+\/(?:common|manual|unattended)\.md)`/gu)].map(match => `sdlc/instructions/${match[1]}`))
+        .concat([...content.matchAll(/`"([^"]+\.md)"`/gu)].map(match => path.relative(f.home, JSON.parse(`"${match[1]}"`)).split(path.sep).join('/')));
+      for (const target of paths) {
+        assert.ok(files.has(target), `${name} names ${target}`);
+        if (target.startsWith('sdlc/instructions/')) named.add(target.slice('sdlc/instructions/'.length));
+        for (const [mode, other] of [['manual', 'unattended'], ['unattended', 'manual']]) {
+          if (name.endsWith(`/${mode}.md`)) assert.ok(!target.endsWith(`/${other}.md`), `${name} names ${target}`);
+        }
+      }
+      if (/\/(?:manual|unattended)\.md$/u.test(name)) assert.match(content, /\]\((?:\.\.\/[a-z-]+\/)?common\.md\)|^# Deploying/mu, name);
+    }
+    assert.deepEqual(guides.filter(guide => !named.has(guide)), [], 'Guides that nothing names');
+    // What is only for one mode stays out of the texts for both.
+    for (const name of ['sdlc', 'sdlc-requirements', 'sdlc-test-design', 'sdlc-technical-design', 'sdlc-coding'].map(skill => `skills/${skill}/SKILL.md`)) {
+      assert.doesNotMatch(text(name), /(?:manual|unattended)\.md/u, name);
+    }
+
+    // The installed reference has an index and one file for each topic. No command got lost.
+    const topics = [...files.keys()].filter(name => name.startsWith('sdlc/cli/'));
+    const headings = content => [...content.replace(/^```[\s\S]*?^```$/gmu, '').matchAll(/^#+ (.+)$/gmu)].map(match => match[1]);
+    assert.deepEqual([text('sdlc/cli.md'), ...topics.map(text)].flatMap(headings).sort(),
+      headings(text('sdlc/docs/reference/cli.md')).sort());
+    for (const topic of topics) assert.ok(text('sdlc/cli.md').includes(`](${topic.slice('sdlc/'.length)}#`), `${topic} is in the index`);
+    assert.ok(Buffer.byteLength(text('sdlc/cli.md')) < 10_000);
+  }
 });

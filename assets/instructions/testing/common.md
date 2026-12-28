@@ -22,6 +22,18 @@ reviewing tests.
   run. Use existing reporting and storage; do not add a second evidence system
   merely to reformat results.
 
+- After `sdlc cycle start`, run the planned tests with
+  `sdlc test run --kind unit --command "COMMAND"`, then the other local tests without
+  `--kind`. The framework runs the command and reads each result by its name, so the test
+  tool must write JUnit XML or TAP, to its output or to the file in `--results PATH`. A
+  planned test without a result stays `NotRun`. Typed-in results of automated tests are
+  refused.
+  `sdlc/cli/local-tests-and-evidence.md` describes these commands.
+- Test output must go to paths that Git ignores, because a run that changes the candidate
+  is not recorded.
+- Keep current statuses exactly NotRun, Passed or Failed. Implementation readiness,
+  activity, blockers and evidence are separate.
+
 ## 2. Test selection
 
 For changed behavior, cover as applicable:
@@ -187,7 +199,9 @@ Examples (two good and two bad patterns):
 | Do not | Treat successful context acknowledgement as proof that guides were understood, tests passed, a stage completed or an external action was authorized. |
 
 - After each candidate-changing fix, restart the required local validation
-  sequence from unit tests, then run the remaining pre-Review local tests.
+  sequence from unit tests, then run the remaining pre-Review local tests. Keep `review`,
+  `post-review`, `DEV` and `STAGING` checkpoints separate, so that Review never depends on
+  itself. Results of an earlier cycle stay historical.
 - Use the smallest command that proves the changed behavior during iteration,
   then run the complete required local checkpoint before Review/publication.
 - Read failures, determine whether code or test is wrong, and fix the root cause.

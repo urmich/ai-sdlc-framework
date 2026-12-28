@@ -4,7 +4,7 @@ The detailed design of the framework itself. For an introduction, read the
 [Design Overview](../../architecture/design-overview.md) first.
 
 - [Requirements](requirements.md): FR-001 to FR-054
-- [Test Plan](test-plan.md): T-01 to T-60 and T-263 to T-269
+- [Test Plan](test-plan.md): T-01 to T-60, T-263 to T-269 and T-274
 
 Everything here is implemented, except [section 17](#17-third-party-oss-trust-and-supply-chain-evidence)
 (FR-054), which is a proposal. Later features have their own design:
@@ -170,18 +170,29 @@ runtime package dependencies.
   hooks/sdlc.json                # framework-owned hook file
   sdlc/bin/sdlc.mjs
   sdlc/src/
-  sdlc/instructions/
-    knowledge-retrieval.md
-    coding.md
-    testing.md
-    building.md
-    reviewing.md
+  sdlc/instructions/<job>/       # starting, knowledge-retrieval, coding, testing, building,
+    common.md                    #   reviewing, publishing, deploying, monitoring
+    manual.md                    # read if the user approves each step
     unattended.md                # read only in unattended mode
+  sdlc/cli.md                    # index of the commands
+  sdlc/cli/<topic>.md
   sdlc/templates/
   sdlc/docs/                     # reader guides
   sdlc/install-manifest.json
   sdlc/runtime/                  # local; not copied into Git
 ```
+
+**One guide for each job and mode.** An agent reads what its current job and its mode need, and
+nothing else. A file exists only if it has content. A rule for both modes stands only in
+`common.md`. `src/guides.mjs` lists the guides of each stage and mode. The start message of an
+unattended session names those of the start, and `resume`, each step to the next stage and a passed
+code review name those that come next. The always-loaded instructions keep only what every session
+needs and explain how to find the rest. The guides of a mode link only to common guides and to
+those of the same mode.
+
+**The command reference** is one page in `docs/reference/cli.md`, because people search in it.
+`splitPage()` divides it for the installation: an index with the conventions, and a file for each
+topic. Links are adapted, so nothing is written twice.
 
 Installation is idempotent. The manifest records new files, hashes of installed
 content, and the exact instructions block inserted. Existing unrelated files

@@ -557,9 +557,10 @@ step of the unattended flow, for example the missing review or the fix after a
 failed test. `resume` stays within 1,536 bytes. A reviewer that failed during a
 recovery is settled first.
 
-The installed instructions contain one pointer to
-`<home>/sdlc/instructions/unattended.md`. The start message of an unattended session
-tells the agent to read that file. An ordinary session never loads it, so its
+The guides of unattended mode are `<home>/sdlc/instructions/<job>/unattended.md`
+([design](../core-framework/technical-design.md)). The start message of an unattended session
+names the one of `starting`. `resume`, `decision apply` and a passed code review name the guides
+that come next, from `src/guides.mjs`. An ordinary session gets those of the other mode, so its
 guidance stays short.
 
 ## 13. Requirements and tests

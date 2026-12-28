@@ -29,6 +29,7 @@ import { runReadinessCommand } from './readiness-cli.mjs';
 import { latestRuntimeDraftReport, recordRuntimeDraftReport,
   runtimeDraftPreparationCurrent } from './runtime-validation.mjs';
 import { parseArguments, validateCommandOptions } from './cli-arguments.mjs';
+import { stageGuides } from './guides.mjs';
 import { automaticReviewMode, candidateReviewStatus, docReviewStatus, finalizeDocReview,
   inspectAutomaticCandidateReview, isAutonomousDocReviewActive, prepareDocReview,
   readDocReviewSession } from './doc-review.mjs';
@@ -228,6 +229,11 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
   requireThat(command !== 'monitor' || subcommand !== 'observe' ||
     body.evidenceFilePath === undefined, 'INPUT',
   'Supply the evidence file only through --evidence-file');
+  // The next stage has other guides, and they depend on the mode of the session.
+  const withGuides = async (value, stage) => {
+    const guides = stage && stageGuides(store, await readDocReviewSession(store, session.sessionId), stage);
+    return guides ? { ...value, guides } : value;
+  };
   let result;
   switch (command) {
     case 'init': case 'create': case 'adopt':
@@ -263,7 +269,13 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       result = await (subcommand === 'prepare' ? prepareDecision : applyDecision)(store, {
         ...session,
         ...(flags.delegated ? { delegated: true } : {}),
-      }); break;
+      });
+      if (subcommand === 'apply') {
+        const { kind, effect } = result.event ?? {};
+        result = await withGuides(result, effect?.transition?.to ??
+          (kind === 'review-result' && effect.status === 'Passed' ? 'publishing' : null));
+      }
+      break;
     case 'doc-review':
       if (subcommand === 'prepare') {
         const scope = flags.scope ?? session.scope;
@@ -283,6 +295,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       if (subcommand === 'prepare') result = forAgent(await prepareDocReview(store, { ...session, scope: 'candidate' }));
       else if (subcommand === 'finalize') {
         result = await finalizeDocReview(store, session, { requireObservedVerdict: true, candidate: true });
+        if (session.status === 'Passed') result = await withGuides(result, 'publishing');
       } else if (subcommand === 'status') result = await candidateReviewStatus(store, workItemId);
       else throw new SdlcError('INPUT', 'Use candidate-review prepare|finalize|status');
       break;

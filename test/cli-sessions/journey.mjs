@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { stageGuides } from '../../src/guides.mjs';
 
 export const TIMEOUT_MS = 10 * 60_000;
 const WORK_ITEM = 'core-component';
@@ -187,11 +188,14 @@ export function agent(conversation, workspace, cli) {
     async* advance(from, to) {
       const decision = yield* self.decide({ from, to });
       assert.equal(decision.error, undefined, `${from} to ${to} was refused: ${JSON.stringify(decision.error)}`);
-      yield* self.must('decision apply --delegated', { ...actor, decisionId: decision.id });
+      const { guides } = yield* self.must('decision apply --delegated', { ...actor, decisionId: decision.id });
+      assert.equal(guides, stageGuides({ home: workspace.cliHome }, UNATTENDED, to), 'The step to the next stage names its guides');
     },
   };
   return self;
 }
+
+const UNATTENDED = { autoDocReview: { activeGenerationId: 'g', generations: [{ generationId: 'g', enabled: true }] } };
 
 // Why each validation cycle began or ended. A lost review shows its reason only here.
 async function assuranceCauses({ cliHome }) {
@@ -268,9 +272,10 @@ async function* deliver(self, actor, workspace, cli) {
   // The CLI summarizes the conversation when it gets long. The mode and its guide stay.
   yield { ...self.run('echo A long conversation', 'Fill the context window'), fillContext: true };
   yield self.run('echo The conversation goes on', 'Continue after the compaction');
-  const { autoDocReview } = yield* self.recover();
+  const { autoDocReview, guides } = yield* self.recover();
   assert.equal(autoDocReview.enabled, true);
-  assert.equal(autoDocReview.guide, path.join(workspace.cliHome, 'sdlc', 'instructions', 'unattended.md'));
+  assert.equal(guides, `Read in ${path.join(workspace.cliHome, 'sdlc', 'instructions')} when the job begins: ` +
+    'starting/common.md, starting/unattended.md, testing/common.md, reviewing/unattended.md');
 
   // R2, in the background: a reviewer without a verdict does not count.
   const testPlan = { scope: 'per-doc', role: 'test-plan' };

@@ -8,6 +8,7 @@ import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { effectiveEnvironments } from './policy.mjs';
 import { DEFAULT_HOST } from './hosts.mjs';
+import { resumeGuides } from './guides.mjs';
 import { candidateContentDigest, candidateSnapshot, startCycle } from './validation.mjs';
 import { TERMINAL } from './operations.mjs';
 import { cycleTests } from './validation-catalog.mjs';
@@ -24,7 +25,7 @@ import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, c
   isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedReviewPass, isSnapshotStaleError,
   isStaleNonFindingCandidateObservation,
   latestAuthoritativeDocReview, pendingSpecificationReview, preserveLegacyReviewFindings, readDocReviewSequences, readDocReviewSession, readObservedReviewVerdict,
-  relevantOpenDocReview, reviewerTypes, runtimeFallbackDispatchModel, summarizeAutoDocReview, unattendedGuide } from './doc-review.mjs';
+  relevantOpenDocReview, reviewerTypes, runtimeFallbackDispatchModel, summarizeAutoDocReview } from './doc-review.mjs';
 
 async function computeDocReviewProvenanceFlags(store, records) {
   const flags = {};
@@ -944,9 +945,10 @@ export async function resume(store, input) {
       docReviewSequences: await readDocReviewSequences(store, workItemId),
       candidateReview, specificationReview,
     }),
+    guides: resumeGuides(store, currentSession,
+      candidateReview?.review ? 'publishing' : state.checkpoint.phase),
     ...(autoDocSummary ? { autoDocReview: {
       enabled: true,
-      guide: unattendedGuide(store),
       generationId: autoDocSummary.generationId,
       effectiveModel: autoDocSummary.effectiveModel,
       effectiveReasoningEffort: autoDocSummary.effectiveReasoningEffort,
@@ -1022,7 +1024,6 @@ export async function resume(store, input) {
     };
     const compactAuto = autoDocSummary ? {
       enabled: autoDocSummary.enabled,
-      guide: unattendedGuide(store),
       generationId: autoDocSummary.generationId,
       effectiveModel: autoDocSummary.effectiveModel,
       effectiveReasoningEffort: autoDocSummary.effectiveReasoningEffort,
@@ -1037,6 +1038,7 @@ export async function resume(store, input) {
       orientationToken: token,
       nextAction: boundedNextAction(result.nextAction),
       counts,
+      guides: summary.guides,
       ...(compactAuto ? { autoDocReview: compactAuto } : {}),
       detailCommand: resumeDetailCommand,
       detailNotice: 'Orientation truncated to context budget; use detailCommand for full status.',
@@ -1048,7 +1050,7 @@ export async function resume(store, input) {
       result.detailNotice = 'Use sdlc status for full orientation details.';
     }
     // The always-loaded instructions name the guide as well.
-    if (outputBytes() > LIMITS.context) delete result.autoDocReview?.guide;
+    if (outputBytes() > LIMITS.context) delete result.guides;
     if (outputBytes() > LIMITS.context) {
       result.nextAction = 'Run sdlc status for details.';
     }

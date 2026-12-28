@@ -237,10 +237,11 @@ test('T-243 installations for Copilot and Claude Code do not touch each other', 
 test('T-247 the installed instructions use the commands and names of Claude Code', async t => {
   const f = await fixture(t, { initialize: false });
   const { files, block } = await distribution(path.join(f.root, 'claude'), undefined, HOSTS.claude);
-  assert.match(block, /Claude Code `\/code-review`[\s\S]*claude-code:\/code-review/u);
+  const guide = name => files.get(`sdlc/instructions/${name}.md`).toString('utf8');
+  assert.match(guide('reviewing/manual'), /Claude Code `\/code-review`[\s\S]*claude-code:\/code-review/u);
   assert.match(block, /`CLAUDE_CODE_SESSION_ID`/u);
-  assert.match(block, /plan mode \(`ExitPlanMode`\) is not captured/u);
-  assert.match(files.get('sdlc/instructions/unattended.md').toString('utf8'), /`subagent_type`[\s\S]*`run_in_background` to `false`/u);
+  assert.match(guide('starting/manual'), /plan mode \(`ExitPlanMode`\) is not captured/u);
+  assert.match(guide('reviewing/unattended'), /`subagent_type`[\s\S]*`run_in_background` to `false`/u);
 });
 
 test('T-247 two hosts respect each other\'s worktrees in one repository', async t => {

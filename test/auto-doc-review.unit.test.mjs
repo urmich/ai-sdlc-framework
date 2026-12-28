@@ -106,7 +106,7 @@ test('T-220 the start hook stores the session mode, and status, resume and compa
   });
   assert.match(enabledStart.additionalContext, /Unattended mode is on/u);
   assert.match(enabledStart.additionalContext, /gpt-6\.3-astra/u);
-  assert.ok(enabledStart.additionalContext.includes(path.join(f.store.home, 'sdlc', 'instructions', 'unattended.md')),
+  assert.ok(enabledStart.additionalContext.includes(path.join(f.store.home, 'sdlc', 'instructions', 'starting', 'unattended.md')),
     'The start message names the installed guide');
 
   const sessionAfterStart = await readJson(f.store.sessionPath(f.sessionId));

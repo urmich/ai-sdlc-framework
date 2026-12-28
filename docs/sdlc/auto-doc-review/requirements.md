@@ -177,12 +177,12 @@ run and an agent complete it.
 
 **Definition of Done**
 
-- AC-225.1: One installed file, `sdlc/instructions/unattended.md`, describes the
-  whole unattended run: the source of authority, the worktree, every review and
-  what it allows, reviewer fallback, tests and the draft. The start message, and the
-  next action after compaction or `sdlc resume`, lead the agent to it. The
-  always-loaded instructions, lifecycle intent, templates and phase skills only
-  point to it, so an ordinary session does not load it.
+- AC-225.1: The installed guides `sdlc/instructions/<job>/unattended.md` describe the
+  whole unattended run: the source of authority and the worktree (`starting`), every
+  review and what it allows (`reviewing`), `coding`, the tests (`testing`) and the draft
+  (`publishing`). The start message, and `sdlc resume` after compaction, lead the agent to
+  them. The always-loaded instructions, lifecycle intent, templates and phase skills only
+  say how to find them, so an ordinary session does not load them.
 - AC-225.2: The task guide `docs/usage/unattended.md`, the usage page and the CLI
   reference document the command, which sessions it applies to, the options, the
   exception to `FR-003` and the trust boundaries. The guide starts with the

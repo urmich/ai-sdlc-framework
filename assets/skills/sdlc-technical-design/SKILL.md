@@ -3,8 +3,8 @@ name: sdlc-technical-design
 description: Design the approved solution and its test impact without implementation, then obtain explicit Coding authorization.
 ---
 
-Read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` before interpreting implementation
-language. “Implement this,” “start coding,” urgency, and delivery goals do not
+Unless unattended mode is on, read `{{LIFECYCLE_INTENT_INSTRUCTIONS}}` before interpreting
+implementation language. “Implement this,” “start coding,” urgency, and delivery goals do not
 skip Technical Design; only unmistakable lifecycle-bypass intent follows the
 shared one-warning override path.
 
@@ -27,16 +27,18 @@ refresh the in-memory coverage section and expose gaps. Preserve current
 source/specification identities; do not create a coverage sidecar, claim tests
 passed, publish a PR or change consumer CI policy merely by preparing metadata.
 
-By default, produce no implementation, test code or runnable prototype in this
-phase. Apply the shared lifecycle-intent guide if the user explicitly bypasses
-this boundary; never treat ordinary implementation language as approval or an
-override event.
+By default, produce no implementation, test code or runnable prototype in this phase.
 Plan/register each exact Technical Design locator before creating a new file,
 using stable `artifactId` values for multiple member/design documents.
-Finalize registration after content exists, evaluate structural conformance and present completion for
-user review. Explain once, in task-specific language, that the next step is to
-implement and validate the agreed design. Prepare the Technical Design → Coding decision with retrievable
-snapshots of the canonical artifacts. Apply only a matching captured response
-or the user's explicit scoped override. In unattended mode, the design review and
-the review of all three documents in `{{UNATTENDED_INSTRUCTIONS}}` replace that
-response.
+Finalize registration after content exists and evaluate structural conformance.
+
+**Finish the stage** as your mode says:
+
+- If the user approves each step, present completion for user review. Explain once, in
+  task-specific language, that the next step is to implement and validate the agreed design.
+  Prepare the Technical Design → Coding decision with retrievable snapshots of the canonical
+  artifacts. Apply only a matching captured response or the user's explicit scoped override.
+  Apply the shared lifecycle-intent guide if the user explicitly bypasses this boundary; never
+  treat ordinary implementation language as approval or an override event.
+- In unattended mode, a review of the design and then one of all three documents replace that
+  response.

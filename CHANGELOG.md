@@ -39,6 +39,10 @@ in progress is kept and continues in its phase.
   you allow commits, and pushes the branch if you allow a push. A new session can go on from there. If the reviews do not
   come to an end or the budget is nearly used, it stops with a commit and the open findings instead
   of going on without them.
+- **The agent reads less.** Its instructions are now separate for each job, such as coding, testing
+  and reviewing, and for each mode. The framework names the ones that the current stage needs. The
+  text that every session loads is less than half as long, and the installed
+  command reference has a file for each topic.
 - **Reviewers check their own work.** Each review of a document and the extensive code review end
   with a request to rate the review, close its gaps and return one final list.
 

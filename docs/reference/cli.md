@@ -50,6 +50,9 @@ You rarely type these commands yourself. The agent runs most of them while you w
 | [`readiness evaluate`, `report`](../usage/evidence.md) | Evaluate normalized test results |
 | [`gate`, `hook EVENT`](#hooks-and-the-gate) | Entry points that the agent CLI calls |
 
+**Also described here:** the [review that you start yourself](#candidate-review-through-the-built-in-review),
+the [configuration](#configuration), and [storage and limits](#storage-and-limits).
+
 ## Conventions
 
 **Calling the CLI.** The npm package provides the command `sdlc`:
@@ -99,6 +102,18 @@ For the Claude Code CLI that is `CLAUDE_CONFIG_DIR`, else `~/.claude`. The npm p
 Other options belong to one command and are described there. The JSON input uses the
 names `workItemId`, `sessionId`, `repositoryId` and `cwd` for the same values. Two
 sessions must not share a session ID.
+
+### Inline JSON
+
+`doc-review`, `candidate-review` and delegated decisions accept `--input-json` with one
+JSON argument, so that the agent does not have to write a file. Put it last, in single
+quotes.
+
+| Shell | Notes |
+| --- | --- |
+| Bash | Write an apostrophe as `'\''` |
+| PowerShell 7.3 or later | Write an apostrophe as `''`. Use JSON escapes such as `\u2019` for curly quotes. |
+| Windows PowerShell 5.1, or a `.cmd` launcher | Not supported, because they change quotes. Use `--input-file`. |
 
 ### Exit codes
 
@@ -212,7 +227,9 @@ exist on another page.
 
 - **`resume`** rebuilds the state from the records and the commits, finds changed files
   and uncertain operations, and returns the document paths, the next action and a
-  token. The summary has at most 1.5 KiB; `detailCommand` leads to the rest.
+  token. The summary has at most 1.5 KiB; `detailCommand` leads to the rest. `guides` names the
+  installed instructions that the current stage and the mode of the session need. A step to the
+  next stage returns it too.
 - **`context ack --token TOKEN`** confirms that the session has read this state. It is
   accepted in the same session, while nothing has changed since.
 
@@ -492,9 +509,7 @@ Returns the deployment, the candidate, the tests and the configured owner and lo
 for STAGING. The owner is the `user`, an `agent`, the `provider` or an
 `external-system`, as the [configuration](#configuration) says.
 
-## Reviews
-
-### Candidate Review through the built-in review
+## Candidate Review through the built-in review
 
 In an ordinary session you start the built-in review of your agent CLI after the local
 tests pass. The framework has no command for it. The agent records the result that you
@@ -540,7 +555,7 @@ A document-only draft can be pushed before the code review with `earlyDraft: tru
 framework verifies from the Git diff that it contains only registered documents and
 manifests.
 
-### Automatic reviews
+## Automatic reviews
 
 In unattended mode separate reviewer agents take the place of your approvals.
 `doc-review` is for documents and `candidate-review` for code. Both work the same way:
@@ -641,18 +656,6 @@ was left out, the next review covers the full scope again.
   answer does not count. The hook says what differed, and so does `finalize`.
 
 A passed code review completes the review step. It gives no permission to publish.
-
-#### Inline JSON
-
-`doc-review`, `candidate-review` and delegated decisions accept `--input-json` with one
-JSON argument, so that the agent does not have to write a file. Put it last, in single
-quotes.
-
-| Shell | Notes |
-| --- | --- |
-| Bash | Write an apostrophe as `'\''` |
-| PowerShell 7.3 or later | Write an apostrophe as `''`. Use JSON escapes such as `\u2019` for curly quotes. |
-| Windows PowerShell 5.1, or a `.cmd` launcher | Not supported, because they change quotes. Use `--input-file`. |
 
 ## Pull requests and external actions
 

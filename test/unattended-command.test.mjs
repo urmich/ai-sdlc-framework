@@ -136,7 +136,9 @@ test('T-242 the first message decides one session and nothing else changes its m
   const f = await fixture(t, { initialize: false });
   const unattended = await started(f, 'unattended', { initialPrompt: `/sdlc-unattended --reviewer-model gpt-6.3-astra ${TASK}` });
   assert.equal(unattended.enabled, true);
-  assert.ok(unattended.additionalContext.includes(path.join(f.home, 'sdlc', 'instructions', 'unattended.md')));
+  const guide = name => path.join(f.home, 'sdlc', 'instructions', 'starting', name);
+  assert.ok(unattended.additionalContext.includes(`read ${guide('common.md')} and ${guide('unattended.md')} and follow them`));
+  assert.ok(!unattended.additionalContext.includes('manual.md'));
   assert.match(unattended.additionalContext, /started this session with \/sdlc-unattended \(reviewer: model=gpt-6\.3-astra/u);
   assert.equal((await started(f, 'in-window', { initialPrompt: inWindow() })).enabled, true);
 
@@ -247,14 +249,17 @@ test('T-242 an answer in Copilot\'s question dialog approves a phase', async t =
 
 test('T-242 the mode and its guide survive a compaction', async t => {
   const f = await fixture(t, { linkedWorktree: true });
-  const orientation = async () => (await resume(f.store, { cwd: f.repo, sessionId: f.sessionId, workItemId: f.workItemId })).autoDocReview;
+  const orientation = async () => (await resume(f.store, { cwd: f.repo, sessionId: f.sessionId, workItemId: f.workItemId }));
   await started(f, f.sessionId, { initialPrompt: `/sdlc-unattended ${TASK}` });
   await handleHook(f.store, 'preCompact', { sessionId: f.sessionId, cwd: f.repo, trigger: 'auto' });
-  const { enabled, guide } = await orientation();
-  assert.equal(enabled, true);
-  assert.equal(guide, path.join(f.home, 'sdlc', 'instructions', 'unattended.md'));
+  const folder = path.join(f.home, 'sdlc', 'instructions');
+  const { autoDocReview, guides } = await orientation();
+  assert.equal(autoDocReview.enabled, true);
+  assert.equal(guides, `Read in ${folder} when the job begins: starting/common.md, starting/unattended.md, knowledge-retrieval/common.md, reviewing/unattended.md`);
   await started(f, f.sessionId, { source: 'resume', initialPrompt: 'Continue' });
-  assert.equal(await orientation(), undefined);
+  const ordinary = await orientation();
+  assert.equal(ordinary.autoDocReview, undefined);
+  assert.equal(ordinary.guides, `Read in ${folder} when the job begins: starting/common.md, starting/manual.md, knowledge-retrieval/common.md`);
 });
 
 test('T-242 initialization names a missing default branch before any work', async t => {
