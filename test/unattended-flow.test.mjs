@@ -507,7 +507,17 @@ test('T-237 a commit that adds only recorded results keeps the code review', asy
     toolName: 'bash', toolArgs: { command: 'git commit' }, toolResult: { resultType: 'success', textResultForLlm: '' } }));
   const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId],
     { repositoryId: 'primary', attempt, cleanup });
-  const cycle = await validate('First candidate');
+  await validate('First candidate');
+  // One tool call can commit and ask for the review, so no hook sees the commit. Recorded results need no new test run.
+  const ask = () => run(f, ['candidate-review', 'prepare', '--work-item', f.workItemId],
+    { reviewers: [{ agentType: 'code-review', rationale: 'Reviews code against specifications' }] });
+  await fs.writeFile(path.join(f.repo, '.sdlc', 'result.txt'), 'A file of the framework\n');
+  await commit('Record the local results');
+  assert.equal((await ask()).scope, 'candidate');
+  await fs.writeFile(path.join(f.repo, 'core.txt'), 'core with another line\n');
+  await commit('Change the core component');
+  await assert.rejects(ask(), { code: 'EVIDENCE', message: /pass all required local tests before candidate review/u });
+  const cycle = await validate('Second candidate');
   await review('candidate');
   const candidate = await f.runGit('rev-parse', 'HEAD');
   const prepared = await report({ status: 'Preparing', reason: 'Run the program once' },

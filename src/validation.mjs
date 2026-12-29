@@ -321,6 +321,15 @@ export async function startCycle(store, input, transactionOptions = {}) {
   }
   return result;
 }
+/** What a hook does after a commit, for a command that follows the commit in the same tool call. Unchanged contents keep their results. */
+export async function recheckCandidate(store, { workItemId, sessionId }) {
+  const state = await store.load(workItemId);
+  const cycle = currentCycle(state.records, state.checkpoint);
+  if (state.checkpoint.phase !== 'coding' || !cycle?.automaticReview || cycle.assuranceInvalidated ||
+    digest(await candidateSnapshot(state.metadata, state.manifest)) === digest(cycle.sources)) return;
+  await startCycle(store, { workItemId, configDigest: cycle.configDigest,
+    cause: 'The candidate changed in the same tool call; rechecked its identity', ...(sessionId ? { sessionId } : {}) });
+}
 export async function invalidateCycleAssurance(store, workItemId, cause) {
   text(cause, 'cycle invalidation cause', 300);
   await store.markAssurancePending(workItemId, cause, { forceNewCycle: true });

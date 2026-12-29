@@ -60,6 +60,10 @@ export const validationDeclarations = {
         {
           "name": "T-273 a review does not count if a file changed meanwhile",
           "parents": []
+        },
+        {
+          "name": "T-273 results that the framework writes into the Test Plan end no review",
+          "parents": []
         }
       ]
     }
@@ -74,7 +78,8 @@ export const validationDeclarations = {
         "T-272 the framework gives the reviewer its task",
         "T-272 a reviewer without its task or with one from the agent does not count",
         "T-273 several reviewers give one result",
-        "T-273 a review does not count if a file changed meanwhile"
+        "T-273 a review does not count if a file changed meanwhile",
+        "T-273 results that the framework writes into the Test Plan end no review"
       ],
       "platforms": [
         "linux-x64",
@@ -135,6 +140,12 @@ export const validationDeclarations = {
     },
     {
       "root": "T-273 a review does not count if a file changed meanwhile",
+      "dependsOn": [],
+      "minimumSlots": 1,
+      "exclusiveResources": []
+    },
+    {
+      "root": "T-273 results that the framework writes into the Test Plan end no review",
       "dependsOn": [],
       "minimumSlots": 1,
       "exclusiveResources": []
@@ -422,4 +433,23 @@ test('T-273 a review does not count if a file changed meanwhile', async t => {
   await f.write('.sdlc/audit/note.txt');
   await f.answer(next, 'critic', PASSED);
   assert.equal((await f.finalize(next, PASSED)).status, 'Passed');
+});
+
+test('T-273 results that the framework writes into the Test Plan end no review', async t => {
+  const f = await reviewed(t);
+  const plan = (expected, status) => f.write('docs/test-plan.md',
+    '# Test Plan\n\n| ID | Requirements | Conditions | What is tested | Expected outcome | Status |\n|---|---|---|---|---|---|\n' +
+    `| T-01 | FR-01 | AC-01.1 | Core | ${expected} | ${status} |\n`);
+  await plan('It works', 'Passed');
+  await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan', repositoryId: 'primary', path: 'docs/test-plan.md' });
+  const first = await f.prepare('critic');
+  await f.before('task', f.start(first, 'critic'));
+  await plan('It fails', 'Passed');
+  assert.match(await f.after('task', f.start(first, 'critic'), PASSED), /files changed while the review ran: docs\/test-plan\.md/u);
+  await plan('It works', 'Passed');
+  const second = await f.prepare('critic');
+  await f.before('task', f.start(second, 'critic'));
+  await plan('It works', 'NotRun');
+  assert.doesNotMatch(await f.after('task', f.start(second, 'critic'), PASSED), /files changed/u);
+  assert.equal((await f.finalize(second, PASSED)).status, 'Passed');
 });

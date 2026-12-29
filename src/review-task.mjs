@@ -2,6 +2,7 @@
 // reviewed starts the reviewer with a short line only. The hook puts the task in its place.
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
+import { planWithoutResults } from './artifacts.mjs';
 import { LIMITS, digest, id, now, requireThat } from './core.mjs';
 import { readBytes, readJson, writeJson } from './files.mjs';
 import { git } from './git.mjs';
@@ -65,14 +66,29 @@ async function fileState(root, name) {
   }
 }
 
+// The framework itself writes the results into a Test Plan, also while a review runs. Null: only results differ from the commit.
+async function planState(root, head, name) {
+  try {
+    const definition = contents => planWithoutResults(contents.replaceAll('\r\n', '\n'));
+    const plan = definition((await readBytes(path.resolve(root, name), LIMITS.artifact)).toString('utf8'));
+    const committed = head && await git(root, ['show', `${head}:${name}`], { trim: false, optional: true });
+    return committed && definition(committed) === plan ? null : digest(plan);
+  } catch { return fileState(root, name); }
+}
+
 /** Every project file as it is now: the commit, and the content of each file that differs from it. */
-export async function captureFiles(metadata) {
+export async function captureFiles(metadata, manifest) {
+  const plans = manifest.artifacts.filter(({ role, path: file }) => role === 'test-plan' && file);
   const members = {};
   for (const { repositoryId, root } of metadata.members) {
     const head = await git(root, ['rev-parse', '--verify', '-q', 'HEAD'], { optional: true });
     const changed = await changedFiles(root, head);
     const files = {};
-    for (const name of changed) files[name] = await fileState(root, name);
+    for (const name of changed) {
+      const isPlan = plans.some(plan => plan.repositoryId === repositoryId && plan.path === name);
+      const state = await (isPlan ? planState(root, head, name) : fileState(root, name));
+      if (state !== null) files[name] = state;
+    }
     members[repositoryId] = { head, files };
   }
   return members;

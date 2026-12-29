@@ -11,7 +11,7 @@ import { preparePr, preparePrDescription, adoptPr, updatePrFacts, evaluateReadin
 import { associateMonitor, attachMonitor, refreshMonitorCapabilities, claimMonitor, beginPoll, observeMonitor, verifyMonitorLink, monitorNotice, interruptMonitor, dueMonitors, pruneMonitor } from './monitors.mjs';
 import { formatAudit, recordAudit, replayAudit } from './audit.mjs';
 import { status, resume, acknowledgeContext } from './recovery.mjs';
-import { committedSourceSnapshot, moveTestsAfterReview, startCycle, recordObservedTest, recordTest, recordTests, recordArtifact,
+import { committedSourceSnapshot, moveTestsAfterReview, recheckCandidate, startCycle, recordObservedTest, recordTest, recordTests, recordArtifact,
   stagingHandoff } from './validation.mjs';
 import { readTestEvidence, retainTestEvidence } from './validation-evidence.mjs';
 import { gate } from './gate.mjs';
@@ -295,8 +295,11 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       } else throw new SdlcError('INPUT', 'Use doc-review prepare|finalize|status');
       break;
     case 'candidate-review':
-      if (subcommand === 'prepare') result = forAgent(await prepareDocReview(store, { ...session, scope: 'candidate' }));
-      else if (subcommand === 'finalize') {
+      if (subcommand === 'prepare') {
+        // One tool call can commit and ask for the review, so no hook has seen the commit.
+        await recheckCandidate(store, session);
+        result = forAgent(await prepareDocReview(store, { ...session, scope: 'candidate' }));
+      } else if (subcommand === 'finalize') {
         result = await finalizeDocReview(store, session, { requireObservedVerdict: true, candidate: true });
         if (session.status === 'Passed') result = await withGuides(result, 'publishing');
       } else if (subcommand === 'status') result = await candidateReviewStatus(store, workItemId);

@@ -1735,7 +1735,7 @@ export async function prepareDocReview(store, input) {
         await archiveDocReviewRecord(store, input.workItemId, open);
         tx.remove(open.id);
       }
-      await saveReviewTask(store, record, prompt, await captureFiles(tx.metadata));
+      await saveReviewTask(store, record, prompt, await captureFiles(tx.metadata, tx.manifest));
       tx.put(record);
       if (candidate) {
         cycle.candidateReviewSequence = sequence;
@@ -2849,7 +2849,7 @@ export async function recordObservedReviewVerdict(store, workItemId, sessionId, 
     const answered = await readReviewerPart(store, attempt, dispatch.agentType);
     if (!answered && !await readObservedReviewVerdict(store, workItemId, attempt.id)) {
       const task = await readReviewTask(store, attempt);
-      const changed = task ? changedSince(task.files, await captureFiles(tx.metadata)) : [];
+      const changed = task ? changedSince(task.files, await captureFiles(tx.metadata, tx.manifest)) : [];
       requireThat(!changed.length, 'PROVENANCE', `files changed while the review ran: ${listed(changed)}`);
     }
     if (attempt.reviewers) {
