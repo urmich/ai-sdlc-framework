@@ -426,7 +426,7 @@ tests. It takes no result from its caller.
 | Option | Meaning |
 | --- | --- |
 | `--command COMMAND` | The command that runs the tests. Repeat `test run` for each command. |
-| `--kind KIND` | `unit` for the unit tests, which run first. Without it, the other local tests before the code review. `runtime` for the tests that `test later` set apart. |
+| `--kind KIND` | `unit` for the unit tests, which run first. Without it, the other local tests before the code review. `runtime` for the tests that `test later` set apart. If the Test Plan names the commands, it only chooses which of them run. |
 | `--results PATH` | The file or folder with the results. Default: the output of the command. |
 | `--repository ID` | The repository in which the command runs. Default: the coordinator. |
 | `--test ID` | Use only the results of this test. Repeat it for several. |

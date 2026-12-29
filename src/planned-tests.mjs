@@ -400,8 +400,9 @@ export async function runPlannedTests(store, input, { timeoutMs } = {}) {
       .find(record => record.id === cycle.id)?.lastEvidenceSequence ?? 0,
   };
   const named = specification.tests.some(test => test.level === UNDECIDED);
-  requireThat(named || ['kind', 'command', 'results', 'repositoryId'].every(name => input[name] === undefined), 'INPUT',
-    'This Test Plan names the command of each test itself, so run `sdlc test run` without one');
+  requireThat(named || ['command', 'results', 'repositoryId'].every(name => input[name] === undefined), 'INPUT',
+    'This Test Plan names the command of each test itself, so leave out --command, --results and --repository');
+  if (!named && input.kind !== undefined) choice(input.kind, ['unit', 'local', 'runtime'], 'kind of test');
   requireThat(input.command !== undefined || specification.tests.some(test => test.level !== UNDECIDED), 'INPUT',
     'Name the command that runs the tests, for example `sdlc test run --kind unit --command "npm test"`');
   if (input.command !== undefined) {
@@ -421,7 +422,11 @@ export async function runPlannedTests(store, input, { timeoutMs } = {}) {
     selected = planned.filter(test => input.testIds.includes(test.id));
     const reasons = selected.map(test => [test.id, blockerFor(test)]).filter(([, reason]) => reason);
     requireThat(!reasons.length, 'INPUT', reasons.map(([testId, reason]) => `${testId}: ${reason}`).join('. '));
-  } else selected = planned.filter(test => testCheckpoint(test) === 'pre-review' && !passed.has(test.id));
+  } else {
+    const kindOf = test => ['unit', 'runtime'].includes(test.level) ? test.level : 'local';
+    selected = planned.filter(test => testCheckpoint(test) === 'pre-review' && !passed.has(test.id) &&
+      (input.kind === undefined || kindOf(test) === input.kind));
+  }
   requireThat(!input.artifact || selected.length && selected.every(test => test.level === 'runtime' &&
     testCheckpoint(test) === 'post-review'), 'INPUT', '--artifact belongs to post-review runtime tests named with --test');
 

@@ -469,8 +469,15 @@ test('T-270 a runtime test that the plan sets before the code review runs there'
     '| T-02 | local | runtime | pre-review | automated | agent | local | FR-01; AC-01.1 | Starts | node start.mjs | node -e 0 | NotRun |\n');
   await observeFixtureRepository(f);
   await startCycle(f.store, { ...actor, configDigest: digest('fixture'), cause: 'First candidate' });
+  // The kind chooses which tests of the plan run. A command would replace the plan.
+  const sdlc = (...args) => run(f, ['test', 'run', ...args, '--work-item', f.workItemId]);
+  await assert.rejects(sdlc('--kind', 'unit', '--command', 'node -e 0'), { code: 'INPUT', message: /leave out --command/u });
+  await sdlc('--kind', 'unit');
+  const passed = async () => (await f.store.load(f.workItemId)).records.filter(record => record.type === 'test-evidence' && record.status === 'Passed')
+    .map(record => record.testId);
+  assert.deepEqual([...new Set(await passed())], ['T-01']);
   // It needs no built file, and the pull request asks for no second run after the review.
-  assert.equal((await run(f, ['test', 'run', '--work-item', f.workItemId])).status, 'Passed');
+  assert.equal((await sdlc()).status, 'Passed');
   await review('candidate');
   const { records, checkpoint } = await f.store.load(f.workItemId);
   assert.equal(evaluateRuntimeValidation(records.find(record => record.id === checkpoint.validationCycleRef), records, f.clock).ready, true);
