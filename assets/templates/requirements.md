@@ -5,7 +5,8 @@ Canonical role: requirements
 
 ## Understood request
 
-Describe the requested outcome, sources, constraints and scope.
+Quote the user's request word for word, without secrets and without delivery instructions.
+Then describe the requested outcome, sources, constraints and scope.
 List unresolved questions; ambiguity is not approval.
 
 ### FR-001 - <Required behavior>
