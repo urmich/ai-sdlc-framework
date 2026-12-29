@@ -1444,8 +1444,9 @@ export async function prepareDocReview(store, input) {
           (!candidateFindingsOnInputs(loop, cycle) ||
             await isCandidateFindingLoopClosed(store, input.workItemId, tx.all(), loop)), 'EVIDENCE',
           'Resolve candidate review findings and validate a new candidate before reviewing again');
+        // Only the session that prepared a review can finalize it. If that one was stopped, the next one reviews again.
         requireThat(!observed || observed.observedPassKind !== current.passKind ||
-          current.candidateIdentity !== candidateIdentity ||
+          current.sessionId !== input.sessionId || current.candidateIdentity !== candidateIdentity ||
           (isNonFindingCandidateObservation(observed) && (current.phaseGeneration !== currentPhaseGen ||
             !matchesCandidateObservationBinding(current, observed))) ||
           (current.sessionId === input.sessionId && isStaleNonFindingCandidateObservation(current, observed, activeGen)),
@@ -2170,7 +2171,7 @@ export async function finalizeDocReview(store, input, { requireObservedVerdict =
     const { review, ...rest } = input;
     const attempt = (await store.records(input.workItemId)).find(record => record.type === 'doc-review' &&
       record.sessionId === input.sessionId && record.sequence === review);
-    requireThat(attempt, 'PROVENANCE', `Review ${review} is not open in this session. It may have been replaced by a newer one`);
+    requireThat(attempt, 'PROVENANCE', `Review ${review} is not open in this session. It may have been replaced by a newer one, or an earlier session prepared it. Prepare the review again`);
     input = { ...rest, attemptId: attempt.id };
   }
   requireThat(input.review === undefined, 'INPUT', 'Give either the number of the review or its attemptId');

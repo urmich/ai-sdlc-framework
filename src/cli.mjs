@@ -6,7 +6,7 @@ import { Store } from './store.mjs';
 import { selectHost } from './hosts.mjs';
 import { loadConfig, registerArtifact } from './artifacts.mjs';
 import { captureReceipt, prepareDecision, applyDecision } from './decisions.mjs';
-import { prepareOperation, markDispatching, recordOperation, addConflict, resolveConflict, pruneWork } from './operations.mjs';
+import { prepareOperation, markDispatching, recordOperation, addConflict, makeRoom, resolveConflict, pruneWork } from './operations.mjs';
 import { preparePr, preparePrDescription, adoptPr, updatePrFacts, evaluateReadiness } from './pr.mjs';
 import { associateMonitor, attachMonitor, refreshMonitorCapabilities, claimMonitor, beginPoll, observeMonitor, verifyMonitorLink, monitorNotice, interruptMonitor, dueMonitors, pruneMonitor } from './monitors.mjs';
 import { formatAudit, recordAudit, replayAudit } from './audit.mjs';
@@ -226,6 +226,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
     workItemId = (await store.resolve(cwd, sessionId ?? body.sessionId)).workItemId;
   }
   const work = { ...body, ...(workItemId ? { workItemId } : {}) };
+  if (['cycle', 'test', 'evidence', 'doc-review', 'candidate-review', 'decision'].includes(command)) await makeRoom(store, workItemId);
   const session = { ...work, sessionId: body.sessionId ?? sessionId };
   requireThat(!flags['evidence-file'] || (command === 'monitor' && subcommand === 'observe'),
     'INPUT', '--evidence-file is supported only with monitor observe');
@@ -430,7 +431,7 @@ export async function runCli(argv = process.argv.slice(2), io = process, { creat
       else if (subcommand === 'replay') result = await replayAudit(store, workItemId, { persist: false });
       else throw new SdlcError('INPUT', 'Use audit format|record|replay');
       break;
-    case 'check': result = await check(store, workItemId, subcommand, pageOptions); return { result, exitCode: result.exitCode, human: flags.human };
+    case 'check': result = await check(store, workItemId, subcommand ?? 'all', pageOptions); return { result, exitCode: result.exitCode, human: flags.human };
     case 'prune': result = await pruneWork(store, workItemId); break;
     default: throw new SdlcError('INPUT', `Unknown command: ${command}`);
   }

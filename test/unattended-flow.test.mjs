@@ -41,6 +41,9 @@ export const validationDeclarations = {
     {"id": "T-270", "selectors": [{
       "name": "T-270 the code reviewer learns which tests run later and which are not automated",
       "parents": []
+    }, {
+      "name": "T-270 a runtime test that the plan sets before the code review runs there",
+      "parents": []
     }]}
   ],
   "applicability": [{
@@ -54,7 +57,8 @@ export const validationDeclarations = {
       "T-238 an interactive DEV or push decision does not carry over to a new candidate",
       "T-239 a specification changed during Coding is reviewed alone and with the others before the code review",
       "T-261 the reviews of a work item come to an end",
-      "T-270 the code reviewer learns which tests run later and which are not automated"
+      "T-270 the code reviewer learns which tests run later and which are not automated",
+      "T-270 a runtime test that the plan sets before the code review runs there"
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "auto-doc-review",
@@ -63,6 +67,7 @@ export const validationDeclarations = {
   }],
   "groups": [
     {"root": "T-270 the code reviewer learns which tests run later and which are not automated", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-270 a runtime test that the plan sets before the code review runs there", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-235 a reservation survives a renamed host and a person can list, release or abandon it", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-236 unattended admission checks its prerequisites before any work starts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-237 an unattended run reaches an authorized draft from its launch prompt alone", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
@@ -93,7 +98,7 @@ import { prepareOperation } from '../src/operations.mjs';
 import { preparePrDescription, requirePrDescriptionAtomicContract } from '../src/pr-description.mjs';
 import { preparePr } from '../src/pr.mjs';
 import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
-import { runtimeAttemptEnded } from '../src/runtime-validation.mjs';
+import { evaluateRuntimeValidation, runtimeAttemptEnded } from '../src/runtime-validation.mjs';
 import { Store } from '../src/store.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
 import { recordObservedTest, startCycle } from '../src/validation.mjs';
@@ -456,6 +461,20 @@ async function reachCandidate(f, testPlan = TEST_PLAN) {
   return run;
 }
 
+test('T-270 a runtime test that the plan sets before the code review runs there', async t => {
+  const f = await worktreeFixture(t);
+  const { actor, review } = await reachCandidate(f, TEST_PLAN.replace('Implementation |', 'Implementation | Command |')
+    .replace('---|---|\n', '---|---|---|\n').replace('core.test.mjs |', 'core.test.mjs | node -e 0 |') +
+    '| T-02 | local | runtime | pre-review | automated | agent | local | FR-01; AC-01.1 | Starts | node start.mjs | node -e 0 | NotRun |\n');
+  await observeFixtureRepository(f);
+  await startCycle(f.store, { ...actor, configDigest: digest('fixture'), cause: 'First candidate' });
+  // It needs no built file, and the pull request asks for no second run after the review.
+  assert.equal((await run(f, ['test', 'run', '--work-item', f.workItemId])).status, 'Passed');
+  await review('candidate');
+  const { records, checkpoint } = await f.store.load(f.workItemId);
+  assert.equal(evaluateRuntimeValidation(records.find(record => record.id === checkpoint.validationCycleRef), records, f.clock).ready, true);
+});
+
 test('T-270 the code reviewer learns which tests run later and which are not automated', async t => {
   const f = await worktreeFixture(t);
   const row = (id, tested) => `| ${id} | FR-01 | AC-01.1 | ${tested} | It works | NotRun |\n`;
@@ -586,7 +605,13 @@ test('T-237 the code review works with a local folder as origin', async t => {
       const { cycle } = await startCycle(f.store, { workItemId: f.workItemId, sessionId: f.sessionId,
         configDigest: digest('fixture'), cause: 'Candidate' });
       await recordFixtureTests(f.store, cycle, cycleTests(cycle));
-      await review('candidate');
+      // The session is stopped after the code reviewer has answered. The next session reviews the same code again.
+      await assert.rejects(review('candidate', undefined, [], undefined, () => { throw new Error('stopped'); }), /stopped/u);
+      f.sessionId = 'session-next';
+      await start(f);
+      const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
+      assert.match((await recover(f)).nextAction, /If an earlier session did, prepare the review again/u);
+      await steps(f, receipt, LAUNCH).review('candidate');
     }
     const { review: current, comparisonBases, reason } = await candidateReviewStatus(f.store, f.workItemId);
     assert.equal(current?.status, 'Passed', reason);

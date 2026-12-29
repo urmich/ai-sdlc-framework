@@ -566,4 +566,11 @@ test('T-268 a long turn without a break does not fill the records of the work it
   await assert.rejects(async () => { for (;;) await validate(rounds++); }, { code: 'CAPACITY', message: /Run `sdlc prune`/u });
   await pruneWork(f.store, f.workItemId);
   await validate(rounds++);
+
+  // The commands of the agent make room by themselves, also several in one script.
+  for (let index = 0; index < 12; index++) {
+    await fs.writeFile(path.join(f.repo, 'core.mjs'), `export const round = ${rounds++};\n`);
+    const { code, json } = await cli(f, ['cycle', 'start', '--input-json', JSON.stringify({ ...actor, cause: 'Validate the candidate' })]);
+    assert.equal(code, 0, JSON.stringify(json));
+  }
 });

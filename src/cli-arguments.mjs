@@ -22,6 +22,9 @@ export function parseArguments(argv) {
   return { flags, words };
 }
 
+// These read no JSON, or a file that is too long for an argument, or are called by the agent CLI.
+const WITHOUT_INLINE_JSON = ['doctor', 'install', 'update', 'uninstall', 'status', 'resume', 'check', 'prune', 'handoff',
+  'coverage', 'readiness', 'gate', 'hook'];
 export function validateCommandOptions({ flags, words: [command, subcommand] }) {
   requireThat(command === 'test' || ['test', 'kind', 'command', 'results', 'artifact', 'timeout-minutes'].every(name => flags[name] === undefined),
     'INPUT', '--test, --kind, --command, --results, --artifact and --timeout-minutes are supported only with test');
@@ -29,9 +32,8 @@ export function validateCommandOptions({ flags, words: [command, subcommand] }) 
     '--delegated is supported only with decision');
   requireThat((flags.scope === undefined && flags.role === undefined) || command === 'doc-review', 'INPUT',
     '--scope and --role are supported only with doc-review');
-  requireThat(flags['input-json'] === undefined || (flags['input-file'] === undefined &&
-    ((['doc-review', 'candidate-review'].includes(command) && ['prepare', 'finalize'].includes(subcommand)) ||
-      (command === 'decision' && flags.delegated && ['prepare', 'apply'].includes(subcommand)))),
-  'INPUT', '--input-json works only for the reviews and decisions of unattended mode, and not together with --input-file. ' +
-    'Every other command reads its JSON from standard input or from --input-file FILE');
+  requireThat(flags['input-json'] === undefined || (flags['input-file'] === undefined && !WITHOUT_INLINE_JSON.includes(command) &&
+    !(['doc-review', 'candidate-review'].includes(command) && !['prepare', 'finalize'].includes(subcommand)) &&
+    !(command === 'decision' && !(flags.delegated && ['prepare', 'apply'].includes(subcommand)))),
+  'INPUT', '--input-json works only for a command that reads JSON, not for a decision of the user, and not together with --input-file');
 }

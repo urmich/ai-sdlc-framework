@@ -362,7 +362,7 @@ export function nextAction(state, clock = Date, {
     if (hasReviewFindingObligation(reviewed) || candidateFindingsOnInputs(loop, cycle))
       return 'Resolve all current candidate findings together and commit once. The commit message has one line for each finding: "Finding 1: what was wrong. Fix: what you changed and why." Then restart unit-first validation and prepare the next independent review.';
     if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. If a commit was just made, run this command again by itself, because the framework notes a commit only after its command has ended. Otherwise check sdlc candidate-review status and prepare a fresh impacted-scope review.';
-    if (reviewed?.state === 'prepared') return 'Recover the existing candidate review dispatch and finalize its correlated verdict before starting another.';
+    if (reviewed?.state === 'prepared') return 'Finalize the open code review if this session prepared it. If an earlier session did, prepare the review again.';
     if (reviewed?.status === 'Blocked') return 'Resolve the blocked code-review capability or evidence before preparing another candidate review.';
     return 'Select an available independent reviewer for changed code and its blast radius, including at least callers, callees, configuration, code that shares the same data, files or settings, and the user flows that run through them; run sdlc candidate-review prepare and finalize its correlated verdict.';
   }

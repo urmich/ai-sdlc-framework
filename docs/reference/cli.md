@@ -63,8 +63,7 @@ and [storage and limits](#storage-and-limits).
 **Network.** The CLI never contacts a server, and it never commits, pushes or resets.
 
 **Input.** Commands that change records read one JSON object of up to 1 MiB, from
-standard input or from `--input-file FILE`. Automatic review commands and delegated
-decisions also accept [`--input-json`](#inline-json). Fields marked `?` are optional.
+standard input, from `--input-file FILE` or from [`--input-json`](#inline-json). Fields marked `?` are optional.
 Records refuse text that looks like a credential. A command needs no input if its options say
 everything. It stops reading when the object is complete, and after one second if standard input
 is a socket to which nothing is written, as in the shells of some agents. It waits for a pipe,
@@ -106,9 +105,9 @@ sessions must not share a session ID.
 
 ### Inline JSON
 
-`doc-review`, `candidate-review` and delegated decisions accept `--input-json` with one
-JSON argument, so that the agent does not have to write a file. Put it last, in single
-quotes.
+Every command that reads JSON accepts `--input-json` with one JSON argument, so that the
+agent does not have to write a file. The exceptions are `coverage`, `readiness` and the decisions
+of the user. Put it last, in single quotes.
 
 | Shell | Notes |
 | --- | --- |
@@ -201,6 +200,8 @@ Registers one document with the role `requirements`, `test-plan` or
 1. Register the path with `planned: true` before the file exists.
 2. Write the file.
 3. Register it again without `planned`. This records its digest.
+
+A file that exists already needs only step 3, before and after you change it.
 
 A Git document whose IDs no test could find is refused, with the line: requirements need headings
 like `### FR-001 - Title` and conditions like `- AC-001.1: …` with the number of their
@@ -884,7 +885,7 @@ is not listed or is ambiguous stays unmanaged: it runs, but earns no credit.
 
 ### check
 
-`check artifacts|state|history|evidence|all` returns every finding.
+`check artifacts|state|history|evidence|all` returns every finding. Without a word it checks all.
 
 | Verdict | Exit code |
 | --- | --- |

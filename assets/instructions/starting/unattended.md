@@ -70,8 +70,8 @@ person.
 tool call:
 
 - Before Coding, only the registered documents of this work and `.sdlc/config.json` change.
-  Register a document with `planned: true` before you write it. Write temporary files outside
-  the project.
+  Register a new document with `planned: true` before you write it. Register one that exists
+  already without `planned` before you change it. Write temporary files outside the project.
 - If another project file changed too early, whatever changed it, undo that first. Every other
   step is refused until then.
 - A pull request comes after the code review.

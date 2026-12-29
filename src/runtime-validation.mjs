@@ -102,7 +102,9 @@ export function evaluateRuntimeValidation(cycle, records, clock = Date, preparat
   if (!cycle) return { ready: false, gaps: [{
     code: 'RUNTIME_CYCLE_MISSING', message: 'Runtime validation requires a current candidate validation cycle',
   }] };
-  const tests = (cycleTests(cycle) ?? []).filter(test => test.level === 'runtime');
+  // In unattended mode a runtime test that the plan sets before the code review counts like every other test there.
+  const tests = (cycleTests(cycle) ?? []).filter(test => test.level === 'runtime' &&
+    !(cycle.automaticReview && testCheckpoint(test) === 'pre-review'));
   if (!tests.length && allTestsRanBeforeReview(cycle)) {
     return { ready: true, gaps: [], evidenceDigest: digest({ review: qualifyingRuntimeReview(cycle, records, clock)?.id ?? null, outcomes: [] }) };
   }

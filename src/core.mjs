@@ -29,8 +29,8 @@ export function object(value, allowed, required = []) {
   return value;
 }
 export function text(value, label, max = 512) {
-  requireThat(typeof value === 'string' && value.trim().length > 0 &&
-    value.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value),
+  requireThat(typeof value !== 'string' || value.length <= max, 'INPUT', `Invalid ${label}: it has ${value?.length} characters, at most ${max} are allowed`);
+  requireThat(typeof value === 'string' && value.trim().length > 0 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value),
   'INPUT', `Invalid ${label}`);
   return value;
 }

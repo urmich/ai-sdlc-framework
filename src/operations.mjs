@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { digest, fingerprint, id, newId, now, object, requireThat, text, choice } from './core.mjs';
+import { byteSize, digest, fingerprint, id, LIMITS, newId, now, object, requireThat, text, choice } from './core.mjs';
 import { canonicalPath, immutableJson, readBytes, readJson, safePath } from './files.mjs';
 import { bindingKey, publicationPaths, selectedFetchRemote, selectedPushRemote,
   validateBinding, validateWorktreeBinding, verifyPublicationBase } from './git.mjs';
@@ -1105,6 +1105,13 @@ export async function pruneWork(store, workItemId) {
     archived.push(...await archiveSupersededObservations(store, tx, { monitorDependencies }));
   }, { allowRecoveryRequired: true });
   return { archived, retained: 'Uncertain/in-progress operations, active dependencies and unaudited decisions are never pruned.' };
+}
+// A command can add more than fits before the next hook archives what is finished, for example several new cycles in one script.
+export async function makeRoom(store, workItemId) {
+  try {
+    if (byteSize(await store.records(workItemId)) < LIMITS.workingSet / 2) return;
+    if (!(await store.load(workItemId)).assurancePending) await pruneWork(store, workItemId);
+  } catch { /* The command itself says what is wrong. */ }
 }
 export async function addConflict(store, input) {
   object(input, ['workItemId', 'id', 'reason', 'scope', 'references'], ['workItemId', 'reason', 'references']);

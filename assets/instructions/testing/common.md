@@ -24,7 +24,8 @@ reviewing tests.
 
 - After `sdlc cycle start`, run the planned tests with
   `sdlc test run --kind unit --command "COMMAND"`, then the other local tests without
-  `--kind`. The framework runs the command and reads each result by its name, so the test
+  `--kind`. If the Test Plan names a command for each test, run only `sdlc test run`.
+  The framework runs the command and reads each result by its name, so the test
   tool must write JUnit XML or TAP, to its output or to the file in `--results PATH`. A
   planned test without a result stays `NotRun`. Typed-in results of automated tests are
   refused.
