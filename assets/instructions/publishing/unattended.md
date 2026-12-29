@@ -9,6 +9,8 @@ Read this in an unattended session after the code review has passed, together wi
    `draft: true`, the committed `sourceRevision` and the `runtimeReportId`. The
    installed CLI cannot contact a Git host, so `sdlc pr prepare` refuses there.
    That does not block the draft.
+   Begin your part of the body with "Please decide": each assumption that you made and that
+   limits what the user asked for, and what the user cannot do because of it.
 3. If the launch prompt authorizes the push and the draft, push the named branch,
    look for an open PR from it and, if there is none, open the draft with that
    exact body using your own authorized Git and provider tools. Do not change the

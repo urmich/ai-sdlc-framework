@@ -35,12 +35,12 @@ import {
   activeStartupGeneration,
   parseReviewerSettings,
   resolveDocReviewDispatch,
-  prepareDocReview,
   finalizeDocReview,
   docReviewStatus,
   readObservedReviewVerdict,
   verifyDelegatedProvenance,
 } from '../src/doc-review.mjs';
+import { prepareDocReview } from './commit-documents.mjs';
 import { prepareDecision } from '../src/decisions.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { gate } from '../src/gate.mjs';

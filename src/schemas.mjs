@@ -216,7 +216,7 @@ export function validateRecord(record) {
     if (record.focusedPassReviewId !== undefined) {
       requireThat(record.findingReviewId && record.passKind === 'full',
       'SCHEMA', 'Full confirmations must bind the latest finding set');
-    } else if (record.passKind !== 'focused') requireThat(record.findingReviewId === undefined, 'SCHEMA',
+    } else if (record.passKind !== 'focused' && record.scope !== 'final-3doc') requireThat(record.findingReviewId === undefined, 'SCHEMA',
       'An initial full review cannot bind a finding set');
     if (record.status === 'Passed' && record.findingReviewId) requireThat(record.observedReview === true,
       'SCHEMA', 'A focused or confirming pass requires a correlated observed result');

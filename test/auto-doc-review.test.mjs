@@ -187,7 +187,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   activeStartupGeneration,
-  prepareDocReview,
   candidateReviewStatus,
   finalizeDocReview,
   docReviewStatus,
@@ -196,6 +195,7 @@ import {
   matchesSelectedReviewDispatch,
   readObservedReviewVerdict,
 } from '../src/doc-review.mjs';
+import { commitDocuments, prepareDocReview } from './commit-documents.mjs';
 import { readReviewTask } from '../src/review-task.mjs';
 import { loadConfig, registerArtifact, parseRequirements, parseTestPlan } from '../src/artifacts.mjs';
 import { prepareDecision, applyDecision } from '../src/decisions.mjs';
@@ -2471,7 +2471,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   const { revision } = reviewData.sources[0];
   assert.equal(revision, first.sources[0].revision);
   assert.deepEqual((await f.runGit('diff', '--name-only', baseRevision, revision, '--')).split(/\r?\n/u),
-    ['first-feature.txt', 'second-feature.txt']);
+    ['docs/requirements.md', 'docs/technical-design.md', 'docs/test-plan.md', 'first-feature.txt', 'second-feature.txt']);
   assert.equal(await f.runGit('diff', '--name-only', firstCommit, revision, '--'), 'second-feature.txt');
   assert.match(attempt.task, /staged changes relative to that revision, unstaged changes, and untracked files/u);
   assert.match(attempt.dispatchPlan.reviewInstructions, /one independent and extensive review.*everything that depends on it, and the user flows/u);
@@ -3414,12 +3414,14 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   });
   const observed = attempt => readObservedReviewVerdict(f.store, f.workItemId, attempt.attemptId);
   const assertFocused = (attempt, prior, findings) => {
-    assert.equal(attempt.passKind, 'focused');
     assert.equal(attempt.findingReviewId, prior.attemptId);
+    // All three documents are reviewed again completely, with the findings as context, until the third time.
+    if (attempt.scope === 'final-3doc') { assert.equal(attempt.passKind, 'full'); assert.equal(attempt.focus, undefined); return; }
+    assert.equal(attempt.passKind, 'focused');
     assert.equal(attempt.focus.reviewId, prior.attemptId);
     assert.deepEqual(attempt.focus.findings, findings);
     assert.match(attempt.task, /\[SDLC review pass: focused\]/u);
-    assert.match(attempt.dispatchPlan.reviewInstructions, /Review only the listed findings, the changes that were made to fix them/u);
+    assert.match(attempt.dispatchPlan.reviewInstructions, /Check that each listed finding is fixed\. Then check every change since the last review/u);
   };
   const assertConfirmation = (attempt, focused) => {
     assert.equal(attempt.passKind, 'full');
@@ -3501,7 +3503,7 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
         const firstFocused = await prepareSpec();
         assertFocused(firstFocused, reported, findings);
         assert.notEqual(firstFocused.snapshotSetDigest, reported.snapshotSetDigest);
-        assert.deepEqual(firstFocused.changes.map(change => change.role), [role]);
+        if (!holistic) assert.deepEqual(firstFocused.changes.map(change => change.role), [role]);
         if (!finalized) {
           const verdictFile = path.join(spec.store.workPath(spec.workItemId), 'doc-reviews', `verdict-${reported.attemptId}.json`);
           try {
@@ -3523,6 +3525,7 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
         const focused = finalized ? firstFocused : await prepareSpec();
         assertFocused(focused, reported, findings);
         await clean(focused);
+        if (holistic) { await advance(); return; }
         // The documents alone are done now. All three together get another full review, up to the third one.
         if (holistic && !finalized) {
           await assert.rejects(advance, { code: 'PROVENANCE' });
@@ -3582,7 +3585,7 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   for (const badPrompt of [
     prompt => prompt.split('\n')[0],
     prompt => prompt.replace('pass: focused', 'pass: full'),
-    prompt => prompt.replace('Review only the listed findings', 'Review everything'),
+    prompt => prompt.replace('Check that each listed finding is fixed', 'Review everything'),
     prompt => `${prompt}\n[SDLC review pass: full]`,
   ]) {
     const focus = await requirements();
@@ -3678,27 +3681,22 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   await fs.appendFile(path.join(f.repo, designPath), '\nExplain the T-01 mapping.\n');
   await register('technical-design', designPath);
   await orient(f);
-  const focusedHolistic = await prepare('final-3doc');
-  assertFocused(focusedHolistic, holistic, mappingFinding);
-  assert.deepEqual(focusedHolistic.roles, holistic.roles);
+  const nextHolistic = await prepare('final-3doc');
+  assertFocused(nextHolistic, holistic, mappingFinding);
+  assert.deepEqual(nextHolistic.roles, holistic.roles);
   const rejectedModel = await handleHook(f.store, 'postToolUseFailure', {
-    ...taskHook(focusedHolistic), error: 'Unsupported model gpt-6.3-astra',
+    ...taskHook(nextHolistic), error: 'Unsupported model gpt-6.3-astra',
   });
   assert.match(rejectedModel.additionalContext, /Start the same review once more in the same way\. The framework then starts it with no model override/u);
-  await handleHook(f.store, 'postToolUse', { ...taskHook(focusedHolistic, {
+  await handleHook(f.store, 'postToolUse', { ...taskHook(nextHolistic, {
     model: undefined, reasoning_effort: undefined,
   }), toolResult: { verdict: 'Passed', findingsCount: 0 } });
-  assert.equal((await observed(focusedHolistic)).observedPassKind, 'focused');
-  await finalizeDocReview(f.store, { ...actor, attemptId: focusedHolistic.attemptId, status: 'Passed',
+  assert.equal((await observed(nextHolistic)).observedPassKind, 'full');
+  await finalizeDocReview(f.store, { ...actor, attemptId: nextHolistic.attemptId, status: 'Passed',
     findingsCount: 0, summary: 'No blocking findings after fallback',
     effectiveModel: 'session-default', effectiveReasoningEffort: 'session-default', modelConfirmed: false,
     fallbackUsed: true, fallbackCategory: 'model-unavailable', fallbackReason: 'Requested model was rejected' });
-  assert.match((await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction,
-    /--scope final-3doc for the next full review of all three documents/u);
-  await assert.rejects(() => delegatedAdvance(f, 'technical-design', 'coding'), { code: 'PROVENANCE' });
-  const confirmedHolistic = await prepare('final-3doc');
-  assertConfirmation(confirmedHolistic, focusedHolistic);
-  await complete(confirmedHolistic);
+  // This was a full review of all three without findings, so no other one follows.
   await delegatedAdvance(f, 'technical-design', 'coding');
 
   const start = async (configDigest = 'd'.repeat(64)) => (await startCycle(f.store, { ...actor, configDigest,
@@ -4187,6 +4185,7 @@ test('T-230 CLI separates document scope flags from candidate Review', async t =
     return { attemptId: attempt.id, task: (await readReviewTask(f.store, attempt)).prompt, dispatchPlan: json };
   };
   await setupAutonomousWorkItemThroughTechnicalDesign(f);
+  await commitDocuments(f.store, f.workItemId);
   const document = await cli(f, [...prepare, '--scope', 'per-doc', '--role', 'technical-design'], actor);
   assert.equal(document.code, 0, document.stderr);
   assert.equal(document.json.scope, 'per-doc');

@@ -16,7 +16,7 @@ import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionSt
   markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, passesSessionModel,
   persistSessionGeneration, plannedReviewModel,
   readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, reviewDispatchMismatch,
-  withSessionStartupLock } from './doc-review.mjs';
+  sessionRequestsFile, withSessionStartupLock } from './doc-review.mjs';
 import { startGuides } from './guides.mjs';
 import { saysUndelivered } from './review-task.mjs';
 import { sessionMode } from './unattended.mjs';
@@ -56,6 +56,9 @@ async function persistReceipt(store, input, captureProvenance) {
     session.lastReceiptId = receipt.id;
     return session;
   }, SESSION_LOCK);
+  // The reviewer gets the user's own words, so they are kept next to the receipts of this session.
+  if (input.source === 'userPromptSubmitted') await updateJson(sessionRequestsFile(store, input.sessionId), { schemaVersion: 1, revision: 0, requests: [] },
+    async known => ({ ...known, requests: known.requests.includes(input.input) ? known.requests : [...known.requests, input.input] }));
   return receipt;
 }
 

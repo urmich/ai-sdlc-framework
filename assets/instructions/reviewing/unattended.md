@@ -38,8 +38,12 @@ the same role with its own `artifactId`.
    exact inputs and returns a result that {{HOST}} can observe. A review skill gives a subagent its
    method. Do not install or enable tools, elevate access or search for reviewers externally. If
    none qualifies, report the review as blocked. Never review your own work instead.
-2. **Prepare.** Run `sdlc doc-review prepare` or `sdlc candidate-review prepare` with
-   `reviewers`, a list of 1 to 4 `{agentType,rationale}`. The rationale is your sentence.
+2. **Commit, then prepare.** Commit what is to be reviewed. Below the title, the message says
+   what you decided and why. After a review it has one line for each finding, in the order of the
+   review: `Finding 1: what was wrong. Fix: what you changed and why.` If you change nothing for
+   a finding, say why. The reviewer gets this message. Then run `sdlc doc-review prepare` or `sdlc candidate-review prepare` with
+   `reviewers`, a list of 1 to 4 `{agentType,rationale}`. The rationale is your sentence,
+   at most 280 characters.
    Together they are one review: all of them check the same version, and it passes only if every
    one passes.
 3. **Start.** Give every reviewer the text in `start` as its whole prompt, all at the same time.
@@ -54,17 +58,16 @@ the same role with its own `artifactId`.
    `review`. With several reviewers, count the findings of all of them. The framework saw which
    model and effort ran and adds them. An acknowledgment or a claim by the reviewer
    is not a result.
-5. **Fix findings.** Then prepare the next review. `prepare` decides what it covers
+5. **Fix all findings together,** large and small. Then prepare the next review. `prepare` decides what it covers
    and returns `passKind`:
 
    | Review | `full` | `focused`, until a review has no findings |
    |---|---|---|
-   | One document | Never | First what was created, changed or deleted and what depends on it, then the last fixes and what they touch |
-   | All three documents | At most 3 for each work item, until one has no findings | The fixes after each full review |
-   | Code | The first review | The fixes and what they touch |
+   | One document | Never | First what was created, changed or deleted and what depends on it, then every change, and what it makes wrong anywhere in the documents |
+   | All three documents | At most 3 for each work item, until one has no findings | Only the fixes after the third full review |
+   | Code | The first review | Every change, and what it makes wrong anywhere |
 
-   A clean focused review completes the stage, except that the next full review of all
-   three documents follows while one is left. After the third, go on as soon as the
+   A clean review completes the stage. After the third full review, go on as soon as the
    focused review of its fixes is clean. Never add a full review yourself. The runtime
    report then names what no full review has confirmed. Keep that line in the draft.
 

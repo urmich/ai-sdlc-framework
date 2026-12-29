@@ -92,11 +92,20 @@ function runtimeOutcome(cycle, records, test, review, clock, preparation) {
   return { testId, evidenceId: evidence.id };
 }
 
+// Every planned test ran before the review of the same candidate, and not only unit tests.
+export function allTestsRanBeforeReview(cycle) {
+  const tests = cycle?.automaticReview ? cycleTests(cycle) ?? [] : [];
+  return tests.some(test => test.level !== 'unit') && tests.every(test => testCheckpoint(test) === 'pre-review');
+}
+
 export function evaluateRuntimeValidation(cycle, records, clock = Date, preparation) {
   if (!cycle) return { ready: false, gaps: [{
     code: 'RUNTIME_CYCLE_MISSING', message: 'Runtime validation requires a current candidate validation cycle',
   }] };
   const tests = (cycleTests(cycle) ?? []).filter(test => test.level === 'runtime');
+  if (!tests.length && allTestsRanBeforeReview(cycle)) {
+    return { ready: true, gaps: [], evidenceDigest: digest({ review: qualifyingRuntimeReview(cycle, records, clock)?.id ?? null, outcomes: [] }) };
+  }
   if (!tests.length) return { ready: false, gaps: [{
     code: 'RUNTIME_CONTEXT_MISSING', message: 'No planned test runs against the actual application: before the code review, choose one with `sdlc test later --kind runtime --test ID`',
   }] };

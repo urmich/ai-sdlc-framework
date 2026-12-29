@@ -83,7 +83,9 @@ import { registerArtifact } from '../src/artifacts.mjs';
 import { runCli } from '../src/cli.mjs';
 import { digest } from '../src/core.mjs';
 import { applyDecision, prepareDecision } from '../src/decisions.mjs';
-import { candidateReviewStatus, finalizeDocReview, prepareDocReview } from '../src/doc-review.mjs';
+import { candidateReviewStatus, finalizeDocReview } from '../src/doc-review.mjs';
+import { prepareDocReview } from './commit-documents.mjs';
+import { prepareDocReview as prepareWithoutCommit } from '../src/doc-review.mjs';
 import { readJson } from '../src/files.mjs';
 import { git, listWorktrees } from '../src/git.mjs';
 import { handleHook } from '../src/hooks.mjs';
@@ -312,7 +314,6 @@ function steps(f, receipt, input, { configDigest = digest('fixture'), provider }
   // A specification that changes during Coding: its own review, then all three together.
   const reviewSpecification = async (role, contents) => {
     await register(role, contents);
-    await review('per-doc', role);
     await review('final-3doc');
   };
   const commit = async message => {
@@ -737,6 +738,21 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
     await registerArtifact(f.store, { workItemId: f.workItemId, role: 'technical-design',
       artifactId: 'component-diagram', repositoryId: 'primary', path: 'docs/components.svg' });
   };
+  // The reviewer gets the user's own words and the commit messages, so a review waits for a commit that says why.
+  const unexplained = (message, input) => assert.rejects(() => prepareWithoutCommit(f.store, { ...actor, scope: 'per-doc', ...input }),
+    { code: 'EVIDENCE', message });
+  await register('requirements', REQUIREMENTS);
+  await unexplained(/^Commit docs\/requirements\.md first/u, { role: 'requirements' });
+  await commit('Define the requirements');
+  await unexplained(/^The commit message has only a title/u, { role: 'requirements' });
+  await f.runGit('commit', '--amend', '-qm', 'Define the requirements', '-m', 'Empty input is invalid, because the user named no default value.');
+  const first = await review('per-doc', 'requirements', ['Name the error for empty input']);
+  assert.ok(first.task.includes(`"userRequest":${JSON.stringify(LAUNCH)}`));
+  assert.match(first.task, /"commits":\["[^"]*Empty input is invalid, because the user named no default value/u);
+  await register('requirements', `${REQUIREMENTS}\nEmpty input is an error.\n`);
+  await commit('Name the error');
+  await unexplained(/^The commit message does not name finding 1 of the last review/u, { role: 'requirements' });
+  await f.runGit('commit', '--amend', '-qm', 'Name the error', '-m', 'Finding 1: the error had no name. Fix: empty input is an error.');
   await register('requirements', REQUIREMENTS);
   await review('per-doc', 'requirements');
   await advance('requirements', 'test-design');
@@ -769,38 +785,23 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await fs.writeFile(path.join(f.repo, 'core.txt'), 'core two\n');
   await commit('Fix the core component and its specifications');
   await validate('Fix the core component and its specifications');
-  assert.match(await next(), /changed since they were last reviewed \(test-plan, technical-design\).*--scope per-doc --role test-plan/u);
+  assert.match(await next(), /changed since they were last reviewed \(test-plan, technical-design\).*--scope final-3doc/u);
   await refused(candidate, 'EVIDENCE', /Candidate Review waits until the review of all three has passed/u);
   await refused(() => prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'requirements' }), 'PHASE', /Coding does not repeat other reviews/u);
-  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role test-plan/u);
 
-  // Each changed document has its own loop. One reviewed document is not enough to review all three.
-  await review('per-doc', 'test-plan', ['State the expected error']);
-  assert.match(await next(), /^Address the current test-plan findings/u);
-  await plan('Core passes and rejects empty input with E1');
-  await prepareDocReview(f.store, { ...actor, scope: 'per-doc', role: 'test-plan' });
-  assert.match(await next(), /^Complete the prepared automatic test-plan review/u);
-  await review('per-doc', 'test-plan');
-  await refused(() => prepareDocReview(f.store, { ...actor, scope: 'final-3doc' }), 'PHASE', /--role technical-design/u);
-  const design = await review('per-doc', 'technical-design');
-  assert.deepEqual(design.specificationChanges.map(change => [change.role, path.basename(change.locator)]),
-    [['technical-design', 'components.svg']]);
-  assert.match(await next(), /--scope final-3doc/u);
-  await refused(candidate, 'EVIDENCE', /final-3doc/u);
-
-  // A finding of the combined review can be fixed in any document and returns to the combined review.
-  await review('final-3doc', undefined, ['Requirements do not name E1']);
+  // One review of all three covers every document that changed. Its findings can be fixed in any of them.
+  const changed = await review('final-3doc', undefined, ['Requirements do not name E1']);
+  assert.deepEqual(changed.specificationChanges.map(change => change.role).sort(), ['technical-design', 'test-plan']);
   await register('requirements', REQUIREMENTS.replace('empty input', 'empty input with E1'));
-  await review('final-3doc');
+  await plan('Core passes and rejects empty input with E1');
   await refused(candidate, 'EVIDENCE', /final-3doc/u);
-  assert.match(await next(), /--scope final-3doc for the next full review of all three documents/u);
   // The third full review of the work item, counted from before Coding. It has findings, but there is no fourth.
-  await review('final-3doc', undefined, ['The design does not name E1']);
+  const third = await review('final-3doc', undefined, ['The design does not name E1']);
+  assert.match(third.task, /"earlierFindings":.*Requirements do not name E1/u);
   await register('technical-design', `${DESIGN}\nInvalid input returns E1.\n`);
   const last = await review('final-3doc');
   assert.deepEqual(last.changes.map(change => change.role), ['technical-design']);
-  assert.deepEqual(reviews, ['test-plan:focused', 'test-plan:focused', 'technical-design:focused',
-    'final-3doc:full', 'final-3doc:focused', 'final-3doc:full', 'final-3doc:focused']);
+  assert.deepEqual(reviews, ['final-3doc:full', 'final-3doc:full', 'final-3doc:focused']);
 
   await commit('Align the specifications');
   await validate('Reviewed specifications');
@@ -809,24 +810,23 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
     ['requirements', 'technical-design', 'test-plan']);
   assert.match(await next(), /^Recover or attempt runtime testing/u);
 
-  // The next edit is measured from the reviewed text, needs both reviews again, and a restart does not forget it.
+  // The next edit is measured from the reviewed text, needs the review of all three again, and a restart does not forget it.
   await register('technical-design', `${DESIGN}\nThe validator returns E1 for empty input.\n`);
   await recover(f);
-  assert.match(await next(), /last reviewed \(technical-design\).*--role technical-design/u);
+  assert.match(await next(), /last reviewed \(technical-design\).*--scope final-3doc/u);
   await validate('Changed design');
-  await refused(candidate, 'EVIDENCE', /--role technical-design/u);
+  await refused(candidate, 'EVIDENCE', /--scope final-3doc/u);
   const designFile = path.join(f.repo, 'docs', 'technical-design.md');
   await fs.rename(designFile, `${designFile}.moved`);
   assert.match(await next(), /technical-design artifact cannot be read \(ENOENT\)/u);
   await refused(candidate, 'STALE', /cannot be read/u);
   await fs.rename(`${designFile}.moved`, designFile);
-  // The three full reviews are used up, so the change gets focused reviews only.
+  // The three full reviews are used up, so the change gets a focused review only.
   reviews.length = 0;
-  await review('per-doc', 'technical-design');
   await review('final-3doc');
   await validate('Reviewed design');
   await review('candidate');
-  assert.deepEqual(reviews, ['technical-design:focused', 'final-3doc:focused', 'candidate:focused']);
+  assert.deepEqual(reviews, ['final-3doc:focused', 'candidate:focused']);
   assert.match(await next(), /^Recover or attempt runtime testing/u);
 
   // A new session reads how to publish only after a code review that passed.
@@ -835,7 +835,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await commit('Change the core component');
   await validate('Changed core component');
   await review('candidate', undefined, ['The core component drops E1']);
-  assert.match(await next(), /^Resolve the current candidate findings/u);
+  assert.match(await next(), /^Resolve all current candidate findings together/u);
   assert.match((await recover(f)).guides, /coding\/unattended\.md.*reviewing\/unattended\.md$/u);
 });
 
@@ -847,8 +847,7 @@ test('T-261 the reviews of a work item come to an end', async t => {
   await recover(f);
   const next = async () => (await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction;
   const { reviews, review, advance, register, validate, commit } = steps(f, receipt, LAUNCH);
-  const rating = /\nRate your review from 1 to 10 for completeness, correctness and testability:[^\n]*every finding quotes the text it refers to\.$/u;
-  const codeRating = /\nRate your review from 1 to 10 for correctness, coverage of the blast radius and proof:[^\n]*one final list of proven findings\.$/u;
+  const rating = /\nRate this review from 1 to 10: did you check everything that this task asks for, and is every finding proven\? If it is below 10, improve the review so that it gets 10, and only then answer\.$/u;
   const text = async change => [change.earlierSnapshot && await fs.readFile(change.earlierSnapshot.path, 'utf8'),
     await fs.readFile(change.currentSnapshot.path, 'utf8')];
 
@@ -860,7 +859,7 @@ test('T-261 the reviews of a work item come to an end', async t => {
   const clear = `${REQUIREMENTS}\nEmpty input is a zero-length string.\n`;
   await register('requirements', clear);
   const second = await review('per-doc', 'requirements');
-  assert.match(second.task, /Review only the listed findings, the changes that were made to fix them, and what these changes touch/u);
+  assert.match(second.task, /Check that each listed finding is fixed\. Then check every change since the last review/u);
   assert.match(second.task, rating);
   assert.deepEqual(await text(second.changes[0]), [REQUIREMENTS, clear]);
   await advance('requirements', 'test-design');
@@ -870,20 +869,18 @@ test('T-261 the reviews of a work item come to an end', async t => {
   await register('technical-design', DESIGN);
   await review('per-doc', 'technical-design');
 
-  // All three together: three full reviews with findings, and after each one a focused review of the fixes.
+  // All three together: three full reviews with findings, then a focused review of the last fixes.
   let design = DESIGN;
+  reviews.length = 0;
   for (const round of [1, 2, 3]) {
-    reviews.length = 0;
     const full = await review('final-3doc', undefined, [`Finding of round ${round}`, `Another one of round ${round}`]);
     assert.match(full.task, rating);
+    // A full review has no list of findings to check, so it gets those of all earlier reviews as context.
+    for (let earlier = 1; earlier < round; earlier += 1) assert.match(full.task, new RegExp(`"earlierFindings":.*Another one of round ${earlier}`, 'u'));
     assert.match(await next(), /^Address the current/u);
     design += `\nFix ${round}.\n`;
     await register('technical-design', design);
     await assert.rejects(() => advance('technical-design', 'coding'), { code: 'PROVENANCE' });
-    const focused = await review('final-3doc');
-    assert.deepEqual(focused.focus.findings, [`Finding of round ${round}`, `Another one of round ${round}`]);
-    assert.equal((await text(focused.changes[0]))[1], design);
-    assert.deepEqual(reviews, ['final-3doc:full', 'final-3doc:focused']);
     // The rule also holds if the counters were lost.
     if (round === 2) {
       const ledgerFile = path.join(f.store.workPath(f.workItemId), 'doc-reviews', 'sequences.json');
@@ -894,12 +891,12 @@ test('T-261 the reviews of a work item come to an end', async t => {
       assert.deepEqual([...restored.fullReviews].sort(), [...reviewed['final-3doc:final-3doc'].fullReviews].sort());
       assert.equal(restored.fullReviews.length, 2);
     }
-    if (round < 3) {
-      await assert.rejects(() => advance('technical-design', 'coding'), { code: 'PROVENANCE' });
-      assert.match(await next(), /--scope final-3doc for the next full review of all three documents/u);
-    }
   }
-  // The clean focused review after the third one is enough. The work goes on.
+  const focused = await review('final-3doc');
+  assert.deepEqual(focused.focus.findings, ['Finding of round 3', 'Another one of round 3']);
+  assert.equal((await text(focused.changes[0]))[1], design);
+  assert.deepEqual(reviews, ['final-3doc:full', 'final-3doc:full', 'final-3doc:full', 'final-3doc:focused']);
+  // The clean focused review after the third full one is enough. The work goes on.
   assert.match(await next(), /prepare and apply delegated technical-design -> coding approval/u);
   await advance('technical-design', 'coding');
 
@@ -919,12 +916,12 @@ test('T-261 the reviews of a work item come to an end', async t => {
   const code = await review('candidate', undefined, ['Empty input is not rejected'], undefined, () => fix('first'));
   assert.match(code.task, /extensive review of what the frozen candidate created, changed or deleted, everything that depends on it, and the user flows/u);
   assert.match(code.task, /blast radius, including at least callers, callees, configuration, code that shares the same data, files or settings, and the user flows that run through them/u);
-  assert.match(code.task, codeRating);
+  assert.match(code.task, rating);
   for (const findings of [['The new check rejects a blank'], []]) {
     if (!findings.length) await fix('second');
     const focused = await review('candidate', undefined, findings);
     assert.deepEqual(focused.reviewedRevisions, [{ repositoryId: 'primary', revision: reviewed }]);
-    assert.doesNotMatch(focused.task, /Rate your review/u);
+    assert.match(focused.task, rating);
   }
   assert.deepEqual(reviews, ['candidate:full', 'candidate:focused', 'candidate:focused']);
   assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.status, 'Passed');

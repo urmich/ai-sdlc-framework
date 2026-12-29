@@ -6,10 +6,10 @@ Read this in an unattended session, together with [the common part](common.md).
 
 - Decide now how each planned test is implemented and run. Automate every test. Begin its
   name with its ID, as [the common part](common.md) says.
-- Before the code review, set the tests apart that need the reviewed application while it runs:
-  `sdlc test later --kind runtime --test ID`, or `--kind DEV` as the
-  [runtime test](#2-runtime-test) says. All other tests run before the review, with commands
-  that leave these out.
+- Run every test before the code review if it can run here, also a test of the real program.
+  Set only a test apart that cannot run before it, for example because it needs a deployment:
+  `sdlc test later --kind DEV --test ID`. Never plan the same test a second time.
+- When and how a test runs is no reason to change the Test Plan or another document.
 - Run the unit tests with `sdlc test run --kind unit --command "COMMAND"`, then the other
   local tests without `--kind`. A failed test is a finding: fix it and repeat the
   unit-first local tests.
@@ -45,10 +45,10 @@ the first way that gives an equal test:
 If none of them is possible, use the closest local test and say what differs. Many projects
 have nothing that can run. Then set no test apart, say so in the draft and go on.
 
-Before the code review, set at least one planned test apart for this with `sdlc test later`.
-The first two ways are `--kind runtime`. Use `--kind DEV` only for the third, whatever the
-repository calls the environment, and besides it `--kind runtime` for another test if the
-candidate can start here at all.
+The first two ways run before the code review, like every other local test. If all planned
+tests have passed before it, nothing runs after it: report the attempt as `Completed`, with
+the way and its reason. Only the third way runs after the code review: set its test apart
+with `sdlc test later --kind DEV`, whatever the repository calls the environment.
 
 This test never stops the run. Do not wait or ask for an environment, and do not repair
 one. If it does not start or answer, or a deployment fails for a reason outside the

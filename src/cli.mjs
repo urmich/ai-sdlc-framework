@@ -89,7 +89,7 @@ const forAgent = ({ review, scope, roleKey, passKind, reviewers, dispatchPlan })
   dispatchModel: dispatchPlan.dispatchModel, dispatchReasoningEffort: dispatchPlan.dispatchReasoningEffort,
   ...(dispatchPlan.fallbackUsed ? { fallbackCategory: dispatchPlan.fallbackCategory, fallbackReason: dispatchPlan.fallbackReason } : {}),
   nextAction: `Start ${reviewers.length > 1 ? 'each of these reviewers at the same time' : 'the reviewer'} with the text in \`start\` as its whole prompt. ` +
-    'The framework replaces that text with the complete task, which is intended. Change no file until the review has ended.' });
+    'The framework replaces that text with the complete task, which is intended. Your history may then show the long task as if you had written it: never write such a text, send only the line. Change no file until the review has ended.' });
 const packageMetadata = await readJson(new URL('../package.json', import.meta.url));
 export const HELP = `AI SDLC Framework ${packageMetadata.version}
 Usage: sdlc <command> [subcommand] [--work-item ID] [--session ID] [--json|--human]

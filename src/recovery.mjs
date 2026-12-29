@@ -14,7 +14,7 @@ import { TERMINAL } from './operations.mjs';
 import { cycleTests } from './validation-catalog.mjs';
 import { reviewCall } from './review-task.mjs';
 import { resolveDefaultBranch } from './repository-observations.mjs';
-import { runtimeAttemptEnded } from './runtime-validation.mjs';
+import { allTestsRanBeforeReview, runtimeAttemptEnded } from './runtime-validation.mjs';
 import { currentDeployment, ensureCurrentRepositoryIdentities,
   selectedRepositoryIdentity } from './current-evidence.mjs';
 import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, candidateFindingsOnInputs,
@@ -318,7 +318,7 @@ export function nextAction(state, clock = Date, {
         }
         if (finalEligibility.eligible && hasReviewFindingObligation(latestFinal) &&
             (!latestPerDoc || (latestFinal.finalizedSequence ?? 0) >= (latestPerDoc.finalizedSequence ?? 0))) {
-          return 'Address the current final 3-doc findings, refresh orientation after registration, then prepare a focused pass with sdlc doc-review prepare --scope final-3doc.';
+          return 'Address the current final 3-doc findings, refresh orientation after registration, then prepare the next review with sdlc doc-review prepare --scope final-3doc.';
         }
         if (finalEligibility.eligible && latestFinal?.status === 'Blocked' &&
             (!latestPerDoc || (latestFinal.finalizedSequence ?? 0) >= (latestPerDoc.finalizedSequence ?? 0))) {
@@ -360,7 +360,7 @@ export function nextAction(state, clock = Date, {
     if (!cycle.reviewSpecDigest) return 'Restore current specification registrations before automatic candidate Review.';
     const loop = candidateReviewLoop(docReviewSequences);
     if (hasReviewFindingObligation(reviewed) || candidateFindingsOnInputs(loop, cycle))
-      return 'Resolve the current candidate findings, then restart unit-first validation and prepare a focused independent review.';
+      return 'Resolve all current candidate findings together and commit once. The commit message has one line for each finding: "Finding 1: what was wrong. Fix: what you changed and why." Then restart unit-first validation and prepare the next independent review.';
     if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. If a commit was just made, run this command again by itself, because the framework notes a commit only after its command has ended. Otherwise check sdlc candidate-review status and prepare a fresh impacted-scope review.';
     if (reviewed?.state === 'prepared') return 'Recover the existing candidate review dispatch and finalize its correlated verdict before starting another.';
     if (reviewed?.status === 'Blocked') return 'Resolve the blocked code-review capability or evidence before preparing another candidate review.';
@@ -381,6 +381,7 @@ export function nextAction(state, clock = Date, {
     const dev = !hasDev || runtimeAttemptEnded(cycle, records) || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
       'Within the authorized DEV attempt, obtain the matching artifact, deploy it directly from this computer without a pipeline unless the captured request orders one, and execute planned DEV tests. ' :
       'A planned test is set to run in DEV: unless the captured request forbids it, record dev-authorization for this candidate with that request, deploy directly from this computer without a pipeline unless that request orders one, and run the test. Run and commit the planned local cases before it. If nothing can run here, report the attempt as Blocked and continue. ';
+    if (allTestsRanBeforeReview(cycle)) return 'All planned tests passed before the review. Run no test again. Report the runtime attempt as Completed with a reason that names the tests that ran the real program, commit recorded test results if commits are authorized (this keeps the Review), then create or update the authorized draft with the body from `sdlc pr description-prepare`.';
     return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --kind runtime --artifact PATH --command "COMMAND"\` for a local case), commit recorded local results if commits are authorized (this keeps the Review), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
   }
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');

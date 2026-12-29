@@ -55,8 +55,9 @@ import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle } from '../src/authority.mjs';
 import { runCli } from '../src/cli.mjs';
 import { digest } from '../src/core.mjs';
-import { finalizeDocReview, pendingSpecificationReview, prepareDocReview,
+import { finalizeDocReview, pendingSpecificationReview,
   readDocReviewSequences } from '../src/doc-review.mjs';
+import { commitDocuments, prepareDocReview } from './commit-documents.mjs';
 import { gate } from '../src/gate.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { monitorAssociationKey } from '../src/monitors.mjs';
@@ -89,6 +90,7 @@ async function setPlan(f, ...rows) {
   const relative = await artifact(f, 'test-plan', planHeader + rows.join(''));
   await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
     repositoryId: 'primary', path: relative });
+  await commitDocuments(f.store, f.workItemId);
 }
 
 async function start(f, cause) {
@@ -109,13 +111,12 @@ async function draftReport(f, input) {
 
 async function completeAutomaticReview(f, cycle) {
   await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(test => test.level === 'unit'));
-  // setPlan() replaces the approved Test Plan, so its own review and the review of all three come first.
+  // setPlan() replaces the approved Test Plan, so the review of all three comes first.
   const { records, checkpoint } = await f.store.load(f.workItemId);
   const changed = await pendingSpecificationReview(f.store, f.workItemId, records, checkpoint,
     await readDocReviewSequences(f.store, f.workItemId));
   if (changed) {
-    assert.deepEqual(changed.unreviewed, ['test-plan']);
-    await passReview(f, { scope: 'per-doc', role: 'test-plan' });
+    assert.deepEqual(changed.next, { scope: 'final-3doc', roleKey: 'final-3doc' });
     await passReview(f, { scope: 'final-3doc' });
   }
   await passReview(f, { scope: 'candidate' });

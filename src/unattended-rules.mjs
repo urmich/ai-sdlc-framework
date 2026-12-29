@@ -113,12 +113,16 @@ async function deliverReview(store, session, hook) {
   const attemptId = number ? null : extractDocReviewAttemptId(null, hook.toolArgs?.prompt);
   const agentType = selectedReviewAgent(hook.toolArgs);
   const prepare = 'Run `sdlc doc-review prepare` or `sdlc candidate-review prepare`, and start each reviewer with the line in its answer.';
-  if (!number && !attemptId) {
+  const copied = Boolean(attemptId) || (!number && /^\s*\[SDLC /u.test(hook.toolArgs?.prompt ?? ''));
+  if (!number && !copied) {
     return agentType?.toLowerCase().includes('review') ?
       refuse(`the framework writes the task of a review, not the agent whose work is reviewed. ${prepare}`) : null;
   }
   const records = session.workItemId ? await store.records(session.workItemId) : [];
-  const attempt = openReview(records, session, record => number ? record.sequence === number : record.id === attemptId);
+  const open = record => openReview(records, session, record);
+  // The reviewer gets the stored task whatever was sent, so a miscopied task of the open review does no harm.
+  const attempt = open(record => number ? record.sequence === number : record.id === attemptId) ??
+    (copied ? openReview([...records].sort((a, b) => (b.sequence ?? 0) - (a.sequence ?? 0)), session, () => true) : undefined);
   if (!attempt) return refuse(`no review ${number ?? attemptId} is open in this session. ${prepare}`);
   const types = reviewerTypes(attempt);
   if (!agentType || (types.length && !types.includes(agentType))) {
