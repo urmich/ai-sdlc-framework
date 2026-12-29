@@ -35,6 +35,9 @@ const LOAD_ATTEMPTS = 5;
 // The longest time that a hook gets, and that `sdlc resume` needs for a large work item.
 const HOOK_LIMIT_MS = 60_000;
 const RECOVERY_LIMIT_MS = 120_000;
+// How long a command waits for the hook of another tool. That hook checks the files again and takes about a second.
+const RECHECK_WAIT_MS = 20_000;
+const BEING_RECHECKED = Symbol('being rechecked');
 const checkoutKey = member => digest(member.root);
 const featureBranchKey = member => digest({ commonDir: member.commonDir, branch: member.branch });
 const rootsOverlap = (left, right) => withinNativePath(left, right) || withinNativePath(right, left);
@@ -621,6 +624,10 @@ export class Store {
     this.runtime = path.join(this.home, 'sdlc', 'runtime');
     // How long a change of a work item waits for another process that changes it.
     this.lockOptions = {};
+    // The agent runs commands next to other tools, and after each tool a hook checks the files again. Until it is
+    // done, passed tests do not count. So a command waits for it. A hook never waits: two would wait for each other.
+    this.waitsForRechecks = false;
+    this.heldLocks = 0;
     this.clock = options.clock ?? Date;
     this.fault = options.fault ?? (async () => {});
     this.verifyRepository = options.verifyRepository ?? verifyAdapterRepository;
@@ -749,6 +756,26 @@ export class Store {
     return obligation.forceNewCycle !== true &&
       isRunningElsewhere(obligation.owner, { forMs: HOOK_LIMIT_MS, clock: this.clock });
   }
+  /** Whether nothing is wrong but that the hooks of other tools still run. A command that restores the work item goes on. */
+  onlyRechecksRun(state, ownLocks = 0) {
+    const obligations = state.assuranceMarker?.obligations ?? [];
+    return this.waitsForRechecks && this.heldLocks === ownLocks && !state.recoveryRequired && obligations.length > 0 &&
+      obligations.every(obligation => this.isRecheckRunning(obligation));
+  }
+  async holding(action) {
+    this.heldLocks++;
+    try { return await action(); } finally { this.heldLocks--; }
+  }
+  async whenRechecked(workItemId, action) {
+    const deadline = Date.now() + RECHECK_WAIT_MS;
+    for (;;) {
+      const outcome = await action(Date.now() < deadline);
+      if (outcome !== BEING_RECHECKED) return outcome;
+      // Only this small file is read meanwhile, so that the hook gets the lock.
+      do await delay(100);
+      while (Date.now() < deadline && this.onlyRechecksRun({ assuranceMarker: await readJson(this.assurancePath(workItemId), { optional: true }) }));
+    }
+  }
   async completeRecovery(workItemId, token) {
     await withLock(path.join(this.workPath(workItemId), '.lock'), async () => {
       requireThat(await exists(path.join(this.workPath(workItemId), 'checkpoint.json')),
@@ -800,7 +827,14 @@ export class Store {
   }
   // Hooks read the records without the lock, and next to the hooks of a sub-agent. Without
   // another attempt, one replaced file would count as a changed candidate and end its review.
-  async load(workItemId, options) {
+  async load(workItemId, { waits = true, ...options } = {}) {
+    if (!waits) return this._loadNow(workItemId, options);
+    return this.whenRechecked(workItemId, async stillWaits => {
+      const state = await this._loadNow(workItemId, options);
+      return stillWaits && this.onlyRechecksRun(state) ? BEING_RECHECKED : state;
+    });
+  }
+  async _loadNow(workItemId, options) {
     for (let attempt = 1; ; attempt++) {
       try { return await this._load(workItemId, options); }
       catch (error) {
@@ -900,20 +934,22 @@ export class Store {
   }
   async transaction(workItemId, action, { expectedRevision, recoverCheckpoint = false,
     allowRecoveryRequired = false, skipUnchanged = false, terminalTestOperationId } = {}) {
-    return withLock(path.join(this.workPath(workItemId), '.lock'), () =>
+    // It waits without the lock, because the hook needs it to finish.
+    return this.whenRechecked(workItemId, waits => withLock(path.join(this.workPath(workItemId), '.lock'), () => this.holding(() =>
       this._transactionLocked(workItemId, action, {
         expectedRevision,
         recoverCheckpoint,
         allowRecoveryRequired,
         skipUnchanged,
         terminalTestOperationId,
-      }), this.lockOptions);
+        waits,
+      })), this.lockOptions));
   }
   async withWorkItemLocks(workItemIds, action) {
     const ids = [...new Set(workItemIds.map(workItemId => id(workItemId)))]
       .sort();
     const acquire = index => index === ids.length ?
-      action({
+      this.holding(() => action({
         preflight: (workItemId, options) => {
           requireThat(ids.includes(id(workItemId)), 'LOCK_OWNER',
             'Work item is outside the acquired lock set');
@@ -924,7 +960,7 @@ export class Store {
             'Work item is outside the acquired lock set');
           return this._transactionLocked(workItemId, update, options);
         },
-      }) :
+      })) :
       withLock(path.join(this.workPath(ids[index]), '.lock'), () =>
         acquire(index + 1));
     return acquire(0);
@@ -934,7 +970,7 @@ export class Store {
     recoverCheckpoint = false,
     allowRecoveryRequired = false,
   } = {}) {
-    const state = await this.load(workItemId, { recoverCheckpoint });
+    const state = await this.load(workItemId, { recoverCheckpoint, waits: false });
     requireThat(!state.recoveryRequired || recoverCheckpoint ||
       allowRecoveryRequired,
     'RECOVERY',
@@ -951,8 +987,10 @@ export class Store {
     allowRecoveryRequired = false,
     skipUnchanged = false,
     terminalTestOperationId,
+    waits = false,
   } = {}) {
-      const state = await this.load(workItemId, { recoverCheckpoint, terminalTestOperationId });
+      const state = await this.load(workItemId, { recoverCheckpoint, terminalTestOperationId, waits: false });
+      if (waits && this.onlyRechecksRun(state, 1)) return BEING_RECHECKED;
       if (state.recoveryRequired) {
         const marker = await readJson(this.recoveryPath(workItemId), { optional: true });
         if (!marker) await writeJson(this.recoveryPath(workItemId),

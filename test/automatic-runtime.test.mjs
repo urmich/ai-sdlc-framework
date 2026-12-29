@@ -46,15 +46,17 @@ export const validationDeclarations = {
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle } from '../src/authority.mjs';
 import { runCli } from '../src/cli.mjs';
 import { digest } from '../src/core.mjs';
+import { readJson, writeJson } from '../src/files.mjs';
 import { finalizeDocReview, pendingSpecificationReview,
   readDocReviewSequences } from '../src/doc-review.mjs';
 import { commitDocuments, prepareDocReview } from './commit-documents.mjs';
@@ -122,6 +124,24 @@ async function completeAutomaticReview(f, cycle) {
   await passReview(f, { scope: 'candidate' });
 }
 
+// The agent can record the result while the hook of another tool still runs in another process.
+async function whileAnotherHookRuns(f, action) {
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  try {
+    const token = await f.store.markAssurancePending(f.workItemId, 'Recheck candidate after postToolUse:view');
+    const file = f.store.assurancePath(f.workItemId);
+    const marker = await readJson(file);
+    for (const item of marker.obligations) item.owner.pid = other.pid;
+    await writeJson(file, marker);
+    f.store.waitsForRechecks = true;
+    const [result] = await Promise.all([action(), pause(700).then(() => f.store.clearAssurancePending(f.workItemId, token))]);
+    return result;
+  } finally {
+    f.store.waitsForRechecks = false;
+    other.kill();
+  }
+}
+
 async function passReview(f, scope) {
   const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
   const agentType = 'implementation-review-fixture';
@@ -132,9 +152,9 @@ async function passReview(f, scope) {
   assert.equal(Boolean((await gate(f.store, hook)).unmanaged), false);
   await handleHook(f.store, 'postToolUse', { ...hook,
     toolResult: { verdict: 'Passed', findingsCount: 0, findings: [] } });
-  await finalizeDocReview(f.store, { ...actor, attemptId, status: 'Passed', findingsCount: 0,
+  await whileAnotherHookRuns(f, () => finalizeDocReview(f.store, { ...actor, attemptId, status: 'Passed', findingsCount: 0,
     summary: 'The fixture candidate is ready for runtime validation', effectiveModel: 'session-default',
-    effectiveReasoningEffort: 'session-default', modelConfirmed: false, fallbackUsed: false });
+    effectiveReasoningEffort: 'session-default', modelConfirmed: false, fallbackUsed: false }));
   f.clock.advance(1);
 }
 
