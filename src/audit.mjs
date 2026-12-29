@@ -28,6 +28,8 @@ export function parseEvents(message, workItemId) {
   const events = [];
   const encodedEventLimit = Math.ceil(LIMITS.decision * 4 / 3) + 16;
   for (const match of message.matchAll(/^SDLC-Event:\s*(\S+)\s*$/gmu)) {
+    // Agents sometimes write only the ID of the event. This restores nothing, so it is no audit line.
+    if (/^(?:event-)?decision-[a-f0-9]{40}$/u.test(match[1])) continue;
     requireThat(/^[A-Za-z0-9_-]+$/u.test(match[1]) &&
       match[1].length <= encodedEventLimit,
     'AUDIT', 'Malformed or oversized audit payload');
@@ -36,7 +38,8 @@ export function parseEvents(message, workItemId) {
       'Decoded audit event exceeds the decision limit');
     let event;
     try { event = JSON.parse(decoded.toString('utf8')); }
-    catch { requireThat(false, 'AUDIT', 'Malformed audit event JSON'); }
+    catch { requireThat(false, 'AUDIT',
+      'Malformed audit event JSON. An SDLC-Event line in a commit message needs the whole text that `sdlc audit format` returns'); }
     verifyEvent(event);
     if (event.workItemId !== workItemId) continue;
     requireThat(workItems.includes(workItemId) && applied.has(`${event.id} ${event.digest}`), 'AUDIT', 'Complete work-item/event/applied trailers are required');

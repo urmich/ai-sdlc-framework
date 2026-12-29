@@ -908,7 +908,8 @@ sensible is for reviewers to judge.
 ### audit format, record and replay
 
 - **`audit format`** `{eventIds?}` returns the `SDLC-Work-Item` and `SDLC-Event`
-  trailers for a commit message.
+  trailers for a commit message. Copy them completely. An `SDLC-Event` line with only the
+  ID of an event is ignored, because it restores nothing.
 - **`audit record --commit FULL_SHA`** verifies the commit and its trailers. Add
   `--repository ID` (`repositoryId`) if the work item has several repositories.
 - **`audit replay`** reads the trailers again and restores the decisions that they

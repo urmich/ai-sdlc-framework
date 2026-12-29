@@ -33,7 +33,7 @@ import { cli, fixture, artifact, completeReview, grant, coding, captureUserInput
 import { registerArtifact } from '../src/artifacts.mjs';
 import { captureReceipt, prepareDecision, applyDecision } from '../src/decisions.mjs';
 import { resume } from '../src/recovery.mjs';
-import { formatAudit, recordAudit, replayAudit, parseEvents } from '../src/audit.mjs';
+import { formatAudit, lastAuditSequence, recordAudit, replayAudit, parseEvents } from '../src/audit.mjs';
 import { check } from '../src/checks.mjs';
 import { pruneWork } from '../src/operations.mjs';
 import { startCycle } from '../src/validation.mjs';
@@ -251,6 +251,18 @@ test('T-15 complete same-commit audit trailers replay lifetime and revocation, w
   await pruneWork(f.store, f.workItemId);
   assert.ok(!(await f.store.records(f.workItemId)).some(record => record.id === first.event.id));
   assert.ok(await fs.stat(path.join(f.store.workPath(f.workItemId), 'evidence', `${first.event.id}.json`)));
+});
+test('T-15 a commit that names only the ID of an event does not block the work item', async t => {
+  const f = await fixture(t);
+  const { event } = await grant(f, 'override', { rules: ['phase'], reason: 'Scoped user exception', scope: { repositoryIds: ['primary'], actions: ['code'] }, lifetime: { kind: 'work-item' } });
+  assert.match(event.id, /^(?:event-)?decision-[a-f0-9]{40}$/u);
+  await f.runGit('add', '.sdlc');
+  await f.runGit('commit', '-qm', `Plan the tests\n\nSDLC-Work-Item: ${f.workItemId}\nSDLC-Event: ${event.id}`);
+  assert.deepEqual((await replayAudit(f.store, f.workItemId)).events, []);
+  const { metadata } = await f.store.manifest(f.workItemId);
+  assert.equal(await lastAuditSequence(metadata.members[0], f.workItemId), 0);
+  assert.throws(() => parseEvents(`SDLC-Work-Item: ${f.workItemId}\nSDLC-Event: ${event.id.slice(0, -3)}`, f.workItemId),
+    { code: 'AUDIT', message: /sdlc audit format/ });
 });
 test('T-15 audit record finds the only repository of a work item by itself', async t => {
   const f = await fixture(t);
