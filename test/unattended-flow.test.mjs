@@ -97,6 +97,7 @@ import { handleHook } from '../src/hooks.mjs';
 import { prepareOperation } from '../src/operations.mjs';
 import { preparePrDescription, requirePrDescriptionAtomicContract } from '../src/pr-description.mjs';
 import { preparePr } from '../src/pr.mjs';
+import { candidateReviewBase } from '../src/repository-observations.mjs';
 import { acknowledgeContext, resume, status } from '../src/recovery.mjs';
 import { evaluateRuntimeValidation, runtimeAttemptEnded } from '../src/runtime-validation.mjs';
 import { Store } from '../src/store.mjs';
@@ -617,6 +618,13 @@ test('T-237 the code review works with a local folder as origin', async t => {
     assert.equal(current?.status, 'Passed', reason);
     assert.deepEqual(comparisonBases, [{ repositoryId: 'primary', targetRef: 'refs/heads/main', baseRevision: main, targetRevision: main }]);
   }
+  // The user can name another branch for the pull request.
+  await f.runGit('update-ref', 'refs/remotes/origin/release', main);
+  const { metadata, records } = await f.store.load(f.workItemId);
+  const [member] = metadata.members;
+  await f.runGit('config', `branch.${member.branch.slice('refs/heads/'.length)}.gh-merge-base`, 'release');
+  const { targetRef } = await candidateReviewBase(metadata, member, await f.runGit('rev-parse', 'HEAD'), records, []);
+  assert.equal(targetRef, 'refs/heads/release');
 });
 
 test('T-238 an unattended run tests the candidate in the DEV environment that the repository names', async t => {

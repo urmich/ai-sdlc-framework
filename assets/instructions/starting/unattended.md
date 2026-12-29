@@ -55,7 +55,9 @@ Then, in that worktree:
 1. If `.sdlc/config.json` has no `defaultBranch`, read the branch with
    `git ls-remote --symref origin HEAD` and add it, for example
    `{"schemaVersion":1,"defaultBranch":"refs/heads/main"}`. The code review
-   compares with it.
+   compares with it. If the user names another branch for the pull request, leave
+   `defaultBranch` as it is and run `git config branch.<feature>.gh-merge-base <branch>`.
+   Then the code review compares with that branch.
 2. Run `sdlc init`, or `sdlc resume` for existing work.
 
 Never use the primary checkout, switch another task's checkout or force a shared

@@ -642,8 +642,9 @@ it, the section of `pr runtime-report` for the draft says so.
 the reviewer rates its own review from 1 to 10, closes the gaps and returns one final list.
 
 **Comparison base of the code review.** The merge base with the default branch, from
-`defaultBranch` in the [configuration](#configuration) or from a provider adapter. The
-framework does not guess `main`. If the base is missing, the review is not prepared.
+`defaultBranch` in the [configuration](#configuration) or from a provider adapter. If the pull
+request goes to another branch, name it with `git config branch.<feature>.gh-merge-base <branch>`,
+the setting that `gh pr create` uses too. The framework does not guess `main`. If the base is missing, the review is not prepared.
 
 **Changed documents.** The code review also lists every document that differs from the
 version approved for Coding, with both versions. The reviewer reports removed or

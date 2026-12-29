@@ -788,6 +788,14 @@ function activeReviewPullRequests(records, member) {
   });
 }
 
+// The user can name another branch for the pull request than the default branch. `gh pr create` reads the same setting
+// of the feature branch, so the settings of the repository stay as they are.
+async function namedPullRequestBase({ root, branch: ref }) {
+  const name = ref?.startsWith('refs/heads/') && await git(root,
+    ['config', '--get', `branch.${ref.slice('refs/heads/'.length)}.gh-merge-base`], { optional: true });
+  return name ? `refs/heads/${name.replace(/^refs\/heads\//u, '')}` : undefined;
+}
+
 export async function candidateReviewBase(metadata, member, revision, records, publicationTargets) {
   const config = await repositoryConfiguration(metadata, member.repositoryId);
   const why = message => `Candidate review base for ${member.repositoryId}: ${message}`;
@@ -862,7 +870,7 @@ export async function candidateReviewBase(metadata, member, revision, records, p
       latestRepositoryObservation(records, member.repositoryId, member.root, sourceURL);
     if (source?.provider === hosted.provider) publicationSource = hostedRepositoryIdentity(source);
   }
-  let [targetRef] = targets;
+  let [targetRef = await namedPullRequestBase(member)] = targets;
   if (!targetRef) {
     const resolved = boundDefaultBranch(member, config, records, selected);
     requireThat(resolved.resolved, 'EVIDENCE',
