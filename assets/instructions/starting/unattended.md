@@ -81,6 +81,11 @@ tool call:
 **Save each finished step.** If the task allows commits, commit after each passed review, and push
 the feature branch too if the task allows a push. A new session can then go on from there.
 
+**If the chosen solution cannot work, choose another one.** A rule or a missing part of the project
+that stands in its way is no reason to stop while another solution gives what was asked for,
+for example with another program of the project. Take the simplest one that works, and name
+this choice under "Please decide" in the draft.
+
 **Stop if you cannot finish.** If the reviews do not come to an end or your budget is nearly used,
 do not go on without them. Commit what is finished, report the open findings and the next step, and
 do not begin the next stage.

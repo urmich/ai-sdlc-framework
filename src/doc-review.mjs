@@ -1634,8 +1634,8 @@ export async function prepareDocReview(store, input) {
       const changes = focused && !candidate ?
         await changesSinceReview(store, tx, sequences, input.scope, roleKey, roles, artifactLocators) : null;
       const reviewedRevisions = focused && candidate ? sequences.reviewed[reviewedKey(input.scope, roleKey)]?.revisions : null;
-      const reviewInstructions = reviewScopeInstruction(breadth, input.scope,
-        { focus, changes, reviewedRevisions, first: !sequences.reviewed[reviewedKey(input.scope, roleKey)] });
+      const earlier = sequences.reviewed[reviewedKey(input.scope, roleKey)];
+      const reviewInstructions = reviewScopeInstruction(breadth, input.scope, { focus, changes, reviewedRevisions, first: !earlier });
       const testsAfterReview = candidate ? [...cycle.testKinds?.runtime ?? [], ...cycle.testKinds?.DEV ?? [], ...cycle.testKinds?.STAGING ?? []].sort() : [];
       const observedTests = candidate ? await readObservedTests(store, tx, cycle) : [];
       const promptHeader = `[SDLC doc-review attempt: ${attemptId}]\n[SDLC review pass: ${breadth.passKind}]\n[SDLC review scope: ${reviewInstructions}]`;
@@ -1679,6 +1679,8 @@ export async function prepareDocReview(store, input) {
         }),
         'Return only one JSON object, without any text before or after it and without a rating, with verdict (Passed, ChangesRequired, or Blocked), findingsCount, and the complete findings array with every finding, large or small. Return Blocked if the exact inputs cannot be reviewed.',
         `Return one text entry per finding that names the file and line, at most ${MAX_REVIEW_FINDINGS} findings and ${MAX_REVIEW_FINDINGS_BYTES / 1024} KiB in total, most severe first. Describe credentials by location and never quote or assign their values.`,
+        // Asked until a document that chooses the solution has passed: later, another solution would repeat finished work.
+        userRequest && earlier?.status !== 'Passed' && !duringCoding && ['requirements', 'technical-design'].includes(roleKey) ? COMPARISON_OF_SOLUTIONS : null,
         RATING,
       ].filter(Boolean).join('\n');
       const record = {
@@ -2630,6 +2632,8 @@ function retainReviewFindings(findingsCount, findings) {
 }
 
 // The reviewer grades its own result and improves it before it answers, so no extra round is needed.
+// Written into the result, because reviewers passed over the same question when they did not have to answer it.
+const COMPARISON_OF_SOLUTIONS = 'Begin the JSON object with the field "solutions", an object with three texts. "chosen": the solution of this work in one sentence, the new parts that it needs, and where it does its work: who or what uses it there, for example a person, another program or a scheduled job, and with which access that the project describes. If nothing uses it directly, for example after a refactoring, say what must be true afterwards instead. "simplest": the solution with the fewest new parts that can do its work there, and that gives what the userRequest asks for. What this work itself adds, for example a command, a setup step or an instruction, is of course still missing. Go through every program of the project and every way to use it before you think of a new part. It may use another program than the chosen solution. "better": which of the two is better, and why. Correctness decides first: a solution that cannot do its work there, or that breaks a rule of the project, is never better than one without this problem. If both are correct, the one with less to build and to maintain is better. More comfort that the userRequest does not ask for is no reason for more parts. If "simplest" is better, the first finding names it and says what becomes unnecessary, and no finding asks for more parts of the chosen solution. If the difference is small, keep the chosen one.';
 const RATING = 'Rate this review from 1 to 10: did you check everything that this task asks for, and is every finding proven? If it is below 10, improve the review so that it gets 10, and only then answer.';
 
 function reviewScopeInstruction({ passKind, focusedPassReviewId }, scope, { focus, changes, reviewedRevisions, first }) {

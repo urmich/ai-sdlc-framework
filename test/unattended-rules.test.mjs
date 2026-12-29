@@ -338,7 +338,7 @@ test('T-272 the framework gives the reviewer its task', async t => {
     { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { subagent_type: 'specification-critic', prompt: attempt.task,
       model: 'chosen-model', effort: 'high' } } });
   // A CLI can report what the agent wrote or what the reviewer got. Both are this review.
-  await f.after('task', args, PASSED);
+  await f.after('task', args, { solutions: { chosen: 'A file', simplest: 'A setting', better: 'The file' }, ...PASSED });
   assert.equal((await f.finalize(attempt, PASSED)).status, 'Passed');
   await fs.appendFile(f.file('docs/requirements.md'), '\nMore.\n');
   await f.document();
@@ -352,6 +352,21 @@ test('T-272 the framework gives the reviewer its task', async t => {
     { permissionDecision: 'deny', permissionDecisionReason: refused.permissionDecisionReason });
   assert.deepEqual(JSON.parse(claude.writeHook('gate', refused, null, {})), { hookSpecificOutput: { hookEventName: 'PreToolUse',
     permissionDecision: 'deny', permissionDecisionReason: refused.permissionDecisionReason } });
+});
+
+test('T-272 the reviewer compares the solution with the simplest one until the document has passed', async t => {
+  const f = await reviewed(t, { unattended: true });
+  const asked = [];
+  // After findings it is asked again: the solution can still be the wrong one. After a pass, another one would repeat finished work.
+  for (const verdict of [finding('docs/requirements.md:1 The user cannot open this page'), PASSED, PASSED]) {
+    const attempt = await f.prepare('specification-critic');
+    asked.push(/Begin the JSON object with the field "solutions"/u.test(attempt.task));
+    await f.answer(attempt, 'specification-critic', verdict);
+    await f.finalize(attempt, verdict);
+    await fs.appendFile(f.file('docs/requirements.md'), '\nMore.\n');
+    await f.document();
+  }
+  assert.deepEqual(asked, [true, true, false]);
 });
 
 test('T-272 a reviewer without its task or with one from the agent does not count', async t => {
