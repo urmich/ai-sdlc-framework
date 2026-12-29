@@ -31,7 +31,9 @@ Each job has a folder in `{{GUIDES}}`:
   reorder any stage. `deploying/manual.md` describes DEV, STAGING and PROD.
 
 Never decide the mode yourself. Read a guide when its job begins, not in advance, and only for
-the current job and mode. You may read more if you need it. When a task crosses jobs, read the
+the current job and mode. That also holds for the skills of the stages and the files in
+`sdlc/cli`. `sdlc resume` and each step to the next stage name the guides that you need then.
+You may read more if you need it for the current step. When a task crosses jobs, read the
 guide of each one. Repository-specific instructions remain higher priority unless they conflict
 with security, data integrity, explicit lifecycle requirements, or user authority.
 
@@ -80,7 +82,7 @@ ready work as capacity frees up instead of waiting for unrelated work. Respect
 dependencies, shared resources, required check order and approvals. Give
 concurrent writers separate owned worktrees and branches if they would share
 a checkout; sequence writes that cannot be isolated. Parallel work does not
-expand scope or permissions.
+expand scope or permissions. A guide of a later job is not ready work.
 
 After every implementation/test/configuration fix, rerun the full required local
 `pre-review` checkpoint, unit tests first. Never weaken or skip a test to hide failure.
