@@ -47,6 +47,23 @@ failure.
 
 See also the [release policy](../../RELEASING.md).
 
+## Package facts
+
+A check compares this table with the package.
+
+| Contract | Value |
+| --- | --- |
+| Node minimum | >=22 |
+| Standalone archives | macos, windows-x64 |
+| macOS archive | ai-sdlc-framework-<version>-macos.tar.gz |
+| macOS architectures | arm64, x64 |
+| macOS payload | portable JavaScript and shell; no native binary, embedded tgz or bundled Node |
+| Required validation hosts | linux-x64, windows-x64, macos-arm64, macos-x64 |
+| Candidate readiness | Unverified |
+
+The last row applies to this source tree. Whether a release passed its checks is
+recorded with the release.
+
 ## Known limitations
 
 | Limitation | What to do |

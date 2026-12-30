@@ -16,7 +16,6 @@ in progress is kept and continues in its phase.
   on and the draft says so. It never deploys to production. Until now you had to name the
   environment. To prevent a deployment, write `Do not deploy anywhere.` See
   [How the running code is tested](docs/usage/unattended.md#how-the-running-code-is-tested).
-
 - **The reviews of an unattended run come to an end.** Each document and the code get focused
   reviews, which cover only what changed and what it affects. All three documents together get at
   most three full reviews, one after the other, and the code gets one extensive review. Until now a
@@ -232,51 +231,20 @@ For contributors:
 - The guides for usage, architecture, integrations, contributing and releases are shorter.
   They describe the current behavior and no longer contain work logs.
 
-## 0.5.0 - development record
+## 0.5.0
 
-Version 0.5.0 was published on npm and GitHub; the GitHub release date is
-2026-11-11. The notes below retain the development-time candidate status and
-scope. They do not establish current acceptance or validate later source changes.
+- **Evidence and coverage for your own CI.** The module `ai-sdlc-framework/evidence` works with any
+  test runner, and without a work item. See [Evidence and coverage](docs/usage/evidence.md).
+- **Documentation by topic,** with a first task to try after the installation, and guides for
+  contributors.
+- The installer keeps files that it does not own, and tests stop the programs that they started.
+- Text that looks like a token, or an address with a password in it, is recognized more reliably and
+  not stored in the records.
+- `sdlc --help` shows the version that is installed.
 
-<!-- historical:start -->
+The [notes from the development](https://github.com/urmich/ai-sdlc-framework/blob/v0.5.0/CHANGELOG.md)
+of this version are kept with its tag.
 
-The launch correction scope is token-family sanitization, automated execution
-proof independent of inline plan size, exact literal credential-URL admission
-and receipt-capture provenance. CLI help now derives its identity from package
-metadata. The package and active reader examples target 0.5.0 without claiming
-that npm publication, hosted/native acceptance or default-branch promotion has
-occurred. Published 0.4.0 remains immutable.
+## 0.4.0 and earlier
 
-Safety, evidence and validation fixes preserve unowned installation content,
-bound request/process cleanup, retain uncertain workspaces, authenticate original
-release-report timestamps and destinations, and account for required skips and
-platform budgets. Documentation corrects owned Windows workspaces, current
-toolchains, the finite local gate and canonical Test Plan admission. Current
-reader/package identity uses the maintainer's GitHub handle and project reporting
-routes rather than unnecessary real-name/contact details; required legal
-attribution and immutable published history remain unchanged.
-Public Homebrew acceptance recipes bind both frozen release destinations;
-mixed acceptance keeps automated/provider and manual/user responsibilities explicit.
-
-Public-readiness work includes topic-organized documentation, canonical SDLC
-migration and contributor guidance, alongside generic evidence/coverage,
-runner/native CI and release-flow implementation maintained in this branch.
-This is an implementation description, not a passing readiness claim.
-The latest candidate is unvalidated. No native/public-consumer
-acceptance or effective provider enforcement is asserted.
-The repository-only test-classification guide separates a finite sanity gate
-from complete applicable PR coverage. Newcomer guidance now describes installed
-doctor, restart and disposable Requirements-first activation; live compatibility
-still needs observation. Private vulnerability reporting was enabled and its
-setting verified on 2026-10-20; no report submission is claimed.
-
-<!-- historical:end -->
-
-## 0.4.0
-
-The published npm package and release are historical and immutable.
-Historical publication/repair/acceptance observations are retained in the
-[public-readiness discovery record](https://github.com/urmich/ai-sdlc-framework/blob/main/docs/sdlc/public-readiness/requirements.md#observed-starting-point);
-they do not validate this branch.
-The future shared Mac artifact does not replace 0.4.0's published separate Mac
-assets. The 0.5.0 source version does not republish or replace this release.
+See [Releases](https://github.com/urmich/ai-sdlc-framework/releases).

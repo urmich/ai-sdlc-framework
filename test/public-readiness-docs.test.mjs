@@ -68,6 +68,8 @@ async function fixture(t) {
   for (const name of [...publicGuides, 'AGENTS.md', 'package.json', 'LICENSE']) {
     await fs.copyFile(path.join(source, name), path.join(root, name));
   }
+  // The installation guide links to the version that the tests use.
+  await write(root, 'test/copilot-cli/package.json', await fs.readFile(path.join(source, 'test/copilot-cli/package.json')));
   return root;
 }
 async function packageSource(root) {
@@ -456,13 +458,13 @@ test('T-PRD049 public version, platform and latest-readiness examples reject sta
     ['README.md', text => `${text}\nai-sdlc-framework@${pkg.version}\n`, /pinned framework release/u],
     ['README.md', text => text.replaceAll('https://github.com/urmich/ai-sdlc-framework/releases',
       'https://github.com/urmich/ai-sdlc-framework/versions'), /missing repository Releases link/u],
-    ['docs/installation/README.md', text => text.replace('| Node minimum | >=22 |', '| Node minimum | >=20 |'), /distribution contract Node minimum/u],
-    ['docs/installation/README.md', text => text.replace('| Standalone archives | macos, windows-x64 |', '| Standalone archives | macos, windows-x64, linux-x64 |'), /distribution contract Standalone archives/u],
+    ['docs/releases/README.md', text => text.replace('| Node minimum | >=22 |', '| Node minimum | >=20 |'), /distribution contract Node minimum/u],
+    ['docs/releases/README.md', text => text.replace('| Standalone archives | macos, windows-x64 |', '| Standalone archives | macos, windows-x64, linux-x64 |'), /distribution contract Standalone archives/u],
     ['README.md', text => `${text}\nThe macOS package contains two native Mac launchers.\n`, /Mac payload claim/u],
-    ['docs/installation/README.md', text => text.replace('| macOS archive | ai-sdlc-framework-<version>-macos.tar.gz |', '| macOS archive | ai-sdlc-framework-<version>-macos-arm64.tar.gz |'), /distribution contract macOS archive/u],
-    ['docs/installation/README.md', text => text.replace('linux-x64, windows-x64, macos-arm64, macos-x64 |', 'linux-x64, windows-x64, macos-arm64 |'), /distribution contract Required validation hosts/u],
-    ['docs/installation/README.md', text => text.replace('| Candidate readiness | Unverified |', '| Candidate readiness | Passed |'), /distribution contract Candidate readiness/u],
-    ['docs/installation/README.md', text => `${text}\n| Node minimum | >=22 |\n`, /distribution contract Node minimum is missing or duplicated/u],
+    ['docs/releases/README.md', text => text.replace('| macOS archive | ai-sdlc-framework-<version>-macos.tar.gz |', '| macOS archive | ai-sdlc-framework-<version>-macos-arm64.tar.gz |'), /distribution contract macOS archive/u],
+    ['docs/releases/README.md', text => text.replace('linux-x64, windows-x64, macos-arm64, macos-x64 |', 'linux-x64, windows-x64, macos-arm64 |'), /distribution contract Required validation hosts/u],
+    ['docs/releases/README.md', text => text.replace('| Candidate readiness | Unverified |', '| Candidate readiness | Passed |'), /distribution contract Candidate readiness/u],
+    ['docs/releases/README.md', text => `${text}\n| Node minimum | >=22 |\n`, /distribution contract Node minimum is missing or duplicated/u],
     ['README.md', text => `${text}\nThe latest candidate is validated.\n`, /current readiness claim/u],
   ];
   for (const [relative, mutate, expected] of corruptions) {

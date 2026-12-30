@@ -1,7 +1,16 @@
 {
   "name": "ai-sdlc-framework",
   "version": "1.0.0",
-  "description": "Offline, receipt-bound SDLC workflow for GitHub Copilot CLI and Claude Code CLI",
+  "description": "Spec-driven development for GitHub Copilot CLI and Claude Code CLI: requirements, test plan, design, code and independent reviews",
+  "keywords": [
+    "github-copilot-cli",
+    "claude-code",
+    "ai-agents",
+    "spec-driven-development",
+    "sdlc",
+    "code-review",
+    "developer-tools"
+  ],
   "author": "urmich",
   "license": "MIT",
   "repository": {

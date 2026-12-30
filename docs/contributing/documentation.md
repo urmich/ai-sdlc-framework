@@ -51,7 +51,7 @@ node scripts/check-docs.mjs
   full GitHub addresses of files in this repository.
 - Every topic can be reached from the main README.
 - Reader pages do not link to files that are not shipped.
-- The *Package facts* in the installation overview match `package.json` and the archives.
+- The *Package facts* under [Releases](../releases/README.md#package-facts) match `package.json` and the archives.
 - No page names an old version or claims more than the packages contain.
 - Each feature in `docs/sdlc` has exactly its three documents.
 

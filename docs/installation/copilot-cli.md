@@ -364,8 +364,9 @@ To let the agent work alone up to a draft pull request, see
 
 ## Limits
 
-- The framework is tested with one version of Copilot CLI. A newer one can change how it
-  calls hooks.
+- The framework is tested with one version of Copilot CLI, the one in
+  [this file](https://github.com/urmich/ai-sdlc-framework/blob/main/test/copilot-cli/package.json).
+  A newer one can change how it calls hooks.
 
 ## Troubleshooting
 

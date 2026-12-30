@@ -99,8 +99,10 @@ claude --dangerously-skip-permissions "/sdlc-unattended"
 
 Only that session runs unattended. In every other session you still approve each step.
 The agent works in its own branch and worktree, tests the running code, and stops at
-the draft PR. Merging and deploying stay with you. The agent can run any command your
-account can, so use an isolated environment and a protected target branch.
+the draft PR. Merging and deploying to production stay with you. If a test on this computer
+is not enough, the agent can deploy to a development or test environment without asking.
+To prevent that, add `Do not deploy anywhere.` to your task. The agent can run any command
+your account can, so use an isolated environment and a protected target branch.
 The [unattended guide](docs/usage/unattended.md) covers scripts, preparation, limits, and
 what to do when a run stops early.
 

@@ -7,7 +7,7 @@ see the [design overview](design-overview.md).
 
 | Part | Responsibility |
 | --- | --- |
-| **You** | Decide what is built, approve each phase, and permit every push, pull request, merge and deployment. Text that the agent reads, such as source code, tickets and logs, is never your permission. |
+| **You** | Decide what is built, approve each phase, and permit every push, pull request, merge and deployment, except to a [test environment in unattended mode](../usage/unattended.md#how-the-running-code-is-tested). Text that the agent reads, such as source code, tickets and logs, is never your permission. |
 | **Your agent CLI and your tools** | Do the work with your credentials. Their permission settings, your operating system and your Git host are the real access controls. |
 | **The framework's hooks** | Capture your messages, recognize actions and give credit for recorded steps. They are advisory while you approve each phase. In [unattended mode](../usage/unattended.md) they also stop a step that comes too early. |
 | **The `sdlc` CLI** | Keeps records and [your messages](../usage/README.md#your-messages) on this computer, and checks the records. It works offline, has no runtime dependencies, and never commits, pushes or deploys. |
@@ -23,9 +23,11 @@ you, and only in [unattended mode](../usage/unattended.md):
 - An independent, passing review can then approve three steps: Requirements to Test
   Plan, Test Plan to Technical Design, and Technical Design to Coding.
 - The record names the review, not you.
-- Everything else still needs your words: commits, pushes, pull requests, deployments
-  and exceptions. The framework cannot tell whether a person or another agent started
-  the session and wrote its messages.
+- Commits, pushes, pull requests and exceptions still need your words. A deployment does
+  too, except to a development, test or staging environment if a local test is not enough.
+  To prevent that, write `Do not deploy anywhere.`
+- The framework cannot tell whether a person or another agent started the session and
+  wrote its messages.
 
 ## What an unattended run relies on
 
