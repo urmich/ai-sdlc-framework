@@ -159,7 +159,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { prepareDecision } from '../src/decisions.mjs';
-import { finalizeDocReview, readObservedReviewVerdict } from '../src/doc-review.mjs';
+import { finalizeDocReview, prepareDocReview as prepareWithoutCommit, readObservedReviewVerdict, sessionRequestsFile } from '../src/doc-review.mjs';
 import { prepareDocReview } from './commit-documents.mjs';
 import { gate } from '../src/gate.mjs';
 import { git } from '../src/git.mjs';
@@ -343,9 +343,15 @@ test('T-272 the framework gives the reviewer its task', async t => {
   // A CLI can report what the agent wrote or what the reviewer got. Both are this review.
   await f.after('task', args, { solutions: { chosen: 'A file', simplest: 'A setting', better: 'The file' }, ...PASSED });
   assert.equal((await f.finalize(attempt, PASSED)).status, 'Passed');
+  // Only the session that prepared a review can finish it. Another one learns what to do.
+  await assert.rejects(finalizeDocReview(f.store, { ...f.actor, sessionId: 'another-session', review: attempt.review, status: 'Passed', findingsCount: 0,
+    summary: 'Verdict' }), { code: 'PROVENANCE', message: /an earlier session prepared it\. Prepare the review again/u });
   await fs.appendFile(f.file('docs/requirements.md'), '\nMore.\n');
   await f.document();
+  // A later session does not have these messages, but the work item keeps them.
+  await fs.rm(sessionRequestsFile(f.store, f.sessionId));
   const next = await f.prepare('specification-critic');
+  assert.ok(next.task.includes(TASK), 'The reviewer still gets what the user asked for');
   const { replacedArgs } = await f.before('task', f.start(next, 'specification-critic'));
   await f.after('task', { agent_type: 'specification-critic', ...replacedArgs }, PASSED);
   assert.equal((await f.finalize(next, PASSED)).effectiveModel, 'chosen-model');

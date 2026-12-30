@@ -820,6 +820,15 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await register('requirements', REQUIREMENTS);
   await review('per-doc', 'requirements');
   await advance('requirements', 'test-design');
+  // A changed expectation needs a commit, or the agent says what it changed. Results need neither.
+  const prepared = input => prepareWithoutCommit(f.store, { ...actor, scope: 'per-doc', role: 'test-plan', ...input });
+  await register('test-plan', TEST_PLAN);
+  await unexplained(/^Commit docs\/test-plan\.md first/u, { role: 'test-plan' });
+  const changes = 'The user wants no commits. T-01 checks that the core component works.';
+  assert.ok((await prepared({ changes })).task.includes(changes));
+  await commit('Plan the tests\n\nT-01 checks that the core component works, because AC-01.1 asks for it.');
+  await register('test-plan', TEST_PLAN.replace('NotRun', 'Passed'));
+  await prepared();
   await register('test-plan', TEST_PLAN);
   await fs.writeFile(path.join(f.repo, 'docs', 'coverage.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0x0a, 7]));
   await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
