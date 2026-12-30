@@ -107,23 +107,28 @@ const openReview = (records, session, matches) => {
     record.startupGenerationId === generation?.generationId && matches(record));
 };
 
+// The review that a call of the agent means, or null if the agent wrote a task of its own. The reviewer gets the stored task
+// whatever was sent, so a miscopied task of the open review does no harm.
+function calledReview(records, session, prompt = '') {
+  const number = reviewNumber(prompt);
+  if (number) return { name: number, attempt: openReview(records, session, record => record.sequence === number) };
+  const attemptId = extractDocReviewAttemptId(null, prompt);
+  if (!attemptId && !/^\s*\[SDLC /u.test(prompt)) return null;
+  return { name: attemptId, copied: true, attempt: openReview(records, session, record => record.id === attemptId) ??
+    openReview([...records].sort((a, b) => (b.sequence ?? 0) - (a.sequence ?? 0)), session, () => true) };
+}
+
 // The reviewer gets its task from the records. What the agent wrote does not reach it.
 async function deliverReview(store, session, hook) {
-  const number = reviewNumber(hook.toolArgs?.prompt);
-  const attemptId = number ? null : extractDocReviewAttemptId(null, hook.toolArgs?.prompt);
   const agentType = selectedReviewAgent(hook.toolArgs);
   const prepare = 'Run `sdlc doc-review prepare` or `sdlc candidate-review prepare`, and start each reviewer with the line in its answer.';
-  const copied = Boolean(attemptId) || (!number && /^\s*\[SDLC /u.test(hook.toolArgs?.prompt ?? ''));
-  if (!number && !copied) {
+  const called = calledReview(session.workItemId ? await store.records(session.workItemId) : [], session, hook.toolArgs?.prompt);
+  if (!called) {
     return agentType?.toLowerCase().includes('review') ?
       refuse(`the framework writes the task of a review, not the agent whose work is reviewed. ${prepare}`) : null;
   }
-  const records = session.workItemId ? await store.records(session.workItemId) : [];
-  const open = record => openReview(records, session, record);
-  // The reviewer gets the stored task whatever was sent, so a miscopied task of the open review does no harm.
-  const attempt = open(record => number ? record.sequence === number : record.id === attemptId) ??
-    (copied ? openReview([...records].sort((a, b) => (b.sequence ?? 0) - (a.sequence ?? 0)), session, () => true) : undefined);
-  if (!attempt) return refuse(`no review ${number ?? attemptId} is open in this session. ${prepare}`);
+  const { name, attempt } = called;
+  if (!attempt) return refuse(`no review ${name} is open in this session. ${prepare}`);
   const types = reviewerTypes(attempt);
   if (!agentType || (types.length && !types.includes(agentType))) {
     return refuse(`review ${attempt.sequence} was prepared for ${types.join(' and ')}, not for ${agentType ?? 'an unnamed agent'}. ` +
@@ -143,13 +148,14 @@ async function deliverReview(store, session, hook) {
 
 /** The call as the reviewer got it, if a CLI reports the arguments that the agent wrote. */
 export async function withDeliveredTask(store, records, hook) {
-  const number = hook.toolName === 'task' ? reviewNumber(hook.toolArgs?.prompt) : null;
-  const session = number && await readDocReviewSession(store, hook.sessionId);
-  if (!session || !isAutonomousDocReviewActive(session)) return { hook };
-  const attempt = openReview(records, session, record => record.sequence === number);
+  const session = hook.toolName === 'task' && await readDocReviewSession(store, hook.sessionId);
+  const called = session && isAutonomousDocReviewActive(session) ? calledReview(records, session, hook.toolArgs?.prompt) : null;
+  if (!called) return { hook };
+  const { name, copied, attempt } = called;
   const agentType = selectedReviewAgent(hook.toolArgs);
   const [task, delivery] = attempt && agentType ? [await readReviewTask(store, attempt), await readDelivery(store, attempt, agentType)] : [];
-  if (!task || !delivery) return { hook, undelivered: number };
+  // A whole task that no hook delivered is compared with the review like in a session without these rules.
+  if (!task || !delivery) return copied ? { hook } : { hook, undelivered: name };
   return { hook: { ...hook, toolArgs: withTask(hook.toolArgs, task.prompt, delivery) } };
 }
 

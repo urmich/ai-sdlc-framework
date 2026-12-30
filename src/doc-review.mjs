@@ -539,13 +539,20 @@ const fullReviewLimit = scope => ({ 'per-doc': 0, 'final-3doc': MAX_FULL_SPECIFI
 
 export const sessionRequestsFile = (store, sessionId) => path.join(store.runtime, 'sessions', sessionId, 'requests.json');
 
+// A new message, unless the file could not be read again with it.
+export const addRequest = (requests, request) => {
+  const added = [...requests, request];
+  return requests.includes(request) || byteSize({ requests: added }) > LIMITS.input - 1024 ? requests : added;
+};
+
 // What the user asked for, word for word. It stays with the work item, because a later session may only say "Resume".
+// The words help the reviewer, but a problem with these files stops no review.
 async function userRequestOf(store, workItemId, sessionId) {
   const file = path.join(store.workPath(workItemId), 'requests.json');
-  const known = (await readJson(file, { optional: true }))?.requests ?? [];
-  const said = (await readJson(sessionRequestsFile(store, sessionId), { optional: true }))?.requests ?? [];
-  const requests = [...new Set([...known, ...said])];
-  if (requests.length > known.length) await writeJson(file, { requests });
+  const read = name => readJson(name, { optional: true }).then(stored => stored?.requests ?? [], () => []);
+  const known = await read(file);
+  const requests = (await read(sessionRequestsFile(store, sessionId))).reduce(addRequest, known);
+  if (requests.length > known.length) await writeJson(file, { requests }).catch(() => {});
   return requests.join('\n\n');
 }
 
@@ -566,7 +573,7 @@ async function commitsForReview(store, tx, roles, finding, since, changes) {
   const messages = [];
   const explained = [];
   const log = async (member, ...args) => String(await git(member.root, ['log', '--format=%h %B%x00', '-n', '50', ...args])).split('\0')
-    .map(message => message.split('\n').filter(line => !/^(SDLC-[A-Za-z-]+|[A-Za-z-]+-by): /u.test(line)).join('\n').trim().slice(0, 4000)).filter(Boolean);
+    .map(message => message.split('\n').filter(line => !/^(SDLC-[A-Za-z-]+|[A-Za-z-]+-by): /u.test(line)).join('\n').trim()).filter(Boolean);
   for (const member of tx.metadata.members) {
     const documents = tx.manifest.artifacts.filter(item => roles.includes(item.role) && item.path &&
       artifactRepositoryId(item, tx.manifest) === member.repositoryId);
@@ -582,7 +589,7 @@ async function commitsForReview(store, tx, roles, finding, since, changes) {
     // A document that was there before this work needs no new commit.
     if (!since && (await log(member, range, '--', ...paths)).length) explained.push(...known);
   }
-  const amend = `${COMMIT_MESSAGE} Correct it with \`git commit --amend\`, then prepare this review again.`;
+  const amend = `${COMMIT_MESSAGE} Correct it with \`git commit --amend\`, or add a further commit if it is already pushed, for example with \`--allow-empty\`. Then prepare this review again.`;
   // Findings that could not be retained cannot be named either.
   if (finding?.findings?.length) {
     const named = new Set([...messages.join('\n').matchAll(/\bFinding (\d+)\b/giu)].map(match => Number(match[1])));
@@ -591,7 +598,7 @@ async function commitsForReview(store, tx, roles, finding, since, changes) {
   } else if (explained.length) {
     requireThat(explained[0].split('\n').slice(1).join(' ').trim().length >= 40, 'EVIDENCE', `The commit message has only a title. ${amend}`);
   }
-  return messages;
+  return messages.map(message => message.slice(0, 16_000));
 }
 const COMMIT_MESSAGE = 'Below the title, the message says what you decided and why. After a review it has one line for each finding, in the order of the review: "Finding 1: what was wrong. Fix: what you changed and why." If you change nothing for a finding, say why. Only if the user forbids commits, give this text to prepare as `changes`.';
 

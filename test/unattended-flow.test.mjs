@@ -813,7 +813,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await register('requirements', REQUIREMENTS);
   await unexplained(/^Commit docs\/requirements\.md first/u, { role: 'requirements' });
   await commit('Define the requirements');
-  await unexplained(/^The commit message has only a title/u, { role: 'requirements' });
+  await unexplained(/^The commit message has only a title.*or add a further commit if it is already pushed/u, { role: 'requirements' });
   await f.runGit('commit', '--amend', '-qm', 'Define the requirements', '-m', 'Empty input is invalid, because the user named no default value.');
   const first = await review('per-doc', 'requirements', ['Name the error for empty input']);
   assert.ok(first.task.includes(`"userRequest":${JSON.stringify(LAUNCH)}`));
@@ -826,7 +826,10 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await register('requirements', `${REQUIREMENTS}\nEmpty input is an error.\n`);
   await commit('Name the error');
   await unexplained(/^The commit message does not name finding 1 of the last review/u, { role: 'requirements' });
-  await f.runGit('commit', '--amend', '-qm', 'Name the error', '-m', 'Finding 1: the error had no name. Fix: empty input is an error.');
+  // The commit is already pushed, so a further one gives the reason. A review can have many findings, and each one needs its line.
+  await f.runGit('commit', '--allow-empty', '-qm', 'Say why', '-m', `${'Another line of the same message.\n'.repeat(400)}Finding 1: the error had no name. Fix: empty input is an error.`);
+  const explained = await prepareWithoutCommit(f.store, { ...actor, scope: 'per-doc', role: 'requirements' });
+  assert.match(explained.task, /Finding 1: the error had no name/u);
   await register('requirements', REQUIREMENTS);
   await review('per-doc', 'requirements');
   await advance('requirements', 'test-design');

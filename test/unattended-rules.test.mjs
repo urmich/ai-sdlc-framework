@@ -362,10 +362,11 @@ test('T-272 the framework gives the reviewer its task', async t => {
     { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { subagent_type: 'specification-critic', prompt: attempt.task,
       model: 'chosen-model', effort: 'high' } } });
   // The agent copied the task by hand and made a mistake. The reviewer gets the right one, and nothing is refused.
-  const copied = await f.before('task', { ...args, prompt: `[SDLC doc-review attempt: doc-review-${'0'.repeat(40)}]\nReview the document` });
+  const miscopied = { ...args, prompt: `[SDLC doc-review attempt: doc-review-${'0'.repeat(40)}]\nReview the document` };
+  const copied = await f.before('task', miscopied);
   assert.equal(copied.replacedArgs.prompt, attempt.task);
   // A CLI can report what the agent wrote or what the reviewer got. Both are this review.
-  await f.after('task', args, { solutions: { chosen: 'A file', simplest: 'A setting', better: 'The file' }, ...PASSED });
+  await f.after('task', miscopied, { solutions: { chosen: 'A file', simplest: 'A setting', better: 'The file' }, ...PASSED });
   assert.equal((await f.finalize(attempt, PASSED)).status, 'Passed');
   // Only the session that prepared a review can finish it. Another one learns what to do.
   await assert.rejects(finalizeDocReview(f.store, { ...f.actor, sessionId: 'another-session', review: attempt.review, status: 'Passed', findingsCount: 0,
@@ -379,6 +380,14 @@ test('T-272 the framework gives the reviewer its task', async t => {
   const { replacedArgs } = await f.before('task', f.start(next, 'specification-critic'));
   await f.after('task', { agent_type: 'specification-critic', ...replacedArgs }, PASSED);
   assert.equal((await f.finalize(next, PASSED)).effectiveModel, 'chosen-model');
+  // The same with the short line, as the agent wrote it.
+  await fs.appendFile(f.file('docs/requirements.md'), '\nEven more.\n');
+  await f.document();
+  const last = await f.prepare('specification-critic');
+  const line = f.start(last, 'specification-critic', { model: 'small-model' });
+  await f.before('task', line);
+  await f.after('task', line, PASSED);
+  assert.equal((await f.finalize(last, PASSED)).status, 'Passed');
 
   const refused = await f.before('task', { agent_type: 'code-review', prompt: 'Review it' });
   assert.deepEqual(JSON.parse(copilot.writeHook('gate', refused, null, {})),
@@ -402,6 +411,28 @@ test('T-272 only words that the user typed reach the reviewer, and storing them 
   // Another process uses the file for a moment.
   await Promise.all([withLock(`${file}.lock`, () => pause(700)), pause(50).then(() => say('Name the file core.txt'))]);
   assert.equal(await task(), `${TASK}\n\nName the file core.txt`);
+
+  // A file that cannot be read stops no review, and neither do more messages than one file can hold.
+  const own = path.join(f.store.workPath(f.workItemId), 'requests.json');
+  for (const [broken, other] of [[file, own], [own, file]]) {
+    const kept = await fs.readFile(broken);
+    assert.ok((await fs.readFile(other, 'utf8')).includes(TASK));
+    await fs.rm(broken);
+    await fs.mkdir(broken);
+    assert.equal(await task(), `${TASK}\n\nName the file core.txt`);
+    await fs.rm(broken, { recursive: true });
+    await fs.writeFile(broken, kept);
+  }
+  const long = letter => letter.repeat(600 * 1024);
+  await say(long('a'));
+  await say(long('b'));
+  assert.ok((await task()).startsWith(`${TASK}\n\nName the file core.txt\n\naaa`));
+  // A later session of the same work item brings its own messages.
+  await fs.writeFile(file, JSON.stringify({ schemaVersion: 1, revision: 1, requests: [long('c'), 'Name it core.md'] }));
+  for (let time = 0; time < 2; time++) {
+    const words = await task();
+    assert.ok(words.startsWith(TASK) && words.endsWith('Name it core.md') && !words.includes('ccc'));
+  }
 
   // The file cannot be written. The message is still recorded, and it still decides the mode of a session.
   const sessionId = 'session-full';

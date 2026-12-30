@@ -565,10 +565,11 @@ enforces the order of the stages there, and it gives the reviewers their task it
 - AC-238.8: A failure in a step that a hook does besides its real work, such as archiving
   records, comparing the files or reading a session log, does not cost the agent the hook's
   message, and does not cost the user the record of what they wrote or the mode of the session.
+  Stored messages that cannot be read stop no review.
 - AC-238.9: A document is reviewed only after a commit. The message says below its title what the
   agent decided and why, and after a review it names each finding with its fix. Otherwise the
-  review is refused, with the text that is missing. Recorded test results need no commit. If the
-  user forbids commits, the agent gives this text to `prepare` as `changes`.
+  review is refused, with the text that is missing and with a way out that needs no forced push.
+  Recorded test results need no commit. If the user forbids commits, the agent gives this text to `prepare` as `changes`.
 
 ## Constraints and boundaries
 

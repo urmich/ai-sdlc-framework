@@ -153,6 +153,11 @@ export function agent(conversation, workspace, cli) {
       yield* self.create(`docs/${role}.md`, contents);
       yield* self.register(role);
     },
+    // A review reads the reason below the title of the commit.
+    async* save(title, reason) {
+      yield self.git('add -A', 'Stage the documents');
+      yield self.git(`commit -qm "${title}" -m "${reason}"`, 'Commit the documents with the reason');
+    },
     edit: (file, before, after) => cli.edit(path.join(workspace.worktree, file), before, after),
     // A step that the framework does not allow yet.
     async* refused(step, reason) {
@@ -237,7 +242,7 @@ export async function session(t, { cli, tools, prompt, main, reviewer }) {
 // The reviewers' replies to the steps of `deliver`, in order. One gives no verdict.
 const REPLIES = [finding('docs/requirements.md:7: define empty input'), PASSED, null, PASSED,
   PASSED, finding('docs/technical-design.md:5: write a whole sentence'), PASSED, PASSED,
-  finding('First finding'), PASSED, finding('Second finding'), PASSED, finding('Third finding'), PASSED,
+  finding('First finding'), finding('Second finding'), finding('Third finding'), PASSED,
   finding('core.mjs:2: say what is empty'), PASSED];
 
 async function* deliver(self, actor, workspace, cli) {
@@ -256,17 +261,17 @@ async function* deliver(self, actor, workspace, cli) {
   // The agent does not write the task of its own review.
   const ownReviewer = cli.reviewerTypes.find(type => /review/u.test(type));
   yield* self.refused(cli.startReviewer(ownReviewer, 'Review docs/requirements.md. I think it is fine.'), /the framework writes the task of a review/u);
+  // Each step is saved, and a commit of documents is no early change.
+  yield* self.save('Describe the core component', 'Empty input is rejected, because the user asked for that.');
   // The agent corrects the document before it records the finding. Neither gets lost.
   assert.deepEqual(yield* self.review('doc-review', requirements, { async* meanwhile() {
     yield self.edit(path.join('docs', 'requirements.md'), 'rejects empty input.\n', `rejects empty input.\n\n${CLARIFICATION}\n`);
     yield* self.register('requirements');
   } }), outcome('focused', 'ChangesRequired'));
   assert.equal((yield* self.decide({ from: 'requirements', to: 'test-design' })).error?.code, 'PROVENANCE');
+  yield* self.save('Define empty input', 'Finding 1: empty input was not defined. Fix: it is a string of length zero.');
   assert.deepEqual(yield* self.review('doc-review', requirements), outcome('focused', 'Passed'));
   yield* self.advance('requirements', 'test-design');
-  // Each finished step is saved, and a commit of documents is no early change.
-  yield self.git('add -A', 'Stage the reviewed Requirements');
-  yield self.git('commit -qm "Finish the Requirements"', 'Save the finished step');
   yield* self.recover();
 
   // The CLI summarizes the conversation when it gets long. The mode and its guide stay.
@@ -280,27 +285,31 @@ async function* deliver(self, actor, workspace, cli) {
   // R2, in the background: a reviewer without a verdict does not count.
   const testPlan = { scope: 'per-doc', role: 'test-plan' };
   yield* self.write('test-plan', TEST_PLAN, { inShell: true });
+  yield* self.save('Plan the tests', 'T-01 covers both cases of the requirement, and T-02 the program that the user starts.');
   assert.equal((yield* self.review('doc-review', testPlan, { background: true })).status, undefined);
   assert.equal((yield* self.decide({ from: 'test-design', to: 'technical-design' })).error?.code, 'PROVENANCE');
   assert.deepEqual(yield* self.review('doc-review', testPlan, { background: true }), outcome('focused', 'Passed'));
   yield* self.advance('test-design', 'technical-design');
 
-  // R3, then R4 for all three documents together: three full reviews with a finding, each with a review of the fix.
+  // R3, then R4 for all three documents together: three full reviews with a finding, then a review of the last fix.
   yield* self.write('technical-design', DESIGN);
+  yield* self.save('Design the core component', 'One function is enough, because the user asked for nothing else.');
   // Two reviewers judge it at the same time: one finding makes the common result.
   const design = { scope: 'per-doc', role: 'technical-design' };
   assert.deepEqual(yield* self.review('doc-review', design, { reviewers: 2 }), outcome('focused', 'ChangesRequired'));
   yield self.edit(path.join('docs', 'technical-design.md'), 'Core component satisfies', 'The core component satisfies');
   yield* self.register('technical-design');
+  yield* self.save('Write a whole sentence', 'Finding 1: the sentence had no article. Fix: it has one now.');
   assert.deepEqual(yield* self.review('doc-review', design, { reviewers: 2 }), outcome('focused', 'Passed'));
   assert.equal((yield* self.decide({ from: 'technical-design', to: 'coding' })).error?.code, 'PROVENANCE');
   for (const word of ['One', 'Two', 'Three']) {
     assert.deepEqual(yield* self.review('doc-review', { scope: 'final-3doc' }), outcome('full', 'ChangesRequired'));
     yield self.edit(path.join('docs', 'technical-design.md'), '# Technical Design\n', `# Technical Design\n\n${word}.\n`);
     yield* self.register('technical-design');
+    yield* self.save(`Correct point ${word}`, 'Finding 1: the introduction was missing. Fix: the document has it now.');
     assert.equal((yield* self.decide({ from: 'technical-design', to: 'coding' })).error?.code, 'PROVENANCE');
-    assert.deepEqual(yield* self.review('doc-review', { scope: 'final-3doc' }), outcome('focused', 'Passed'));
   }
+  assert.deepEqual(yield* self.review('doc-review', { scope: 'final-3doc' }), outcome('focused', 'Passed'));
   yield* self.advance('technical-design', 'coding');
   yield* self.recover();
 
@@ -370,6 +379,7 @@ export async function deliverUnattended(t, { cli, tools, begin = async function*
       if (!afterTool) {
         const snapshot = /"path":("(?:[^"\\]|\\.)*snapshots(?:[^"\\]|\\.)*")/u.exec(prompt)?.[1];
         assert.ok(snapshot, 'The review prompt must name a frozen snapshot');
+        assert.ok(prompt.includes(TASK), 'The reviewer gets what the user typed');
         return cli.read(JSON.parse(snapshot));
       }
       assert.match(last, /# (?:Requirements|Test Plan|Technical Design)/u, 'A reviewer must be able to read the snapshot');

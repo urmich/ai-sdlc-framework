@@ -32,7 +32,9 @@ export async function startScriptedModel({ launchPrompt, main, reviewer, protoco
       compactions++;
       return { text: `<summary>The user wrote: ${launchPrompt}</summary>` };
     }
-    const entry = { agent: prompt.includes(launchPrompt) ? 'main' : 'reviewer', last, messages: messages.length, step: null };
+    // A reviewer gets the words of the user too, below the header of its task.
+    const isMain = prompt.includes(launchPrompt) && !prompt.includes('[SDLC doc-review attempt: ');
+    const entry = { agent: isMain ? 'main' : 'reviewer', last, messages: messages.length, step: null };
     transcript.push(entry);
     if (entry.agent === 'reviewer') entry.step = await reviewer(conversation);
     else {

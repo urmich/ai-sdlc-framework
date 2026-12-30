@@ -495,7 +495,7 @@ branches in the same checkout must not inherit each other's phase or permissions
 | `runtime/work-items/<id>/records/` | Pending audit events, active authorization metadata, unresolved operation records, evidence references | Local and bounded; pruned by the rules in section 5 |
 | `runtime/pipeline-monitors/<run-key>.json` | Origin, provider/run identity, current monitor status, and optional work-item/cycle link | Supports user-reported runs without a development work item; retains pending completion notifications |
 | `runtime/sessions/<session-id>.json` | Bound work item/member, pending decision, orientation generation, input-receipt references | Per session, never shared as a single compaction flag |
-| `runtime/sessions/<session-id>/requests.json`, `runtime/work-items/<id>/requests.json` | The messages of the user as text, for the [reviewers of an unattended run](../auto-doc-review/technical-design.md#9-the-order-is-enforced) | Local, up to 1 MiB for each session, not redacted and not deleted automatically |
+| `runtime/sessions/<session-id>/requests.json`, `runtime/work-items/<id>/requests.json` | The messages of the user as text, for the [reviewers of an unattended run](../auto-doc-review/technical-design.md#9-the-order-is-enforced) | Local, up to 1 MiB for each file, not redacted and not deleted automatically |
 | `runtime/registry.json` | Discovery index from local repository/worktree bindings to candidate work items | Recoverable index; never authoritative permission |
 
 The manifest is not a state-history log. It changes when durable identity or

@@ -328,8 +328,10 @@ message is the only place in which the agent says what it decided and why, and i
 history of the project.
 
 - The newest message needs a text below its title. After findings the messages together have to
-  name each one by its number, `Finding 1: …`. The refusal says what is missing and that
-  `git commit --amend` corrects it.
+  name each one by its number, `Finding 1: …`. The numbers are read from the whole message, and
+  the reviewer gets at most the first 16,000 characters of each one. The refusal says what is
+  missing, and that `git commit --amend` corrects it, or a further commit if the last one is
+  already pushed.
 - A document that was there before the work and did not change needs no commit. Recorded
   test results need none either: `hasUncommittedText()` compares the Test Plan without them.
 - If the user forbids commits, `prepare` takes the text as `changes`.
@@ -536,7 +538,8 @@ returns the line `Review N. …`. The check before the tool call replaces the ar
 means of the agent CLI, by the task, the model and the effort, and writes `delivered-….json`. The hook after
 the call accepts the short line only with that record, and compares the stored task with the
 attempt as before. A task that the agent copied by hand has the header of a task, so it is
-replaced in the same way. The line tells a reviewer that gets it to answer `NOT DELIVERED`. The
+replaced in the same way, also with a mistake in the number of the attempt. Both hooks find the
+review with `calledReview()`, so its answer counts too. The line tells a reviewer that gets it to answer `NOT DELIVERED`. The
 attempt then stays open.
 
 **Several reviewers.** The verdict of each one is stored alone. The last one combines them:
@@ -555,7 +558,9 @@ the framework writes these too, also while a review runs.
 received in `runtime/sessions/<session>/requests.json`, next to the receipts. A message without
 credit is not stored, because the agent could have written it (AC-234.3).
 `prepare` copies them to `requests.json` of the work item, so that a later session, in which
-the user may only say "Resume", still knows the task. The text is complete and not redacted: a
+the user may only say "Resume", still knows the task. Neither file grows beyond the 1 MiB that can
+be read again: `addRequest()` leaves out a later message that does not fit. A file that cannot be
+read counts as empty, and one that cannot be written stops no review. The text is complete and not redacted: a
 rule that removes what looks like a password could remove a part of the task. It is not deleted
 automatically, and it stays in the home folder of the agent CLI, which keeps the same messages in
 its own session log.

@@ -11,7 +11,7 @@ import { invalidateCycleAssurance, invalidateEnvironmentAssurance, startCycle } 
 import { loadConfig } from './artifacts.mjs';
 import { resolveActionEnvironment } from './policy.mjs';
 import { matchHostInvocation } from './host-invocations.mjs';
-import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionStartContext, isAutonomousDocReviewActive,
+import { activeStartupGeneration, addRequest, applySessionStartupConfig, autonomousSessionStartContext, isAutonomousDocReviewActive,
   docReviewStartupIsCurrent, extractDocReviewAttemptId, failOpenDocReviewAttempt,
   markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, passesSessionModel,
   persistSessionGeneration, plannedReviewModel,
@@ -60,7 +60,7 @@ async function persistReceipt(store, input, captureProvenance) {
   // can be from the agent.
   if (input.source === 'userPromptSubmitted' && captureProvenance === 'supported-input-hook') {
     await aside(() => updateJson(sessionRequestsFile(store, input.sessionId), { schemaVersion: 1, revision: 0, requests: [] },
-      known => ({ ...known, requests: known.requests.includes(input.input) ? known.requests : [...known.requests, input.input] }), SESSION_LOCK));
+      known => ({ ...known, requests: addRequest(known.requests, input.input) }), SESSION_LOCK));
   }
   return receipt;
 }
