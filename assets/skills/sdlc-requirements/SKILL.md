@@ -23,6 +23,7 @@ Begin "Understood request" with what the user asked for, word for word in quotat
 and add each later message that changes it. In a document that exists already, do this for what
 the new work adds. Leave out secrets, personal data and how the work is delivered, for example
 the branch, and mark each cut with "…". Then say how you understood it.
+If the request names a ticket or another source, also say what that asks for: not every reader can open it.
 Give each in-scope requirement a stable FR ID, explicit desired outcome and
 observable AC conditions defining its own DoD. A general checklist is not a DoD.
 Write the IDs in exactly this form, because the framework refuses others: heading
