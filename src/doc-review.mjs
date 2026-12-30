@@ -1613,8 +1613,9 @@ export async function prepareDocReview(store, input) {
       // The context that the agent has too: the documents of the project, and what earlier reviews of this work item reported.
       const specificationPaths = new Set(tx.manifest.artifacts.map(item => item.path));
       const projectDocuments = (await Promise.all(tx.metadata.members.map(async member => {
-        const names = await git(member.root, ['ls-files', '--', '*.md']).catch(() => '');
-        return String(names?.stdout ?? names).split('\n').filter(name => name && !specificationPaths.has(name)).slice(0, 40).map(name => path.join(member.root, name));
+        // Without -z, Git writes a name with other than ASCII letters in quotes and as numbers.
+        const names = await git(member.root, ['ls-files', '-z', '--', '*.md'], { trim: false }).catch(() => '');
+        return names.split('\0').filter(name => name && !specificationPaths.has(name)).slice(0, 40).map(name => path.join(member.root, name));
       }))).flat();
       const earlierFindings = [];
       const reviewsBefore = new Map(tx.all().filter(record => record.type === 'doc-review' && record.state === 'finalized').map(record => [record.id, record]));

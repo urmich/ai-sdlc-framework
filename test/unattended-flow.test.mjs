@@ -483,6 +483,9 @@ test('T-270 a runtime test that the plan sets before the code review runs there'
   assert.match((await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction, /^All planned tests passed before the review\. Run no test again/u);
   const { records, checkpoint } = await f.store.load(f.workItemId);
   assert.equal(evaluateRuntimeValidation(records.find(record => record.id === checkpoint.validationCycleRef), records, f.clock).ready, true);
+  const report = await run(f, ['pr', 'runtime-report', '--work-item', f.workItemId], { repositoryId: 'primary',
+    attempt: { status: 'Completed', reason: 'Local: the program needs nothing else' }, cleanup: { status: 'NotNeeded' } });
+  assert.deepEqual([report.runtimeReady, report.testingStatus, report.cleanupStatus], [true, 'Passed', 'NotNeeded']);
 });
 
 test('T-270 the code reviewer learns which tests run later and which are not automated', async t => {
@@ -788,7 +791,9 @@ const keepsLessons = (task, kind) => {
 test('T-239 a specification changed during Coding is reviewed alone and with the others before the code review', async t => {
   const f = await worktreeFixture(t);
   await fs.writeFile(path.join(f.repo, 'README.md'), '# Core\n');
-  await f.runGit('add', 'README.md');
+  await fs.mkdir(path.join(f.repo, 'docs'), { recursive: true });
+  await fs.writeFile(path.join(f.repo, 'docs', 'Übersicht der Größen.md'), '# Sizes\n');
+  await f.runGit('add', 'README.md', 'docs');
   await f.runGit('commit', '-qm', 'Describe the project');
   await start(f);
   const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
@@ -813,7 +818,10 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   const first = await review('per-doc', 'requirements', ['Name the error for empty input']);
   assert.ok(first.task.includes(`"userRequest":${JSON.stringify(LAUNCH)}`));
   keepsLessons(first.task, 'requirements');
-  assert.match(first.task, /"projectDocuments":\[[^\]]*README\.md"/u);
+  const { projectDocuments } = JSON.parse(first.task.split('\n').find(line => line.startsWith('{')));
+  assert.deepEqual(projectDocuments.map(file => path.relative(f.repo, file)).sort(), ['README.md', path.join('docs', 'Übersicht der Größen.md')]);
+  // Whatever its name is, the reviewer can open it.
+  for (const file of projectDocuments) assert.match(await fs.readFile(file, 'utf8'), /^# /u);
   assert.match(first.task, /"commits":\["[^"]*Empty input is invalid, because the user named no default value/u);
   await register('requirements', `${REQUIREMENTS}\nEmpty input is an error.\n`);
   await commit('Name the error');

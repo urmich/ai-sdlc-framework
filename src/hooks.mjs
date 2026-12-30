@@ -56,9 +56,12 @@ async function persistReceipt(store, input, captureProvenance) {
     session.lastReceiptId = receipt.id;
     return session;
   }, SESSION_LOCK);
-  // The reviewer gets the user's own words, so they are kept next to the receipts of this session.
-  if (input.source === 'userPromptSubmitted') await updateJson(sessionRequestsFile(store, input.sessionId), { schemaVersion: 1, revision: 0, requests: [] },
-    async known => ({ ...known, requests: known.requests.includes(input.input) ? known.requests : [...known.requests, input.input] }));
+  // The reviewer gets the user's own words, so they are kept next to the receipts of this session. A text without credit
+  // can be from the agent.
+  if (input.source === 'userPromptSubmitted' && captureProvenance === 'supported-input-hook') {
+    await aside(() => updateJson(sessionRequestsFile(store, input.sessionId), { schemaVersion: 1, revision: 0, requests: [] },
+      known => ({ ...known, requests: known.requests.includes(input.input) ? known.requests : [...known.requests, input.input] }), SESSION_LOCK));
+  }
   return receipt;
 }
 

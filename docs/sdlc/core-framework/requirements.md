@@ -346,7 +346,10 @@ Only the user may approve advancement from one phase to the next.
 - AC-003.3: Technical Design -> Coding requires user approval.
 - AC-003.4: Agent-assessed readiness, a document commit or push, and successful
   tool execution do not substitute for user approval.
-- AC-003.5: Without approval, work remains in the current phase.
+- AC-003.5: Without approval, work remains in the current phase. This also holds for a small
+  fix, for documents that already cover the change, and if the user skips another stage. The
+  stage is then short, but no program or test file changes before the user has approved or
+  skipped the Requirements and the Test Plan for this change.
 - AC-003.6: Approval records identify the user's decision, the authorized
   transition, and the document revisions to which it applies. They are kept
   outside the approved documents, under FR-029, so an approved document needs no
@@ -570,7 +573,9 @@ before advancing.
 - AC-010.3: The requirements remain a draft until the user approves progression
   to Test Design.
 - AC-010.4: The requirements document and its per-requirement DoDs are available
-  for user review at their canonical, version-controlled location.
+  for user review at their canonical, version-controlled location. It quotes the request word for
+  word, so that a colleague or a session on another computer sees it too, without secrets,
+  personal data and delivery instructions. If the request names a ticket, it says what that asks for.
 - AC-010.5: For a new canonical document, the framework can register an exact
   planned repository locator before the file exists, create it under Requirements
   authority, and finalize its content digest afterward. Normal document creation
@@ -1112,8 +1117,9 @@ and the lightweight references needed to locate those records.
   operation, or applicable authority depends on them. Archival preserves
   recovery/history without allowing repeated results to exhaust active capacity.
   This also happens during a turn as soon as the active records fill half of their space,
-  because an unattended session can work for hours in one turn. A refusal for lack of space
-  names the command that archives finished records.
+  because an unattended session can work for hours in one turn. A command that adds such
+  records archives finished ones first. A refusal for lack of space names the command that
+  archives them.
 - AC-028.9: Pruning preserves any event still referenced by the current Review or
   another active dependency. A monotonic event-sequence high-water mark prevents
   sequence reuse after an older or highest-sequence event is archived.
@@ -1162,7 +1168,8 @@ affected documents and cleared once outdated.
   than loading the complete history into its context.
 - AC-029.4: Current phase status, approval references, and necessary execution
   evidence remain available. A commit or push is not proof of user approval or
-  successful test execution.
+  successful test execution. A commit line that names only the ID of an approval restores
+  nothing and is ignored. Any other damaged line is refused, and the message says what belongs there.
 - AC-029.5: Where relevant, messages reference affected requirements or work items
   and record important decisions, trade-offs, behavior changes, and limitations.
   Context is proportionate to the change; messages do not duplicate whole
@@ -1226,7 +1233,9 @@ action. The existence of saved documents alone does not satisfy this requirement
   did not change, also if other commands or sessions use it at the same time, or if a
   hook was stopped before it had checked the files. Results of DEV and STAGING are
   dropped then, because the stopped action may have changed them. A hook that cannot
-  check the files yet keeps the results and says so.
+  check the files yet keeps the results and says so. Every other command waits, for a limited
+  time, while a hook of another tool checks the files or holds the work item, instead of
+  refusing a correct step.
 - AC-030.12: A work item whose records are in another home or on another computer starts
   again at Requirements with `sdlc init`. The approvals and reviews in the Git history before
   that point do not count there, also after a recovery, and the result tells the user so. Its
@@ -1760,8 +1769,8 @@ allowing target-repository rules to remain authoritative.
   and absence of copied repository-specific technologies.
 - AC-043.10: Each job has a folder: `common.md` holds what applies in every session, and
   `manual.md` and `unattended.md` hold only what differs in that mode. A file exists only
-  if it has content, and no guide leads to a guide of the other mode. An agent may read more
-  if it needs to.
+  if it has content, and no guide leads to a guide of the other mode. The agent reads guides,
+  skills and command references only when their job begins. It may read more if it needs to.
 - AC-043.11: The framework names the guides that the mode and the stage need: at the start of
   an unattended session, in `sdlc resume`, and at each step to the next stage. The guides
   for publishing are named only after the code review has passed. The

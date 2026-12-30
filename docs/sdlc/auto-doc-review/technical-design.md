@@ -180,14 +180,16 @@ otherwise falls back to the session's own:
 | R4 All three documents | `final-3doc` | Technical Design | Coding |
 | R5 Code | `candidate-review` | Coding, after the local tests | Runtime test, then the draft |
 
-R1 to R4 also run during Coding, for a specification that changed there
+R4 also runs during Coding, for specifications that changed there
 ([section 4](#4-specification-changes-during-coding)).
 
 ### 3.2 One attempt
 
-1. **`prepare`** freezes the input, stores the reviewer's complete task, and returns the
-   number of the review with a short line. An earlier open attempt for the same scope
-   is superseded.
+1. **`prepare`** freezes the input, stores the reviewer's [complete task](#37-what-the-reviewer-knows),
+   and returns the number of the review with a short line. A document has to be
+   [committed](#38-commit-before-the-review) first. An earlier open attempt for the same scope
+   is superseded. Only the session that prepared an attempt can finish it. If that session has
+   ended, the next one prepares the review again, and `finalize` and the next action say so.
 2. **The agent starts the reviewer** as a sub-agent with that line, and the framework
    [puts the task in its place](#9-the-order-is-enforced). The
    `postToolUse` hook compares the prompt, reviewer, model and effort with the
@@ -229,27 +231,34 @@ stale.
 `reviewDispatchBreadth()` in `src/doc-review.mjs` decides what an attempt covers. The
 agent cannot ask for more or less.
 
-| Review | Full reviews for a work item | What completes it |
-|---|---|---|
-| R1 to R3 | 0 | A focused review without findings |
-| R4 | At most 3 | A full review without findings. After the third, also a focused one. |
-| R5 | 1, the first | A review without findings |
+| Review | Full reviews for a work item | After findings | What completes it |
+|---|---|---|---|
+| R1 to R3 | 0 | Focused | A focused review without findings |
+| R4 | At most 3 | Full, after the third focused | A full review without findings. After the third, also a focused one. |
+| R5 | 1, the first | Focused | A review without findings |
 
 - **Counter.** `reviewed` in `doc-reviews/sequences.json` keeps the last review of each
   scope and the IDs of its full reviews. Only an observed `Passed` or `ChangesRequired`
   counts. If the file is lost, the count is restored from the records and the archive.
   `earlierFullReviews` in an R4 record shows whether its focused pass may open Coding.
+- **Task of a focused review.** It checks that each finding is fixed, and then every change
+  since the last review and what it makes wrong anywhere. It reports a problem in an unchanged
+  part only if a change caused it.
 - **Input of a focused review.** For documents, `changes` lists each changed artifact with
   the snapshots before and after. Before the first review, the earlier version comes from
   the merge base with the default branch. For code, `reviewedRevisions` names the commits
   of the last review.
-- **Rating step.** `SPECIFICATION_RATING` and `CODE_RATING` are the last line of the prompt
-  of R1 to R4 and of the full R5.
+- **Rating step.** `RATING` is the last line of every task: the reviewer rates its review and
+  improves it before it answers. The rating itself is not part of the result.
 - **Open points.** If no full R4 confirmed the last state, `openSpecificationReview()` adds
   a line to the runtime section of the draft.
 
-The rejected alternative was a fresh full review after every clean focused one. A reviewer
-that reads everything again nearly always finds something new, so the work did not end.
+Rejected alternatives:
+
+- **A fresh full review after every clean focused one.** A reviewer that reads everything again
+  nearly always finds something new, so the work did not end.
+- **A focused R4 between two full ones.** It read the same three documents, and the full review
+  after it covered the same fixes again.
 
 Findings are kept between rounds, up to 64 findings and 16 KiB. Text that looks
 like a credential is replaced, and long entries are shortened. If any detail was
@@ -282,10 +291,53 @@ fields, several text blocks, or a background handle first and the result later.
   gives no credit, wherever it appears.
 - A late or repeated answer to an attempt that is no longer open changes nothing.
 
+### 3.7 What the reviewer knows
+
+In live runs the reviewers did not know what the agent knew, and their task did not say when
+something is no finding. Each fix then led to a new demand, and the reviews did not come to an
+end. `prepareDocReview()` therefore puts this into the task:
+
+| Input | Source | In |
+|---|---|---|
+| `userRequest` | The messages of the user, word for word ([section 9](#9-the-order-is-enforced)) | Every review |
+| `projectDocuments` | The paths of up to 40 Markdown files in each repository that are no document of this work. `git ls-files -z`, because without `-z` Git writes names with other than ASCII letters in quotes and as numbers | Every review |
+| `earlierFindings` | The findings of all earlier reviews of the work item. The reviewer must not demand the opposite | Every review |
+| `commits` | The messages of the commits since the last review of this scope, or since the work began | R1 to R4 |
+| `relatedSpecifications` | The paths of the other documents of the work item | R1 to R3 |
+| `causeOfChange` | The findings of the code review that led to the change of a document | R4 during Coding |
+
+- **What is no finding.** The task has these rules as fixed sentences: nothing beyond the
+  request, no mechanism for a rare case that destroys no data, no stricter test than its case
+  needs, and nothing about AI SDLC itself. The code reviewer also learns that the time at which a
+  test runs is no finding, and that one failure of a test is proof enough.
+- **A ticket.** The reviewers of the documents read a source that the request names. If they
+  cannot open it, they trust the document. The code reviewer does not get this sentence,
+  because the documents are its context.
+- **The simplest solution.** Until R1 and R3 have passed, their reviewer writes
+  `COMPARISON_OF_SOLUTIONS` into its result: the chosen solution, the simplest one that can do the
+  work, and which is better. It is a field of the result, because reviewers passed over the same
+  question when they did not have to answer it. After a pass it is not asked again, so finished
+  work is not repeated.
+- **Wording.** Each sentence was tested with live models. `test/session-lessons.mjs` lists them
+  with what went wrong without them, and with the eval that shows it.
+
+### 3.8 Commit before the review
+
+`commitsForReview()` refuses to prepare R1 to R4 until each reviewed document is committed. The
+message is the only place in which the agent says what it decided and why, and it stays in the
+history of the project.
+
+- The newest message needs a text below its title. After findings the messages together have to
+  name each one by its number, `Finding 1: …`. The refusal says what is missing and that
+  `git commit --amend` corrects it.
+- A document that was there before the work and did not change needs no commit. Recorded
+  test results need none either: `hasUncommittedText()` compares the Test Plan without them.
+- If the user forbids commits, `prepare` takes the text as `changes`.
+
 ## 4. Specification changes during Coding
 
 A small change of wording can change what the code must do, and its effect cannot be
-traced as in code. So a changed specification is reviewed again, alone and with the
+traced as in code. So a changed specification is reviewed again together with the
 others, however small the change is.
 
 `pendingSpecificationReview()` in `src/doc-review.mjs` decides what is missing:
@@ -294,18 +346,19 @@ others, however small the change is.
    those of the approval that covered each document.
 2. **Comparison.** Each registered document is compared by content, the Test Plan
    without its recorded results, and an image by its bytes.
-3. **Own review.** Each changed document needs its own pass, R1, R2 or R3.
-4. **R4** follows once all changed documents have passed. Its pass is the next
-   baseline.
-5. **R5** is refused until then. It then compares the approved with the current
-   text and reports removed or weakened requirements as blocking.
+3. **R4** is the only review. The agent makes all changes first, so one review covers them, and
+   no document is reviewed alone. The reviewer gets the approved and the current version and the
+   cause of the change. Its pass is the next baseline.
+4. **R5** is refused until then. It then compares the approved with the current
+   text and reports requirements that were removed or weakened without need as blocking.
 
 Work stays in Coding, and these passes approve no phase change. Test results that
 the framework writes into the Test Plan do not count as a change. Diagrams belong
 in the document text. A registered image is reviewed like any document.
 
 Rejected alternatives: returning to an earlier phase would discard the Coding
-authority and its evidence for every correction. Relying on R5 alone would check a
+authority and its evidence for every correction. A review of each changed document before R4
+read the same text twice. Relying on R5 alone would check a
 document only where the code touches it.
 
 ## 5. Approval from a review
@@ -394,8 +447,11 @@ separate host program could have recorded a pass.
    and location of STAGING tests from the configuration again. A run changes the kind of a test
    that was set apart only if it names the test.
 2. **Order.** The current cycle, plan and candidate must match, or the run is refused as
-   `STALE`. Unit tests run first, and the others wait until they pass. A test that needs the
-   reviewed application while it runs is set apart before the review.
+   `STALE`. Unit tests run first, and the others wait until they pass. A test of the running
+   program runs before the review too if it can. Only one that cannot, for example because it
+   needs a deployment, is set apart. If the plan has more than unit tests and
+   none is set apart, as `allTestsRanBeforeReview()` checks, the passed code review covers them all:
+   the runtime report is ready, and the next action says that nothing runs again.
 3. **Execution.** The platform shell runs the command from the root of the repository. A
    time limit or an interrupt stops the whole process tree. Output goes to a file, so a
    process that is left behind cannot hold the run open.
@@ -409,7 +465,8 @@ separate host program could have recorded a pass.
 
 A result shows only what the test chose to check. The code reviewer therefore checks the
 tests themselves. A Test Plan with a `Command` column works as before: tests with the same
-command share one run, and exit code 0 is a pass.
+command share one run, and exit code 0 is a pass. There `--kind` only chooses which of the
+commands run.
 
 Rejected alternatives: accepting a result from the agent would end the evidence
 rule. A file that lists the commands would be one more document to review. Reading the ID
@@ -423,8 +480,10 @@ R5 runs after the local tests of the current validation cycle pass.
 uncommitted, and the unchanged code, contracts and tests that they can affect. It is
 not a review of the whole repository.
 
-**Base.** The target is the bound pull request's target if there is one, and the
-known default branch otherwise. Local Git objects supply the commits. The framework
+**Base.** The target is the bound pull request's target if there is one. Otherwise
+`namedPullRequestBase()` reads `branch.<feature>.gh-merge-base` from the Git configuration, the
+setting that `gh pr create` uses too, for a user who wants another branch than the default one.
+Without it, the target is the known default branch. Local Git objects supply the commits. The framework
 never fetches, and never assumes the last commit as the base. If a target or
 repository identity is missing or contradictory, the review is blocked. A fork is
 identified by the provider's repository identity, not by its URL.
@@ -440,7 +499,9 @@ same text without its results. Both committed versions must also equal the revie
 an unreviewed text cannot enter through a commit. The cycle then keeps its digest and lists
 the first and later commits in `earlierRevisions`. `sameCandidateRevision()` uses that list
 for the review and for the runtime report. Anything that cannot be compared counts as a
-change.
+change. Before `candidate-review prepare`, `recheckCandidate()` compares the files itself,
+because the agent can commit and prepare the review in one tool call, and no hook runs between
+the two.
 Findings must be fixed in a new candidate. A new cycle on unchanged content does not
 clear them.
 
@@ -474,7 +535,8 @@ They act only if `isAutonomousDocReviewActive()` says that the session is unatte
 returns the line `Review N. …`. The check before the tool call replaces the arguments, with the
 means of the agent CLI, by the task, the model and the effort, and writes `delivered-….json`. The hook after
 the call accepts the short line only with that record, and compares the stored task with the
-attempt as before. The line tells a reviewer that gets it to answer `NOT DELIVERED`. The
+attempt as before. A task that the agent copied by hand has the header of a task, so it is
+replaced in the same way. The line tells a reviewer that gets it to answer `NOT DELIVERED`. The
 attempt then stays open.
 
 **Several reviewers.** The verdict of each one is stored alone. The last one combines them:
@@ -486,11 +548,22 @@ contradict the stored verdict and block the review.
 
 **Unchanged files.** `captureFiles()` stores the commit and the digest of each changed file at
 `prepare`. The hook compares them when a verdict arrives. `.sdlc` is left out, because the
-framework itself writes there.
+framework itself writes there. `planState()` compares a Test Plan without its results, because
+the framework writes these too, also while a review runs.
+
+**The user's words.** `persistReceipt()` stores each message that a hook of the agent CLI
+received in `runtime/sessions/<session>/requests.json`, next to the receipts. A message without
+credit is not stored, because the agent could have written it (AC-234.3).
+`prepare` copies them to `requests.json` of the work item, so that a later session, in which
+the user may only say "Resume", still knows the task. The text is complete and not redacted: a
+rule that removes what looks like a password could remove a part of the task. It is not deleted
+automatically, and it stays in the home folder of the agent CLI, which keeps the same messages in
+its own session log.
 
 **Steps beside the real work of a hook** run in `aside()`: archiving finished records, the
-comparison for early changes and the look into the session log. An error there ends only that
-step. A later hook, `prepare` or the end of the turn does it again.
+comparison for early changes, the look into the session log and storing the user's words for the
+reviewers. An error there ends only that step. A later hook, `prepare` or the end of the turn
+does the first two again.
 
 **A failing check refuses nothing.** The settings of the hooks stay the same in every mode, and
 a check that stops all tools on a failure would stop ordinary sessions too. The comparison
@@ -498,8 +571,9 @@ afterwards and the delivery record find what such a failure lets through.
 
 ## 10. Runtime test and cleanup
 
-After R5 the agent tests the running candidate, locally if that equals the remote
-environment, and otherwise in a hybrid or remote way (AC-225.5). It chooses target and
+The agent tests the running candidate, locally if that equals the remote
+environment, and otherwise in a hybrid or remote way (AC-225.5). A local or hybrid test runs
+before R5 with the other local tests. Only a deployment runs after R5. The agent chooses target and
 scenario from the repository's instructions or the task, and checks access and
 permission before it sets anything up.
 
@@ -507,9 +581,9 @@ permission before it sets anything up.
 is the agent's work and stands in the installed guide, not in code. The same applies to
 the question whether a local test equals a remote one, which depends on the middleware
 on both sides. A local and a hybrid test are a local case, because the candidate runs on
-this computer. The Test Plan gets a `DEV` case only if the candidate must be deployed. A
-local case then runs before it, so that its recorded result is committed before the
-deployment. Both are one attempt with one report. Deployment is direct from the agent's
+this computer. A test is set apart as `DEV` only if the candidate must be deployed. If a local
+case also needs the reviewed file, it runs before the deployment, so that its recorded result is
+committed first. Both are one attempt with one report. Deployment is direct from the agent's
 computer, so its own access limits what a run can reach. A pipeline would run with other
 rights.
 
@@ -523,7 +597,8 @@ another attempt.
    cleanup `Unverified`. An interrupted run therefore leaves a record of what may
    still exist.
 2. **The test** counts only if it started after the code review passed and used the
-   exact file or deployment under test.
+   exact file or deployment under test. If every planned test passed before the review, no
+   further test is needed, and the report names the way and its reason.
 3. **Cleanup** removes only what the test created, and runs after success and
    failure. The report keeps the test result and the cleanup result apart.
 4. **The outcome** replaces the preparation it names in `cleanup.settles`.
@@ -588,29 +663,34 @@ guidance stays short.
 | FR-223 | 2.4 | T-221, T-229, T-240, T-262 |
 | FR-224 | 3, 5 | T-222, T-223, T-224, T-225, T-228, T-229, T-240, T-262 |
 | FR-225 | 2, 11, 12 | T-226, T-227, T-228, T-229, T-237, T-238, T-240, T-242 |
-| FR-226 | 3.5 | T-226, T-230, T-273 |
+| FR-226 | 3.5, 3.7, 9 | T-226, T-230, T-239, T-261, T-272, T-273 |
 | FR-227 | 8 | T-228, T-230, T-233, T-237, T-239, T-240 |
-| FR-228 | 10, 11 | T-226, T-230, T-231, T-232 |
+| FR-228 | 7, 10, 11 | T-226, T-230, T-231, T-232, T-270 |
 | FR-229 | 3.4, 4 | T-233, T-237, T-239, T-261 |
 | FR-230 | 6 | T-234, T-235, T-236, T-242 |
 | FR-231 | installed instructions | T-226 |
 | FR-232 | 7 | T-226, T-240, T-241, T-269, T-270 |
-| FR-238 | 9 | T-240, T-271, T-272, T-273 |
+| FR-238 | 3.8, 9 | T-237, T-239, T-240, T-271, T-272, T-273 |
+
+T-275 to T-279 of [Claude Code support](../claude-code-support/test-plan.md) check the sentences
+for the agent and the reviewers, and what they do with a live model.
 
 ## 14. Operation
 
 - Node.js 22 or later and Git. No runtime packages.
 - Every state change runs under the store's file locks. A lock conflict, invalid
   input or stale state returns a named error and changes nothing.
-- A command gives up on a busy lock after a quarter of a second, because it can be
-  repeated. A hook waits longer, because it sees its event only once, and a sub-agent's
-  hooks run at the same time as those of the agent that started it: up to two seconds,
-  for the session file three. A hook after a tool waits up to 20 seconds for the records.
+- A command and a hook after a tool wait up to 20 seconds for the records of the work item.
   Another hook holds them while it calls Git many times, which takes seconds on a slow
-  computer. The time limit of these hooks, 60 seconds, leaves room for the waits. Without
-  them, the verdict of a reviewer would be lost, and the review would have to be repeated.
+  computer. The time limit of these hooks, 60 seconds, leaves room for the wait. Without
+  it, the verdict of a reviewer would be lost, and the review would have to be repeated.
+  Every other hook waits up to two seconds, and up to three for the session file.
+- A command also waits up to 20 seconds, without the lock, for the hook of another tool that is
+  still checking the files (`whenRechecked()`). Until then passed tests and reviews do not count,
+  and a correct step would be refused. `resume` does not wait, because it does this check itself.
 - Reading needs no lock. If another process replaces a file at that moment, the records
   are read again, up to four times. Otherwise a hook would take this for a changed
   candidate, start a new validation cycle and lose the verdict in the same way.
-- Prompts, document text and logs are not copied into session state or audit
-  events. They hold digests, short summaries and redacted findings.
+- Document text and logs are not copied into session state, and audit events hold no
+  message of the user either. They hold digests, short summaries and redacted findings. Only
+  [the user's words](#9-the-order-is-enforced) are stored in full, in files of their own.

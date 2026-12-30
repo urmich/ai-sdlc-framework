@@ -230,8 +230,9 @@ run and an agent complete it.
   - **Never** production or an environment of unclear purpose, and no new accounts or
     cloud resources. A prompt or repository that forbids the deployment is respected. A
     STAGING environment in `.sdlc/config.json` keeps its own rules.
-  - **Order and authority.** The deployment follows the local tests and a passing
-    candidate review. It is bound to the launch prompt, and recorded as DEV whatever the
+  - **Order and authority.** A local or hybrid test runs before the code review, like every
+    other local test, and is not repeated after it. Only a deployment follows the local tests
+    and a passing candidate review. It is bound to the launch prompt, and recorded as DEV whatever the
     name of the environment. A delegated decision does not authorize it.
   - **Shared environments.** The agent changes no data of others and no structure of a
     shared database. It removes only what the test created. It does not
@@ -269,6 +270,24 @@ a code reviewer for everything.
 - AC-226.2: The reviewer must be able to read the exact input and to run without a user.
   Choosing one installs or enables nothing and widens no access. If none can run, the
   review is reported as blocked.
+- AC-226.3: The reviewer knows what the agent knows. Its task has the messages of the user word
+  for word, also those from an earlier session of the work item, the messages of the reviewed
+  commits, the paths of the project's documents, whatever characters their names have, and the
+  findings of earlier reviews. The reviewer of one document also gets the paths of the other
+  documents of the work item. Only a message that a hook of the agent CLI received counts as one
+  of the user, not a text that the agent hands to the framework.
+- AC-226.4: The task says what a finding is: something that keeps the user from getting what
+  they asked for, also when something fails. These are none: a demand beyond the request, a rare
+  case that destroys no data and that a document names as a limit, a test that could be
+  stricter although it performs its case, the time at which a test runs, the opposite of an
+  earlier finding, and the settings and records of the framework itself.
+- AC-226.5: If the request names a ticket or another source, the reviewers of the documents read
+  it, and what it asks for is part of the request. If they cannot open it, they trust the
+  document. That is neither a finding nor a reason for `Blocked`.
+- AC-226.6: Until the Requirements and the Technical Design have passed, their reviewer compares
+  the chosen solution with the simplest one that can do the work, and writes the comparison into
+  its result. Correctness decides first, then how much there is to build and to maintain. If the
+  simpler one is better, this is the first finding.
 
 ## FR-227: Review the code independently
 
@@ -279,8 +298,9 @@ After the local checks pass, a reviewer other than the author reviews each candi
 - AC-227.1: The review covers the changed code and tests since the merge base with the
   target branch, including uncommitted changes, and the unchanged code, contracts and
   tests that they can affect. It does not cover the whole repository. The target comes
-  from the bound pull request if there is one, otherwise from the known default
-  branch. Both are verified locally. An unknown, contradictory or merely cached target
+  from the bound pull request if there is one, then from the branch that
+  `git config branch.<feature>.gh-merge-base` names for the pull request, otherwise from the
+  known default branch. Each is verified locally. An unknown, contradictory or merely cached target
   blocks the review. A remote that is a folder, or any other address at which no hosting
   service can be verified, does not. A fork may use the same branch name as its target. After findings
   the agent fixes the code, repeats the local tests, unit tests first, and follows
@@ -292,9 +312,11 @@ After the local checks pass, a reviewer other than the author reviews each candi
   is created, and the pass is no approval by the Git provider.
 - AC-227.3: Candidate Review also compares any registered specification whose
   definition differs from the approved snapshot, after that change passed the
-  reviews in AC-229.4. Give the reviewer the approved and current snapshots,
-  and direct it to report removed or weakened requirements, unexplained changes,
-  new contradictions and code that does not match the current text as blocking.
+  review in AC-229.4. Give the reviewer the approved and current snapshots,
+  and direct it to report requirements, conditions or tests that were removed or weakened
+  without need, new contradictions and code that does not match the current text as blocking.
+  The reviewer of the changed documents also gets the findings that caused the change, so it
+  asks for no reason.
   Recorded test results are not a change of
   definition. A corrected specification can resolve a candidate finding without
   a code change; registering identical content again cannot.
@@ -320,7 +342,8 @@ available. The authorized draft follows even if that is not possible.
   cannot.
 - AC-228.2: Sign-off states that a pull request is ready for a person to merge. It needs
   a current code review and a passing runtime test of the same candidate, besides the
-  local and provider checks. The pull request must have the reviewed source repository,
+  local and provider checks. If every planned test ran and passed before the review, and not
+  only unit tests, they are this runtime test, and nothing runs again after it. The pull request must have the reviewed source repository,
   branch and commit and the reviewed target. Another fork does not inherit the review.
   Missing access, a failure or old evidence blocks sign-off and is reported. Sign-off
   is not an approval, a merge or a deployment.
@@ -329,7 +352,7 @@ available. The authorized draft follows even if that is not possible.
   code review and a new runtime test. A defect of the candidate that a test finds is
   fixed before the draft, and next actions say so.
 - AC-228.4: After the local tests and the code review pass, the agent attempts the
-  runtime test and then creates or updates the authorized draft. A test that is
+  runtime tests that are left and then creates or updates the authorized draft. A test that is
   blocked, or fails for a reason outside the candidate, does not hold the draft. The
   draft says so prominently. A failed local test does hold it. The report belongs to
   the exact candidate and its code review. An existing draft is reused only with
@@ -353,14 +376,15 @@ covers.
 **Definition of Done**
 
 - AC-229.1: Each document alone gets only focused reviews. The first covers what was
-  created, changed or deleted in it and what depends on that. Each further one covers
-  the last fixes and what they touch, until a review has no findings.
+  created, changed or deleted in it and what depends on that. Each further one checks that
+  every finding is fixed, and then every change since the last review and what it makes wrong
+  anywhere, until a review has no findings.
 - AC-229.2: The review of all three documents is a full one, at most three times for each
-  work item. After findings, a focused review covers the fixes, and then the next full
-  review follows. A full review without findings ends this early. After the third, the
-  work goes on as soon as a focused review of its fixes has no findings. A document that
-  changes later gets only focused reviews. The draft then says that the last full review
-  had findings, or that the documents changed after it.
+  work item. After findings, the agent fixes them, and the next review is again a full one that
+  knows the earlier findings. A full review without findings ends this early. After the third,
+  the work goes on as soon as a focused review of its fixes has no findings, and a change after
+  that gets only focused reviews. The draft then says that the last full review had findings, or
+  that the documents changed after it.
 - AC-229.3: The record tells focused from complete reviews. A review counts only if the
   reviewer received exactly the prepared prompt and read the frozen input. Findings
   are kept for the next round, with credentials removed and long entries shortened. If
@@ -368,17 +392,15 @@ covers.
   interrupted result, a new cycle or a recovery never clears open findings.
 - AC-229.4: The blast radius of a changed sentence, table or diagram cannot be
   traced reliably. In unattended mode, when the definition of a registered
-  specification changes during Coding for any reason, however small, require an
-  observed per-document pass for each changed role and then an observed
-  holistic pass over all three roles, both on the current content. AC-229.1 and
-  AC-229.2 say what these reviews cover. Refuse
-  candidate Review until then, and name the missing review in the next action.
+  specification changes during Coding for any reason, however small, require one
+  observed holistic pass over all three roles on the current content. The agent makes all
+  changes first, and no document is reviewed alone. AC-229.2 says what this review covers.
+  Refuse candidate Review until then, and name the missing review in the next action.
   Findings of the holistic review may be fixed in any of the documents and return
-  to the holistic review. Measure the next change from the content that review
-  passed. Restoring the last reviewed content needs no further review, and an
-  unchanged document cannot be reviewed again. Work stays in Coding. Test results
-  that the framework records in a Test Plan neither require nor invalidate these
-  reviews.
+  to it. Measure the next change from the content that review
+  passed. Restoring the last reviewed content needs no further review. Work stays in
+  Coding. Test results that the framework records in a Test Plan neither require nor
+  invalidate this review.
 - AC-229.5: Changes to diagrams must be reviewed like other specification
   content. In unattended mode, guide the agent to write diagrams in the document
   text and to create no image files for specifications. An existing image that
@@ -387,11 +409,12 @@ covers.
   Direct specification reviewers to report an unregistered one as blocking.
 - AC-229.6: The code gets one extensive review: what was created, changed or deleted,
   everything that depends on it and the user flows that run through it, not the whole
-  code base. After it there are only focused reviews of the fixes and what they touch,
-  without a limit of rounds. One without findings completes the review.
-- AC-229.7: Every document review and the extensive code review end with a request to the
-  reviewer to rate its own review, to close the gaps and to return one final list. This
-  adds no round. Wherever a guide or prompt says blast radius, it names at least callers,
+  code base. After it there are only focused reviews of every change since the last one and
+  what it makes wrong anywhere, without a limit of rounds. One without findings completes the
+  review. If a test fails only sometimes, one failure is proof enough, and the reviewer neither
+  repeats the test nor searches for the cause.
+- AC-229.7: Every review ends with a request to the reviewer to rate this review from 1 to 10
+  and to improve it until it gets 10 before it answers. This adds no round. Wherever a guide or prompt says blast radius, it names at least callers,
   callees, configuration, code that shares the same data, files or settings, and the user
   flows that run through them.
 - AC-229.8: A focused review gets the earlier and the current version of each changed
@@ -486,9 +509,9 @@ needs no separate trusted host and no result comes from the agent.
   test, which must be unchanged after the run. That evidence satisfies the runtime
   report of FR-228.
 - AC-232.6: The code reviewer is told to check that each implemented test proves the
-  expected outcome of the Test Plan and fails when the behavior is wrong. The task also
-  names each test that runs only after the review, and each one that is not automated with
-  what was done and seen.
+  expected outcome of the Test Plan. A test that performs its case and checks this outcome is
+  good enough (AC-226.4). The task also names each test that runs only after the review, and
+  each one that is not automated with what was done and seen.
 - AC-232.7: A test that cannot be automated is recorded with what was done and what was
   seen. This is refused for a test whose result came from a command on the same candidate.
   As soon as a command gives its result, the test counts as automated, and the code reviewer
@@ -498,7 +521,8 @@ needs no separate trusted host and no result comes from the agent.
   there, the answer says to leave it out of the command.
 - AC-232.8: A Test Plan of the old form, which names a command for each test, keeps its rule:
   the framework runs exactly these commands, the caller cannot supply one, and the exit
-  code decides.
+  code decides. The caller can choose with `--kind` which of these tests run. A test of the
+  running program that this plan sets before the code review needs no file under test.
 
 ## FR-238: Enforce the order of an unattended run
 
@@ -528,17 +552,23 @@ enforces the order of the stages there, and it gives the reviewers their task it
   stops. It does not begin the next stage.
 - AC-238.5: The agent starts a review with its number only. The framework puts the complete
   task from its records in the place of this text, with the planned model and effort, and
-  keeps a record of that. A reviewer that did not get the task says so, does not count, and
-  can be started again for the same review. A review with a task that the agent wrote is
-  refused.
+  keeps a record of that. It also does this if the agent copied the task by hand. A reviewer
+  that did not get the task says so, does not count, and can be started again for the same
+  review. A review with a task that the agent wrote is refused. If a session ends during a
+  review, the next one prepares the review again, and a message says so.
 - AC-238.6: Up to four reviewers can judge one review. All of them check the same version.
   Their findings form one list, and the review passes only if every one passes. It counts as
   one review. The first answer of each reviewer counts. Starting it again is refused with the
   names of those that have not answered, and a second answer changes nothing.
-- AC-238.7: If a project file changes while a review runs, its result does not count.
+- AC-238.7: If a project file changes while a review runs, its result does not count. The
+  results that the framework writes into a Test Plan are no such change.
 - AC-238.8: A failure in a step that a hook does besides its real work, such as archiving
   records, comparing the files or reading a session log, does not cost the agent the hook's
-  message, and does not cost the user the record of what they wrote.
+  message, and does not cost the user the record of what they wrote or the mode of the session.
+- AC-238.9: A document is reviewed only after a commit. The message says below its title what the
+  agent decided and why, and after a review it names each finding with its fix. Otherwise the
+  review is refused, with the text that is missing. Recorded test results need no commit. If the
+  user forbids commits, the agent gives this text to `prepare` as `changes`.
 
 ## Constraints and boundaries
 
@@ -550,9 +580,12 @@ enforces the order of the stages there, and it gives the reviewers their task it
   configure the agent CLI or widen its permissions. The framework cannot tell whether a
   person or another agent started the session, and its records do not defend against an
   agent that may write any file.
-- **No artificial iteration cap:** Per-document and final 3-document review
-  loops continue until feedback is settled (`Passed`), using a dedicated review
-  subagent.
+- **No artificial iteration cap:** Only the number of full reviews is limited (AC-229.2). The
+  reviews go on until one passes, and the agent never approves its own work instead.
+- **Stored messages:** The framework keeps the messages of a session as text in its home
+  folder, for the reviewers (AC-226.3). The user documentation says where, and that nothing in
+  them is redacted or deleted automatically. They never go into a commit, an audit event or a
+  published report by themselves.
 - **Trust boundary:** Delegated document-review approval applies strictly to
   the three specification-phase transitions into Coding and never fabricates
   human approval receipts or external permissions.
@@ -567,6 +600,9 @@ enforces the order of the stages there, and it gives the reviewers their task it
 - User decision (2026-12-28), after a run in which the agent wrote code before the design and
   reviewed it with a task of its own: the framework enforces the order in unattended mode. In
   every other session the user can change it at any time.
+- User request (2026-12-30), after live tests in which reviews found something new each time and
+  did not come to an end: take over the fixes for unattended reviews and for refusals that
+  stopped correct work, with their tests.
 - User decision (2026-12-23): unattended mode applies to one session, not to all
   sessions of a user. Code decides it from the first message, not the agent or the
   model. The same command must hold for other agent CLIs and custom harnesses.

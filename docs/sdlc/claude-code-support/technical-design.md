@@ -211,12 +211,31 @@ A new Claude Code version can change a hook without notice. The pinned version i
 in a pull request, which then shows what changed. `doctor` names the version that was
 tested.
 
+### Evals
+
+A script that plays the model shows that the CLI and the framework work together. It cannot
+show whether a changed sentence makes a real agent or reviewer work worse. The evals in `evals/`
+can, for every supported CLI:
+
+- `evals/evals.mjs` holds the tasks and what must be true afterwards, `evals/run.mjs` starts the
+  real CLI in a fresh copy of an example project, and `evals/judge.mjs` decides from the files, the
+  Git history and the answer, without a model.
+- `evals/baseline.json` holds the accepted runs. More reviews, time or cost than 1.5 times the
+  highest accepted number, twice, counts as worse.
+- `test/session-lessons.mjs` connects each sentence that a real session needed with its eval. T-275
+  and T-239 fail if such a sentence is gone, without a model.
+- T-276 judges saved good and bad answers, so the evals themselves are tested in CI.
+
+They need a signed-in CLI and cost money, so CI does not run them, and they are not in the npm
+package. The [Test Plan](test-plan.md#evals) says when to run them and keeps the results.
+
 ## 9. Traceability
 
 | Requirement | Design | Tests |
 |---|---|---|
 | FR-233 | 1, 1.1, 2.1 | T-243, T-248, T-249, T-251, T-254, T-260 |
-| FR-234 | 3 | T-244, T-248, T-251, T-253, T-254, T-255, T-258, T-259 |
-| FR-235 | 4, 5 | T-245, T-246, T-248, T-251, T-252, T-254, T-256 |
-| FR-236 | 1.1, 6, 7 | T-247, T-248, T-253, T-257 |
+| FR-234 | 3 | T-244, T-248, T-251, T-253, T-254, T-255, T-258, T-259, T-278 |
+| FR-235 | 4, 5 | T-245, T-246, T-248, T-251, T-252, T-254, T-256, T-276, T-279 |
+| FR-236 | 1.1, 6, 7 | T-247, T-248, T-253, T-257, T-275 |
 | FR-237 | 1, 1.1, 6, 7 | T-243, T-247, T-250, T-253, T-257, T-260 |
+| [FR-226, FR-229 and FR-238](../auto-doc-review/requirements.md) with a live model | 8 | T-275, T-276, T-277, T-279 |

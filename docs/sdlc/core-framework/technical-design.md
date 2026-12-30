@@ -495,6 +495,7 @@ branches in the same checkout must not inherit each other's phase or permissions
 | `runtime/work-items/<id>/records/` | Pending audit events, active authorization metadata, unresolved operation records, evidence references | Local and bounded; pruned by the rules in section 5 |
 | `runtime/pipeline-monitors/<run-key>.json` | Origin, provider/run identity, current monitor status, and optional work-item/cycle link | Supports user-reported runs without a development work item; retains pending completion notifications |
 | `runtime/sessions/<session-id>.json` | Bound work item/member, pending decision, orientation generation, input-receipt references | Per session, never shared as a single compaction flag |
+| `runtime/sessions/<session-id>/requests.json`, `runtime/work-items/<id>/requests.json` | The messages of the user as text, for the [reviewers of an unattended run](../auto-doc-review/technical-design.md#9-the-order-is-enforced) | Local, up to 1 MiB for each session, not redacted and not deleted automatically |
 | `runtime/registry.json` | Discovery index from local repository/worktree bindings to candidate work items | Recoverable index; never authoritative permission |
 
 The manifest is not a state-history log. It changes when durable identity or
@@ -674,7 +675,8 @@ Dead-owner recovery requires confirmed owner termination on the same host and
 an unchanged ownership token, serialized by a recovery lock. Missing or
 unverifiable ownership causes a reported conflict and explicit recovery rather
 than an automatic deletion. Lock waits are bounded; a busy gate reports a
-temporary denial instead of waiting for a hook timeout.
+temporary denial instead of waiting for a hook timeout. A command waits up to 20 seconds for the
+lock, and as long, without holding it, for the hook of another tool that still checks the files.
 
 Under the lock, re-read the expected revision, validate the requested transition,
 and apply the update. A stale revision causes recomputation or a bounded retry,
@@ -711,14 +713,15 @@ limited to 1.5 KiB. Snapshot-bearing pending decisions and events are limited to
 64 KiB; operations and ordinary records remain limited to 4 KiB. The active
 local working set is limited to 256 KiB per work item.
 There may be at most 20 unresolved operations and 20 active blockers.
-Input receipts contain metadata and hashes, not copies of user conversations.
+Input receipts contain metadata and hashes, not copies of user conversations. The messages
+themselves are stored apart, in `requests.json`, and never enter the active set or the context.
 Standalone monitor records have the same 4 KiB per-record limit. Session context
 loads a compact summary and relevant run references, not every monitored run.
 
 Limits are checked before an action becomes effective. No silent truncation,
 implicit scope reduction, or dropping of recovery-critical records is permitted.
-Eligible records are pruned at the end of a turn, and after a tool call once the active records
-fill half of their space. On overflow, report the remaining capacity problem and the command
+Eligible records are pruned at the end of a turn, and after a tool call or before a command that
+adds records (`makeRoom()`) once the active records fill half of their space. On overflow, report the remaining capacity problem and the command
 that prunes before starting more work. A status summary names omitted detail and a targeted
 lookup rather than cutting a sentence that contains an approval condition.
 
@@ -885,7 +888,9 @@ SDLC-Applied: <event ID and digest>
 An `SDLC-Event` contains all reconstruction fields listed above, including scope
 and lifetime, not merely a rule number and a sentence. The human-readable commit
 body explains what changed and why. Audit payloads are size-checked, never
-silently shortened. Source text is not copied into Git.
+silently shortened. Source text is not copied into Git. Agents sometimes write only the ID of the
+event after `SDLC-Event:`. Such a line is ignored, because it restores nothing. Refusing it would
+block the work item for good, since the commit cannot always be changed.
 
 After a successful commit, `sdlc audit record` reads it and verifies the exact
 event IDs, digests, work-item identity, and applied references before recording
@@ -2174,7 +2179,8 @@ recovery of in-flight operation state.
 
 Use allowlisted structured fields, safe summaries, content digests, and authorized
 references. The CLI does not request credentials or embed whole user prompts,
-incident bodies, or raw logs into state or Git events. Local runtime files use
+incident bodies, or raw logs into records or Git events. The only copy of the user's messages is
+`requests.json` (section 4.2). It stays on this computer. Local runtime files use
 restrictive permissions where supported by the platform.
 
 Secret-pattern detection is a secondary diagnostic, not proof content is safe.
