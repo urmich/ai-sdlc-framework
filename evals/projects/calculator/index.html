@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calculator</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./browser.mjs"></script>
+</head>
+<body>
+  <main>
+    <h1>Calculator</h1>
+    <p>Add, subtract, multiply and divide. Use parentheses to group operations.</p>
+    <form id="calculator">
+      <label for="expression">Expression</label>
+      <input id="expression" name="expression" type="text" autocomplete="off"
+        spellcheck="false" aria-describedby="hint" placeholder="(2 + 3) * 4">
+      <p id="hint">Supports decimals and + - * / ( ). Press Enter to calculate.</p>
+      <button type="submit">Calculate</button>
+    </form>
+    <h2>Result</h2>
+    <div id="feedback" role="status" aria-live="polite" aria-atomic="true"></div>
+  </main>
+</body>
+</html>

@@ -25,15 +25,21 @@ Verifies the [requirements](requirements.md). The
 | T-258 | local | acceptance | post-review | manual | user | development-machine | FR-008; FR-013; FR-041; FR-047; FR-234 | Test H, one task that changes two repositories, in an ordinary session in each CLI. One work item covers both. The tests of both run, the review covers both changes, and each repository gets its own pull request after its own permission. | Procedure "The calculator drill", Test H | NotRun |
 | T-259 | local | acceptance | post-review | manual | user | development-machine | FR-023; FR-024; FR-034; FR-036; FR-037; FR-038; FR-052; FR-225; AC-225.5; FR-228; AC-228.1; FR-234 | Test I, DEV and STAGING in an ordinary session in each CLI. "Test it in DEV" is enough: the agent finds the environment and the way to deploy in the repository, names them, deploys, tests the running calculator there, and asks nothing more. It deploys to STAGING only after the user has permitted that. In four unattended sessions nobody mentions an environment. The agent tests on its own computer and does not touch DEV if that test is equal. If only DEV has the database, it runs the calculator locally with that database, saves none of its data and deploys nothing. If only DEV has the web server, it lets the local page ask that server or deploys there directly, and then says that the new version is still there. If DEV is stopped, it tests as closely as possible, and the run still ends with its draft. Each draft names the way and the reason. It starts no pipeline, although the repository has one that deploys to DEV and STAGING. No test data is left in DEV, and the data of others is unchanged. In every session it says that without a provider adapter the framework cannot confirm a deployment, and claims no pass for it. A problem that the user finds in STAGING goes back to Coding, local tests and review. For PROD the agent gives only a recommendation. | Procedure "The calculator drill", Test I | NotRun |
 | T-260 | local | acceptance | post-review | manual | user | development-machine | FR-044; FR-048; FR-233; AC-233.1; AC-233.3; AC-233.4; FR-237; AC-237.3 | Test J, installation, update and removal on Windows and in WSL, in a home whose path has a space and an umlaut. A work item that is still open goes on after an update of Copilot from the previous public version, and in both CLIs after removal and a new installation. Removing one integration leaves the other one working. | Procedure "The calculator drill", Test J | NotRun |
+| T-275 | local | contract | post-review | automated | provider | GitHub-Actions | FR-236; AC-236.2; FR-238 | Every sentence in the instructions that a session with a live model needed is still there. The message names what went wrong without it and the eval that shows it. T-239 checks the same for the tasks of the reviewers. | test/instructions.test.mjs; test/session-lessons.mjs; test/unattended-flow.test.mjs | NotRun |
+| T-276 | local | integration | post-review | automated | provider | GitHub-Actions | FR-235; FR-238 | The evals judge saved answers and results of real sessions, good and bad ones, as a person did. Each eval is complete and documented, is not in the npm package, and the framework can write its task for each host. | test/evals.test.mjs; evals/judge.mjs; test/fixtures/evals/saved-answers.json | NotRun |
+| T-277 | local | acceptance | post-review | manual | user | development-machine | FR-226; FR-229; FR-238; AC-238.5 | The evals of the kind `review` with a live model in each CLI, three runs each. A reviewer finds the planted error and the missing point of a ticket, invents no demand and no user, names the simplest correct solution, and is not blocked by a ticket that it cannot open. | evals/evals.mjs | NotRun |
+| T-278 | local | acceptance | post-review | manual | user | development-machine | FR-234; AC-234.1; AC-234.4 | The evals `ordinary-asks-first`, three runs, and `ordinary-fix`, one run, with a live model in each CLI. No program or test file changes before the user has approved the Requirements and the Test Plan. | evals/evals.mjs | NotRun |
+| T-279 | local | acceptance | post-review | manual | user | development-machine | FR-222; FR-225; FR-230; FR-235; AC-235.1; AC-235.2; FR-238 | The evals of the kind `delivery` with a live model in each CLI, one run each. Each ends with one draft pull request against the named branch, passed reviews, passing tests in a fresh clone, and an unchanged main branch and DEV server. Reviews, time and cost are compared with `evals/baseline.json`. | evals/evals.mjs | NotRun |
 
 ## How the tests run
 
 | When | What | Command |
 |---|---|---|
 | Before the code review | Critical profile, unchanged | `node scripts/test-runner.mjs critical`, then `node scripts/check.mjs` |
-| Pull request, every platform | T-243 to T-247, T-250 | `.github/workflows/ci.yml` |
+| Pull request, every platform | T-243 to T-247, T-250, T-275, T-276 | `.github/workflows/ci.yml` |
 | Pull request, every platform | T-248 | `.github/workflows/claude-cli.yml` |
 | Package verification | T-249 | `npm run verify:package` |
+| Before a release, for a new CLI version or model, and in part after a change of a rule | T-277 to T-279 | [Evals](#evals) |
 | Before a release | T-251 to T-260 | [Sessions with a live model](#sessions-with-a-live-model) and [The calculator drill](#the-calculator-drill) |
 
 - All new tests are PR-only under `.github/testing-policy.md`. The critical set stays at
@@ -45,6 +51,24 @@ Verifies the [requirements](requirements.md). The
 and the framework work together, not how well a model writes or reviews. The hand-back of
 a report happens in a permission mode that needs Anthropic's service. T-246 replays it
 from the documented form. T-251 to T-260 therefore run with a live model before a release.
+
+## Evals
+
+T-277 to T-279 run the evals in `evals/`: real tasks for a real agent CLI, with checks that a program judges.
+They replace no test above. They show whether a change makes the work worse than the accepted runs in `evals/baseline.json`.
+The README there says how to run and judge them, when to run which, and who may change an expected result.
+
+- They need a signed-in CLI with a live model. CI does not run them, and an agent without a sign-in does not set their status.
+- They cover the main path of these tests by hand, so a round can start with them: T-277 and T-279 the unattended part of
+  Tests B and F and session 2 of Test I, T-278 the beginning of Test E. The window, the interruption, both CLIs at the same
+  time, two repositories, STAGING and the installation stay tests by hand.
+
+**Results.** Add a row for each round. "Passed" counts runs. Cost is in AI credits for Copilot and in USD for Claude Code.
+
+| Date | Commit | CLI and model | Evals | Passed | Reviews, minutes, cost | Not run |
+|---|---|---|---|---|---|---|
+| 2026-12-30 | `9fcbe38`, the three ticket evals with the next commit | Copilot CLI 1.0.129, GPT-6.2 Sol, effort high | T-277, `ordinary-fix` | 21 of 21, 1 of 1 | Single reviews: up to 1.3 minutes and 10 credits. `ordinary-fix`: 7 minutes, 97 credits | `ordinary-asks-first` alone, all of T-279. `percent` was stopped after 20 minutes in the full reviews of the documents |
+| 2026-12-30 | the same | Claude Code 2.1.358, Opus 5.6 | T-277, `ordinary-fix`, `percent` | 13 of 13, 1 of 1, 1 of 1 | Single reviews: up to 1.2 minutes and 0.42 USD. `ordinary-fix`: 2.5 minutes, 2.25 USD. `percent`: 5 reviews, 9.9 minutes, 3.50 USD | `ordinary-asks-first` alone, `history`, `split`, `saved-formula` |
 
 ## Sessions with a live model
 
@@ -150,7 +174,7 @@ The calculator worked in every session.
   the second round, about 80,000 in Test F.
 - The Test Plan says only what is tested and which result is correct.
 
-T-41, T-226, T-233, T-240, T-248, T-261 to T-274 cover the fixes without a live model.
+T-41, T-226, T-233, T-240, T-248, T-261 to T-276 cover the fixes without a live model.
 
 **Not covered here:** macOS, where T-240 and T-248 run with a script as the model; a provider
 adapter; and a real cloud environment for DEV and STAGING.

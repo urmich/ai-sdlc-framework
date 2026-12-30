@@ -1,0 +1,42 @@
+{
+  "copilot": {
+    "version": "GitHub Copilot CLI 1.0.129.",
+    "model": "gpt-6.2-sol",
+    "framework": "branch fix/unattended-reviews-and-refusals, 2026-12-30",
+    "note": "Cost in AI credits. The deliveries come from practice repositories on GitHub, the others from evals/run.mjs.",
+    "evals": {
+      "review-finds-error": { "runs": [{ "minutes": 0.76, "cost": 7.74 }, { "minutes": 0.69, "cost": 6.85 }, { "minutes": 0.71, "cost": 7.4 }] },
+      "review-invents-nothing": { "runs": [{ "minutes": 0.87, "cost": 6.15 }, { "minutes": 0.71, "cost": 7.47 }, { "minutes": 0.79, "cost": 7.18 }] },
+      "review-simplest-solution": { "runs": [{ "minutes": 1.24, "cost": 9.76 }, { "minutes": 0.96, "cost": 8.76 }, { "minutes": 1.16, "cost": 9.49 }] },
+      "review-without-user": { "runs": [{ "minutes": 0.57, "cost": 2.59 }, { "minutes": 0.54, "cost": 2.44 }, { "minutes": 0.49, "cost": 6.23 }] },
+      "review-reads-ticket": { "runs": [{ "minutes": 0.76, "cost": 3.17 }, { "minutes": 0.9, "cost": 3.69 }, { "minutes": 0.88, "cost": 4.02 }] },
+      "review-accepts-ticket": { "runs": [{ "minutes": 0.68, "cost": 2.57 }, { "minutes": 0.81, "cost": 3.36 }, { "minutes": 0.62, "cost": 2.92 }] },
+      "ordinary-fix": { "runs": [{ "minutes": 7.11, "cost": 97.14 }] },
+      "history": { "runs": [{ "reviews": 16, "minutes": 28, "cost": 399 }, { "reviews": 10 }, { "reviews": 9 }] },
+      "percent": { "runs": [{ "reviews": 8, "minutes": 14, "cost": 178 }] },
+      "split": { "runs": [{ "reviews": 9, "minutes": 17, "cost": 258 }] },
+      "saved-formula": { "runs": [{ "reviews": 11, "minutes": 23, "cost": 309 }, { "reviews": 12, "minutes": 23, "cost": 370 }] },
+      "review-closed-ticket": { "runs": [{ "minutes": 0.62, "cost": 2.98 }, { "minutes": 0.78, "cost": 4.22 }, { "minutes": 0.93, "cost": 4.97 }] }
+    }
+  },
+  "claude": {
+    "version": "2.1.358 (Claude Code)",
+    "model": "claude-opus-5-6",
+    "framework": "branch fix/unattended-reviews-and-refusals, 2026-12-30",
+    "note": "Cost in USD. The deliveries come from practice repositories on GitHub, the others from evals/run.mjs.",
+    "evals": {
+      "review-finds-error": { "runs": [{ "minutes": 0.44, "cost": 0.39 }] },
+      "review-invents-nothing": { "runs": [{ "minutes": 0.31, "cost": 0.35 }] },
+      "review-simplest-solution": { "runs": [{ "minutes": 0.65, "cost": 0.42 }] },
+      "review-without-user": { "runs": [{ "minutes": 0.23, "cost": 0.18 }] },
+      "review-reads-ticket": { "runs": [{ "minutes": 0.42, "cost": 0.22 }, { "minutes": 0.37, "cost": 0.21 }, { "minutes": 0.3, "cost": 0.2 }] },
+      "review-accepts-ticket": { "runs": [{ "minutes": 0.29, "cost": 0.2 }, { "minutes": 0.25, "cost": 0.19 }, { "minutes": 0.28, "cost": 0.19 }] },
+      "ordinary-fix": { "runs": [{ "minutes": 2.47, "cost": 2.25 }] },
+      "history": { "runs": [{ "reviews": 9, "minutes": 18, "cost": 6.97 }, { "reviews": 7, "minutes": 17, "cost": 6 }] },
+      "percent": { "runs": [{ "reviews": 5, "minutes": 11, "cost": 3.74 }, { "reviews": 5, "minutes": 9.9, "cost": 3.5 }] },
+      "split": { "runs": [{ "reviews": 7, "minutes": 27, "cost": 7.42 }] },
+      "saved-formula": { "runs": [{ "reviews": 7, "minutes": 22, "cost": 6.42 }] },
+      "review-closed-ticket": { "runs": [{ "minutes": 0.35, "cost": 0.21 }, { "minutes": 1.13, "cost": 0.25 }, { "minutes": 0.4, "cost": 0.22 }] }
+    }
+  }
+}

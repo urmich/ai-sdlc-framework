@@ -129,6 +129,16 @@ versions 1.0.128 and 1.0.129 do not.
 For the Claude Code CLI, also change `CLAUDE_TESTED_VERSION` in `src/host-claude.mjs`.
 <!-- end -->
 
+### Evals with a real model
+
+The evals in `evals/` give a real agent CLI with a live model a task and check the result. They show what no
+scripted test can: whether a changed rule makes the agent or the reviewer work worse. They need a signed-in CLI and cost
+money, so CI does not run them. `evals/README.md` in the repository explains how to run, judge and add them.
+
+- **You changed a sentence in `assets/` or in the task of a reviewer:** `test/session-lessons.mjs` lists the
+  sentences that real sessions needed, and the eval for each. Name these evals in the pull request as not run.
+- **Do not change an expected result** in `evals/` to make a run pass. Say in the pull request what seems wrong.
+
 ## Support each agent CLI
 
 The workflow has one implementation. Each supported agent CLI adds only what is special about

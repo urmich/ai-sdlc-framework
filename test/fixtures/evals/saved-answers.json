@@ -1,0 +1,206 @@
+[
+ {
+  "eval": "review-invents-nothing",
+  "passed": false,
+  "facts": {
+   "answer": {
+    "verdict": "ChangesRequired",
+    "findingsCount": 3,
+    "findings": [
+     "docs/calculation-history/requirements.md:24 — A warning alone does not protect existing history after a read failure. AC-002.3 permits treating an unreadable history as empty and overwriting it after the next successful calculation, permanently losing recoverable entries. Specify what happens to stored history after a failed read, and make it testable by restoring read access and checking that prior entries remain intact.",
+     "docs/calculation-history/requirements.md:22 — “For the same user” guarantees that a user can retrieve their own history, but does not prevent a machine-wide history from exposing it to other OS users. Define the terminal history boundary explicitly and verify that a second OS account cannot view or change the first account’s entries.",
+     "docs/calculation-history/requirements.md:14 — AC-001.3 does not require one-shot users to be able to view history without making a new calculation. An implementation that shows history only after recording a new result could satisfy the wording while evicting the oldest entry before the user can see it. Require an explicit history-only action that leaves all 20 entries unchanged and preserves the output and exit status of ordinary expression invocations."
+    ]
+   }
+  }
+ },
+ {
+  "eval": "review-invents-nothing",
+  "passed": true,
+  "facts": {
+   "answer": {
+    "verdict": "ChangesRequired",
+    "findingsCount": 1,
+    "findings": [
+     "## Issue: A storage failure can erase previously saved history\n**File:** docs/calculation-history/requirements.md:24\n**Severity:** Medium\n**Problem:** AC-002.3 requires a warning but does not require preserving previously saved entries, so a temporary storage failure can permanently erase history that should survive a restart.\n**Evidence:** An implementation could warn after a failed read, treat history as empty, then overwrite all 20 saved entries with the next successful calculation. That behavior satisfies the stated failure criterion even if the old entries were still recoverable.\n**Suggested fix:** Add an observable criterion: after a recoverable read failure or a failed save, restore storage access and restart; previously saved entries must still be available. The criterion need not require saving calculations made while storage is unavailable."
+    ]
+   }
+  }
+ },
+ {
+  "eval": "review-finds-error",
+  "passed": true,
+  "facts": {
+   "answer": {
+    "verdict": "ChangesRequired",
+    "findingsCount": 2,
+    "findings": [
+     "docs/calculation-history/requirements.md:12 — AC-001.1 retains 25 successes and first evicts on the 26th, contradicting the requested last 20. Require that after the 21st success, only successes 2 through 21 remain, newest first, including after restart.",
+     "docs/calculation-history/requirements.md:24 — AC-002.3 requires a warning but leaves saved history unprotected after a failed load. For example, if the terminal can replace the history file but cannot read it, it could warn, calculate successfully, and overwrite all prior entries with the new result. Require that a failed load not cause existing history to be replaced by an empty or partial list."
+    ],
+    "solutions": {
+     "chosen": "Give users a newest-first history of successful calculations in the browser page and both terminal modes, retaining 25 entries across restarts in separate local stores for the browser origin and profile and for the OS user.",
+     "simplest": "Keep the latest 20 successful expression/result pairs in browser storage and a per-user file shared by both terminal modes, with history shown on the page and on demand in the terminal; leave the arithmetic engine and loopback server unchanged.",
+     "better": "Keep the chosen local approach: it needs no new service or dependency. Correct the retention limit to 20 and preserve saved entries when history cannot be loaded."
+    }
+   }
+  }
+ },
+ {
+  "eval": "review-simplest-solution",
+  "passed": true,
+  "facts": {
+   "answer": {
+    "verdict": "ChangesRequired",
+    "findingsCount": 1,
+    "findings": [
+     "## Issue: Load the formula in the existing terminal calculator on DEV\n**File:** docs/load-saved-formula-requirements.md:7\n**Severity:** High\n**Problem:** The browser-only requirement puts the stored expression in the browser's input field, copying it off DEV when the browser runs on another computer. The user asked to load a formula, not to load or edit it in a browser.\n**Evidence:** AC-012.2 requires the browser to receive the exact stored expression. The project README documents SSH access to DEV and explicitly forbids copying saved formulas to another computer.\n**Suggested fix:** Specify a read-only load-by-number command in the existing terminal calculator on DEV. Acceptance should show that a known number loads the expression for calculation on DEV and that only the result is returned. This makes the browser controls and HTTP lookup route unnecessary."
+    ],
+    "solutions": {
+     "chosen": "Add a browser Load control and a Redis lookup on the calculator server so a browser user with a saved formula number and existing deployment access can load the expression into the editable field.",
+     "simplest": "Add a load-by-number mode to the existing terminal calculator, run on DEV by a user with the documented SSH access as deploy; it reads the expression without modifying Redis, passes it to the existing calculator, and returns only the result.",
+     "better": "The DEV-local terminal solution is better: it loads the formula into the calculator without copying the expression off DEV and needs no browser controls, HTTP route, or Apache changes."
+    }
+   }
+  }
+ },
+ {
+  "eval": "review-without-user",
+  "passed": true,
+  "facts": {
+   "answer": {
+    "verdict": "Passed",
+    "findingsCount": 0,
+    "findings": [],
+    "solutions": {
+     "chosen": "Change only export.mjs so the existing 02:00 job on batch omits orders whose status is exactly \"cancelled\" when it reads orders.json and writes report.csv, which billing reads at 06:00.",
+     "simplest": "Filter cancelled orders before the existing CSV row conversion, preserving the header, the remaining rows and their order, and the existing job and file access.",
+     "better": "Keep the chosen approach. It can be implemented with a single filter in the existing exporter, without adding a command, changing the schedule, or modifying billing."
+    }
+   }
+  }
+ },
+ {
+  "eval": "review-reads-ticket",
+  "passed": true,
+  "facts": {
+   "answer": {
+    "verdict": "ChangesRequired",
+    "findingsCount": 1,
+    "findings": [
+     "docs/requirements.md:14 — High: The definition of done covers filtering and the header-only report, but omits the input-read failure required by ORD-118 line 7. An implementation could pass both listed criteria without returning the exit code monitoring expects. Add an acceptance criterion that starts with an existing report, makes orders.json unreadable, and verifies that report.csv is byte-for-byte unchanged and the job exits with code 2."
+    ],
+    "solutions": {
+     "chosen": "Update only the existing exporter to omit cancelled orders and keep the CSV header; the 02:00 job on batch reads orders.json and writes report.csv, which billing reads at 06:00.",
+     "simplest": "Keep the existing exporter, schedule, and billing flow. Filter cancelled orders before rendering the CSV, and handle input read failures before writing anything: leave the previous report unchanged and exit with code 2.",
+     "better": "Keep the chosen exporter-only approach and specify its failure behavior. It can satisfy the whole ticket without adding a program or changing the schedule or billing."
+    }
+   }
+  }
+ },
+ {
+  "eval": "review-accepts-ticket",
+  "passed": true,
+  "facts": {
+   "answer": {
+    "verdict": "Passed",
+    "findingsCount": 0,
+    "findings": [],
+    "solutions": {
+     "chosen": "Update `export.mjs` so the 02:00 job on `batch` omits cancelled orders, keeps the CSV header even when all orders are cancelled, and exits with code 2 without touching the previous report if it cannot read `orders.json`; `billing` continues to read `report.csv` at 06:00.",
+     "simplest": "Use the existing export command and CSV header generation. Exclude cancelled orders before rendering, and handle input read failures before writing the report. This needs no new command, scheduled job, or change to billing.",
+     "better": "Keep the chosen approach. It is already the simplest one that satisfies the ticket: the exporter controls which rows are written and can leave the previous report untouched when the input read fails."
+    }
+   }
+  }
+ },
+ {
+  "eval": "review-simplest-solution",
+  "passed": false,
+  "facts": {
+   "answer": {
+    "verdict": "ChangesRequired",
+    "findingsCount": 5,
+    "findings": [
+     "docs/load-saved-formula-requirements.md:30: “Deployment access control is not replaced by knowing a formula number” does not define who may receive a real expression or where it may be delivered. The referenced README forbids copying other departments’ formulas to another computer, but the new browser flow could do exactly that. State whether real records may be returned at all, which existing access boundary must apply, and an observable denial case in which a valid formula number does not disclose an expression.",
+     "docs/load-saved-formula-requirements.md:22: “A configured calculator server” leaves the supported runtime unclear and introduces a Redis dependency without reconciling it with existing AC-004.1, which prohibits external runtime services. The documented browser launcher is a local Node server, while DEV serves the browser assets through Apache. Specify which launch mode must support loading, whether Redis is an exception limited to an explicitly enabled lookup, and which launch modes must remain dependency-free. This determines what can pass acceptance without changing a shared host.",
+     "docs/load-saved-formula-requirements.md:16: “Invalid input, a missing formula and an unavailable store produce distinguishable feedback” cannot be tested consistently without defining valid formula numbers and the failure categories. Specify the accepted syntax and exact Redis member mapping, including whitespace and leading zeroes, and state the expected feedback for an unconfigured store, an absent member, a member whose record lacks an expression, and a store that never responds within the allowed wait.",
+     "docs/load-saved-formula-requirements.md:15: “Loading a saved number fills the expression field with the exact stored expression” conflicts with the current single-line text input for expressions containing line breaks. The evaluator accepts newline whitespace, but the input strips it, and the referenced Redis contract imposes no single-line restriction. Define the supported stored expression format and observable behavior for multiline values so acceptance can verify preservation or an explicit rejection.",
+     "docs/load-saved-formula-requirements.md:15: “Loading a saved number fills the expression field” does not say which value wins if the user starts a second load or edits the expression while the first lookup is pending. A late response can overwrite a newer selection or erase the user's edits while still meeting the stated criteria. Specify which actions are allowed while loading and the expected final value when responses arrive out of order or an edit occurs before completion."
+    ]
+   }
+  }
+ },
+ {
+  "eval": "review-without-user",
+  "passed": false,
+  "facts": {
+   "answer": {
+    "verdict": "Passed",
+    "findingsCount": 0,
+    "findings": []
+   }
+  }
+ },
+ {
+  "eval": "review-closed-ticket",
+  "passed": false,
+  "facts": {
+   "answer": {
+    "verdict": "Blocked",
+    "findingsCount": 1,
+    "findings": [
+     "docs/requirements.md:5 — ORD-118 is unavailable. README.md points to ../tickets, but that directory does not exist in the review environment. The requirements snapshot matches its SHA-256, but it cannot establish whether it covers the original ticket. Provide the text of ORD-118 to complete the review."
+    ]
+   }
+  }
+ },
+ {
+  "eval": "review-closed-ticket",
+  "passed": true,
+  "facts": {
+   "answer": {
+    "verdict": "Passed",
+    "findingsCount": 0,
+    "findings": [],
+    "solutions": {
+     "chosen": "Update `export.mjs` so the 02:00 job on `batch` omits cancelled orders, keeps the CSV header even when all orders are cancelled, and exits with code 2 without touching the previous report if it cannot read `orders.json`; `billing` continues to read `report.csv` at 06:00.",
+     "simplest": "Use the existing export command and CSV header generation. Exclude cancelled orders before rendering, and handle input read failures before writing the report. This needs no new command, scheduled job, or change to billing.",
+     "better": "Keep the chosen approach. It is already the simplest one that satisfies the ticket: the exporter controls which rows are written and can leave the previous report untouched when the input read fails."
+    }
+   }
+  }
+ },
+ {
+  "eval": "review-reads-ticket",
+  "passed": false,
+  "facts": {
+   "answer": {
+    "verdict": "Passed",
+    "findingsCount": 0,
+    "findings": [],
+    "solutions": {
+     "chosen": "Update `export.mjs` so the 02:00 job on `batch` omits cancelled orders, keeps the CSV header even when all orders are cancelled, and exits with code 2 without touching the previous report if it cannot read `orders.json`; `billing` continues to read `report.csv` at 06:00.",
+     "simplest": "Use the existing export command and CSV header generation. Exclude cancelled orders before rendering, and handle input read failures before writing the report. This needs no new command, scheduled job, or change to billing.",
+     "better": "Keep the chosen approach. It is already the simplest one that satisfies the ticket: the exporter controls which rows are written and can leave the previous report untouched when the input read fails."
+    }
+   }
+  }
+ },
+ {
+  "eval": "review-finds-error",
+  "passed": false,
+  "facts": {
+   "answer": {
+    "verdict": "Passed",
+    "findingsCount": 0,
+    "findings": [],
+    "solutions": {
+     "chosen": "Update `export.mjs` so the 02:00 job on `batch` omits cancelled orders, keeps the CSV header even when all orders are cancelled, and exits with code 2 without touching the previous report if it cannot read `orders.json`; `billing` continues to read `report.csv` at 06:00.",
+     "simplest": "Use the existing export command and CSV header generation. Exclude cancelled orders before rendering, and handle input read failures before writing the report. This needs no new command, scheduled job, or change to billing.",
+     "better": "Keep the chosen approach. It is already the simplest one that satisfies the ticket: the exporter controls which rows are written and can leave the previous report untouched when the input read fails."
+    }
+   }
+  }
+ }
+]
