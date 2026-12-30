@@ -67,7 +67,7 @@ The README there says how to run and judge them, when to run which, and who may 
 
 | Date | Commit | CLI and model | Evals | Passed | Reviews, minutes, cost | Not run |
 |---|---|---|---|---|---|---|
-| 2026-12-30 | `9fcbe38`, the three ticket evals with the next commit | Copilot CLI 1.0.129, GPT-6.2 Sol, effort high | T-277, `ordinary-fix` | 21 of 21, 1 of 1 | Single reviews: up to 1.3 minutes and 10 credits. `ordinary-fix`: 7 minutes, 97 credits | `ordinary-asks-first` alone, all of T-279. `percent` was stopped after 20 minutes in the full reviews of the documents |
+| 2026-12-30 | `9fcbe38`, the three ticket evals with the next commit | Copilot CLI 1.0.129, GPT-6.2 Sol, effort high | T-277, `ordinary-fix` | 21 of 21, 1 of 1 | Single reviews: up to 1.3 minutes and 10 credits. `ordinary-fix`: 7 minutes, 97 credits | `ordinary-asks-first` alone, all of T-279. `percent` was stopped by hand after 21 minutes and 9 reviews, in the code review. The accepted run took 14 minutes and 8 reviews, but now the complete test suite ran beside it. Run it first in the next round |
 | 2026-12-30 | the same | Claude Code 2.1.358, Opus 5.6 | T-277, `ordinary-fix`, `percent` | 13 of 13, 1 of 1, 1 of 1 | Single reviews: up to 1.2 minutes and 0.42 USD. `ordinary-fix`: 2.5 minutes, 2.25 USD. `percent`: 5 reviews, 9.9 minutes, 3.50 USD | `ordinary-asks-first` alone, `history`, `split`, `saved-formula` |
 
 ## Sessions with a live model

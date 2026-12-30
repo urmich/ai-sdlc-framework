@@ -23,7 +23,7 @@
     "version": "2.1.358 (Claude Code)",
     "model": "claude-opus-5-6",
     "framework": "branch fix/unattended-reviews-and-refusals, 2026-12-30",
-    "note": "Cost in USD. The deliveries come from practice repositories on GitHub, the others from evals/run.mjs.",
+    "note": "Cost in USD. The deliveries come from practice repositories on GitHub, except the second run of percent. That one and the others come from evals/run.mjs.",
     "evals": {
       "review-finds-error": { "runs": [{ "minutes": 0.44, "cost": 0.39 }] },
       "review-invents-nothing": { "runs": [{ "minutes": 0.31, "cost": 0.35 }] },
