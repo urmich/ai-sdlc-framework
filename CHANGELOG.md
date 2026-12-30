@@ -10,17 +10,19 @@ in progress is kept and continues in its phase.
 - **An unattended run finds out by itself where to test the running code.** It tests on your
   computer if that uses the same middleware as your remote environment, for example with Docker
   Compose. Otherwise it uses only the missing part, such as the database, from a development, test
-  or staging environment. Only if that is not possible either, it deploys the reviewed code there,
-  directly and without a pipeline. The new version then stays deployed. If nothing can run, it goes
+  or staging environment. These tests run before the code review and are not repeated after it. Only
+  if none of this is possible, it deploys the reviewed code there, directly and without a pipeline.
+  The new version then stays deployed. If nothing can run, it goes
   on and the draft says so. It never deploys to production. Until now you had to name the
   environment. To prevent a deployment, write `Do not deploy anywhere.` See
   [How the running code is tested](docs/usage/unattended.md#how-the-running-code-is-tested).
 
 - **The reviews of an unattended run come to an end.** Each document and the code get focused
-  reviews, which cover only what changed and what it touches. All three documents together get at
-  most three full reviews, and the code gets one extensive review. Until now a full review followed
-  every clean focused one and nearly always found something new. The draft says what no full review
-  has confirmed. See [What is reviewed, and when](docs/usage/unattended.md#what-is-reviewed-and-when).
+  reviews, which cover only what changed and what it affects. All three documents together get at
+  most three full reviews, one after the other, and the code gets one extensive review. Until now a
+  full review followed every clean focused one and nearly always found something new. Documents that
+  change during Coding get one review together, after all changes. The draft says what no full review
+  has confirmed, and what you still have to decide. See [What is reviewed, and when](docs/usage/unattended.md#what-is-reviewed-and-when).
 - **The Test Plan says only what is tested.** It names the behavior, edge cases, boundaries and
   expected results, and no longer the command, level or environment of each test. You and the
   reviewers check less, and a change of the test tool needs no new review. The agent decides how a
@@ -35,6 +37,22 @@ in progress is kept and continues in its phase.
   of its own work, and sometimes wrote one of its own. Now it writes only the number of the review.
   Up to four reviewers can judge the same version, for example one more for security. If a file
   changes while a review runs, the result does not count.
+- **The reviewers know what you asked for.** They get your messages word for word, the reasons for
+  each change, the documents of your project and the earlier findings. They report only what keeps you
+  from getting what you asked for, and demand nothing beyond it. For this, the framework now stores
+  the messages of each session as text in the home folder of your agent CLI. It stores them as you
+  type them, sends them nowhere and does not delete them after some time. See
+  [Your messages](docs/usage/README.md#your-messages).
+- **Each document is committed before its review,** if you allow commits. The commit message says
+  what the agent decided and why, and how it fixed each finding.
+- **The reviewers compare the solution with the simplest one that is correct.** They do so for the
+  Requirements and the Technical Design, until each has passed. If a simpler solution does the same
+  work, that is the first finding. If the chosen solution cannot work, the agent chooses another one.
+- **The Requirements quote your request word for word,** without secrets and personal data. So a
+  colleague or a session on another computer can see it too.
+- **The agent and the reviewers read the ticket that your task names,** if this computer can open it,
+  and the Requirements say what it asks for. A ticket that a reviewer cannot open no longer blocks
+  the work.
 - **An unattended run saves each finished step.** After each passed review the agent commits if
   you allow commits, and pushes the branch if you allow a push. A new session can go on from there. If the reviews do not
   come to an end or the budget is nearly used, it stops with a commit and the open findings instead
@@ -43,8 +61,8 @@ in progress is kept and continues in its phase.
   coding, testing and reviewing, and for each mode. The framework names the ones that the current
   stage needs. The text that every session and every reviewer loads is about two thirds shorter,
   and the installed command reference has a file for each topic.
-- **Reviewers check their own work.** Each review of a document and the extensive code review end
-  with a request to rate the review, close its gaps and return one final list.
+- **Reviewers check their own work.** Each review ends with a request to rate the review from 1 to
+  10 and to improve it until it is a 10. Only then the reviewer answers.
 
 <!-- for claude -->
 ### Added
@@ -77,6 +95,23 @@ in progress is kept and continues in its phase.
   at once what was different.
 - `sdlc resume` made passed tests invalid if another command ran at the same moment. They now stay
   as long as no file changes. It also waits for the other command instead of failing at once.
+- A passed review could be refused and lost if the agent ran a command while another of its tools
+  was still running. Commands now wait up to 20 seconds, until the files are checked again.
+- A review was refused if the agent committed and asked for the review in one step, and a running
+  review ended when the framework wrote test results into the Test Plan. Both now work.
+- A new session could not go on with a review that a stopped session had left open. It now reviews
+  the same files again.
+- Some refusals stopped the agent or made it repeat its work: records that were full, a command that
+  did not know `--input-json`, and a runtime test before the code review without `--artifact`. All
+  three now work, and a message about a text that is too long names the limit.
+- If the pull request goes to another branch than the default one, the code review compared with the
+  wrong branch and reported its differences. Now it compares with the branch that you name. See
+  [Describe the task](docs/usage/unattended.md#describe-the-task).
+- In a session in which you approve each step, the agent often fixed a small defect without asking,
+  because the documents already covered it. It now asks for both approvals, also for a small fix.
+- A commit message with only the ID of an event in its `SDLC-Event:` line stopped `sdlc resume` and
+  other commands with "Malformed audit event JSON". Such a line is now ignored. For any other broken
+  line the message says what belongs there.
 - "Skip the Technical Design" could be recorded in a form without effect, and later records were
   then refused. The framework now refuses such a form at once and names the right one.
 - The agent tried again and again to record your permission for a push or a pull request, although

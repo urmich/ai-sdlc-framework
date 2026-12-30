@@ -321,7 +321,7 @@ In PowerShell, write `node "$HOME\.claude\sdlc\bin\sdlc.mjs" doctor`.
 | `settings.json` | The hooks that Claude Code calls. Your settings and your own hooks are kept. |
 | `skills/sdlc*` | Skills for the workflow, for each phase and for `/sdlc-unattended` |
 | `sdlc/` | The command-line tool, detailed instructions and templates |
-| `sdlc/runtime/` | Your work items, decisions and evidence |
+| `sdlc/runtime/` | Your work items, decisions and evidence, and [your messages](../usage/README.md#your-messages) as text |
 
 Update and uninstall change only what the framework installed and you have not edited. An
 edited file stops an update with a message that names it.

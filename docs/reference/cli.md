@@ -272,15 +272,16 @@ run it yourself.
 
 ## Decisions
 
-A decision needs the user's own words. The hooks capture each message as a *receipt*:
-its hash and origin, not the conversation.
+A decision needs the user's own words. The hooks capture each message as a *receipt*: its hash and
+origin. The text itself is kept apart, in `requests.json`, for the reviewers of an [automatic
+review](#automatic-reviews).
 
 ### receipt latest and capture
 
 - **`receipt latest`** returns the latest receipt of the session.
 - **`receipt capture`**: `{sessionId,source,input,timestamp?}`. Keeps a message for
   reference. It gives no authority, because only a message that a hook captured does.
-  An agent cannot create a user message with it.
+  An agent cannot create a user message with it, and the reviewers do not get it either.
 
 <!-- for copilot -->
 In GitHub Copilot CLI the answer to `ask_user` counts as a message, except in an
@@ -572,19 +573,20 @@ manifests.
 In unattended mode separate reviewer agents take the place of your approvals.
 `doc-review` is for documents and `candidate-review` for code. Both work the same way:
 
-1. **`prepare`** freezes the input and returns the number of the review as `review`, the
+1. The agent commits what is to be reviewed.
+2. **`prepare`** freezes the input and returns the number of the review as `review`, the
    `reviewers`, and a short text in `start`.
-2. The agent starts each reviewer with the text in `start`. The hook replaces it with the
+3. The agent starts each reviewer with the text in `start`. The hook replaces it with the
    complete task, the model and the effort, so what you see in the call is only the short text.
-3. The hook sees the answers of the reviewers.
-4. **`finalize`** records the verdict, if it matches these answers. A pass counts only for files
+4. The hook sees the answers of the reviewers.
+5. **`finalize`** records the verdict, if it matches these answers. A pass counts only for files
    that have not changed. Findings also count if the agent has already started to fix them.
 
 **`status`** shows the latest reviews and any open attempt.
 
 | Command | Input |
 | --- | --- |
-| `doc-review prepare` | `{workItemId,sessionId,scope,role?,parentSessionModel?,reviewers?}`. `scope` is `per-doc` with a `role`, or `final-3doc`. Also as `--scope` and `--role`. |
+| `doc-review prepare` | `{workItemId,sessionId,scope,role?,parentSessionModel?,reviewers?,changes?}`. `scope` is `per-doc` with a `role`, or `final-3doc`. Also as `--scope` and `--role`. |
 | `candidate-review prepare` | `{workItemId,sessionId,reviewers,parentSessionModel?}` |
 | `doc-review finalize`, `candidate-review finalize` | `{workItemId,sessionId,review,status,findingsCount,summary,effectiveModel?,effectiveReasoningEffort?,modelConfirmed?,fallbackUsed?,fallbackCategory?,fallbackReason?}` |
 | `doc-review status`, `candidate-review status` | `{workItemId,sessionId?}` |
@@ -595,11 +597,22 @@ In unattended mode separate reviewer agents take the place of your approvals.
 | --- | --- |
 | Requirements, Test Plan, Technical Design | `per-doc` for the document of the phase |
 | Technical Design, after its `per-doc` pass | `final-3doc` |
-| Coding | `per-doc` for each document that changed since its last review, then `final-3doc` |
+| Coding, after a document has changed | `final-3doc`, once for all changes |
 | Coding, after all `pre-review` tests passed and no document review is open | `candidate-review` |
 
 Anything else returns `PHASE` or `EVIDENCE` and names what is missing. Results that the
 framework writes into the Test Plan do not count as a change.
+
+**Commit first.** `doc-review prepare` refuses a document that is not committed. Below its title,
+the commit message says what was decided and why. After a review it names each finding by its
+number, for example `Finding 1: the error had no name. Fix: empty input is an error.` If the user
+forbids commits, pass this text as `changes`, at most 8,000 characters.
+
+**What the reviewer gets.** The messages of the user, the commit messages, the paths of the
+Markdown files in the repository, the findings of earlier reviews and, for one document, the paths
+of the other two. The reviewer checks the work against the request and asks for nothing beyond it.
+If the request names a ticket, the reviewers of the documents read it. If they cannot open it,
+they trust the document.
 
 **Reviewers.** `reviewers` is a list of 1 to 4 `{agentType,rationale}`: separate agents that suit
 the review, can read the files and return their result. `reviewer` with one of them works too.
@@ -619,18 +632,20 @@ In GitHub Copilot CLI the reviewers start with the `task` tool and its `agent_ty
 In the Claude Code CLI the reviewers start with the `Agent` tool and its `subagent_type`.
 <!-- end -->
 
-**What does not count.** A review whose task the agent wrote is refused. If a project file changes
-while a review runs, its result does not count. If a reviewer answers `NOT DELIVERED`, it did not
-get its task, and the agent starts the same review again.
+**What does not count.** A review whose task the agent wrote is refused. A task that the agent
+only copied is replaced by the right one. If a project file changes while a review runs, its
+result does not count. Results that the framework writes into the Test Plan are no such change. If
+a reviewer answers `NOT DELIVERED`, it did not get its task, and the agent starts the same review
+again. If the session ended during a review, the next one prepares it again.
 
 **Focused and full.** `prepare` decides what a review covers and returns it as
 `passKind`. A focused review is repeated until it has no findings.
 
 | Review | `full` | `focused` |
 | --- | --- | --- |
-| `per-doc` | Never | First what the branch created, changed or deleted and what depends on it, then only the last fixes and what they touch |
-| `final-3doc` | At most 3 for each work item. One without findings is enough. | The fixes after each full review. After the third, its pass opens Coding. |
-| `candidate-review` | Once: all changes since the merge base, everything that depends on them and the user flows that run through them, not the whole repository | Every later review: the changes since the last one and what they touch. Its pass is enough. |
+| `per-doc` | Never | First what the branch created, changed or deleted and what depends on it. Then the last findings, and every change since the last review with what it affects. |
+| `final-3doc` | At most 3 for each work item, one after the other. One without findings is enough. | The changes after the third full review. Its pass is enough. |
+| `candidate-review` | Once: all changes since the merge base, everything that depends on them and the user flows that run through them, not the whole repository | Every later review: the last findings, and every change since the last review with what it affects. Its pass is enough. |
 
 A focused review of documents gets `changes` with the earlier and the current version of
 each changed document. One of code gets `reviewedRevisions` with the commits of the last
@@ -638,17 +653,23 @@ review. A `Blocked` review does not count, and the reasons in it are not finding
 If the last full review of all three documents had findings, or a document changed after
 it, the section of `pr runtime-report` for the draft says so.
 
-**Rating step.** Every document review and the full code review end with the same request:
-the reviewer rates its own review from 1 to 10, closes the gaps and returns one final list.
+**Rating step.** Every review ends with the same request: the reviewer rates its review from 1 to
+10 and improves it until it is a 10. Only then it answers.
+
+**Simplest solution.** Until the Requirements and the Technical Design have passed, their reviewer
+also compares the chosen solution with the simplest one that does the work. Its answer has this
+comparison in the field `solutions`. If the simpler one is better, that is the first finding.
 
 **Comparison base of the code review.** The merge base with the default branch, from
 `defaultBranch` in the [configuration](#configuration) or from a provider adapter. If the pull
 request goes to another branch, name it with `git config branch.<feature>.gh-merge-base <branch>`,
-the setting that `gh pr create` uses too. The framework does not guess `main`. If the base is missing, the review is not prepared.
+the setting that `gh pr create` uses too. The framework does not guess `main`. If the base is
+missing, the review is not prepared.
 
-**Changed documents.** The code review also lists every document that differs from the
-version approved for Coding, with both versions. The reviewer reports removed or
-weakened requirements and new contradictions.
+**Changed documents.** The code review also lists every document that differs from the version
+approved for Coding, with both versions. The reviewer reports requirements that were removed or
+weakened without need, and new contradictions. The review of the changed documents also gets the
+findings that caused the change.
 
 **Findings.** The reviewer returns at most 64 findings and 16 KiB. The framework
 removes text that looks like a credential and shortens entries over 4 KiB. If anything
@@ -693,7 +714,10 @@ without one.
 
 **`pr runtime-report`**: `{repositoryId,attempt?:{status,reason?},cleanup?:{status,reason?,settles?,resolves?}}`
 
-Call it twice, after the code review passed:
+If all planned tests have passed before the code review, and they are not only unit tests, nothing
+runs again. Then call it once after the review, with `attempt.status: "Completed"` and
+`cleanup.status: "NotNeeded"` or `"Passed"`. The reason says how the running code was tested.
+Otherwise call it twice, after the code review passed:
 
 1. *Before the test creates anything:* `attempt.status: "Preparing"` and
    `cleanup.status: "Unverified"`, with reasons that name the scenario and the cleanup
@@ -745,10 +769,9 @@ Each check has its ID, status, revisions, `evidenceRef` and the identity of its 
 | Can this pull request be merged? | `purpose: "sign-off"`, `prRecordId`, `prId`, `repositoryId`, `localRepositoryPath`, `remoteRepositoryURL`, `sourceRevision`, `targetRevision`, `policyVersion`, and in unattended mode the current `runtimeReport` |
 | Can this candidate be deployed? | `environment`, and with `requireArtifact: true` also `localRepositoryPath` and `remoteRepositoryURL` |
 
-- An unattended sign-off also needs the reviewed candidate, passed `runtime` tests and
-  no open cleanup.
-- PROD always needs a validated pull request and uses the artifact that was tested in
-  STAGING.
+- An unattended sign-off also needs the reviewed candidate, passed tests of the running code,
+  before or after the review, and no open cleanup.
+- PROD always needs a validated pull request and uses the artifact that was tested in STAGING.
 - Facts older than one minute must be read again.
 - "Ready" is an answer, not a permission.
 
@@ -1002,6 +1025,7 @@ and the efforts `none` and `minimal` are not available.
 | `.sdlc/work-items/<id>.json` in the repository | Portable manifest of a work item |
 | `.sdlc/config.json` in the repository | [Configuration](#configuration) |
 | `<home>/sdlc/runtime/` | Sessions, work items, records and monitors of this machine |
+| `requests.json` in `runtime/sessions/<id>/` and `runtime/work-items/<id>/` | [The messages of the user](../usage/README.md#your-messages) as text. They are not redacted and not deleted automatically. |
 
 | Limit | Value |
 | --- | --- |
@@ -1011,6 +1035,7 @@ and the efforts `none` and `minimal` are not available.
 | Tests stored inside a cycle | 100 |
 | Open operations; open conflicts | 20; 20 |
 
-A command that exceeds a limit fails. It does not cut off data. Writes are atomic, and
-locks belong to one process. An old lock is not removed because of its age alone.
-Network file systems and power failures are not covered by the tests.
+A command that exceeds a limit fails. It does not cut off data. Writes are atomic, and locks
+belong to one process. A command waits up to 20 seconds while another process uses the same work
+item, for example the hook of another tool that checks the files. An old lock is not removed
+because of its age alone. Network file systems and power failures are not covered by the tests.

@@ -40,14 +40,15 @@ your approvals and of the built-in review, and the run ends at a draft pull requ
   -> Requirements -- independent review --> Test Plan
   -- independent review --> Technical Design
   -- independent review, then review of all three documents --> Coding
-  -> local tests, unit tests first -> independent code review
-  -> test the running code locally, and remotely only if a local test is not equal -> clean up
+  -> local tests, unit tests first, and the running code if it can run here
+  -> independent code review
+  -> test the running code remotely, only if a local test is not equal -> clean up
   -> push and draft PR, if you allowed them -> STOP
 
-A finding:                      fix -> focused review of the fix, until there is none.
-All three documents:            then again in full, at most three times.
+A finding:                      fix -> focused review of the changes, until there is none.
+All three documents:            again in full, at most three times.
 A failed test:                  fix -> local tests -> code review -> the failed test again.
-A document changed in Coding:   its own review -> review of all three -> code review.
+A document changed in Coding:   all changes first -> review of all three -> code review.
 ```
 
 ## The parts

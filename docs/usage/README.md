@@ -66,6 +66,19 @@ cannot record a pass for an automated local test that did not run. See
 
 Every change to the code, the tests or the plan needs the tests and the review again.
 
+## Your messages
+
+The framework stores the messages that you type in a session as text, in the folder `sdlc/runtime`
+of the home folder of your agent CLI. In an [unattended run](unattended.md) the reviewers get them,
+so that they check the work against your own words.
+
+- **They stay on this computer.** The framework does not send them anywhere or write them into a
+  commit. The Requirements quote your request, without secrets and personal data.
+- **Nothing is removed from them,** and the framework does not delete them after some time. Do not
+  type passwords or keys into a session.
+- **You can delete them** when the work is finished: each file `requests.json` in the folders
+  `sdlc/runtime/sessions` and `sdlc/runtime/work-items`.
+
 ## Pull requests and deployments
 
 A draft PR and a PR that is ready to merge are different things. A draft may say that a

@@ -344,7 +344,7 @@ use the installed copy, for example
 | `hooks/sdlc.json` | The hooks that Copilot calls |
 | `skills/sdlc*` | Skills for the workflow, for each phase and for `/sdlc-unattended` |
 | `sdlc/` | The command-line tool, detailed instructions and templates |
-| `sdlc/runtime/` | Your work items, decisions and evidence |
+| `sdlc/runtime/` | Your work items, decisions and evidence, and [your messages](../usage/README.md#your-messages) as text |
 
 Update and uninstall change only files that the framework installed and that you have
 not edited. An edited file stops an update with a message that names it.

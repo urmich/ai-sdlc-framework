@@ -99,35 +99,46 @@ not decide the mode, and nothing that happens later in the session changes it.
 | **R2 Test Plan** | After the Test Plan is written | Every acceptance criterion has tests, with edge cases, boundaries and clear expected results | Technical Design |
 | **R3 Technical Design** | After the design is written | The design is sound, handles failures and traces to requirements and tests | R4, not Coding |
 | **R4 Cross-document** (`final-3doc`) | After R3 passes | The three documents agree, with no gaps or conflicts between them | Coding |
-| **R5 Code** | After the committed code passes its local tests | Changed code and everything it can affect, and whether it matches any document that changed during Coding | Testing the running code, then the draft PR |
+| **R5 Code** | After the committed code passes its local tests | Changed code and everything it can affect, and whether it matches any document that changed during Coding | The tests that need a deployment, if there are any, then the draft PR |
 
 Each review uses a separate reviewer agent, never the one that wrote the work. If the work
 touches an area that needs special knowledge, such as security, several reviewers judge it at the
 same time. The framework gives each reviewer its task itself, and accepts a verdict only if it saw
 that reviewer's answer for exactly the files under review.
 
+**The reviewers know what you asked for.** They get [your messages](README.md#your-messages) word
+for word, the reasons for each change, the documents of your project and what earlier reviews
+found. A finding is something that keeps you from getting what you asked for. A demand beyond that
+is not. The reviewers of the Requirements and the Technical Design also ask whether a simpler
+solution would do the same work.
+
+**Each document is committed before its review.** The commit message says what the agent decided
+and why, and how it fixed each finding, so you can read this later in the Git history. If you
+forbid commits, the reviewer gets this text directly.
+
 **The framework enforces this order.** It refuses a change of your project files before Coding, and
 a pull request before the code review. If a file changed too early anyway, the agent has to undo
 that first. In a session in which you approve each step, you can change the order at any time.
 
-**When a review finds problems,** the agent fixes them and asks for a *focused* review of
-the fixes and what they touch, until a review finds nothing. Then:
+**When a review finds problems,** the agent fixes them all and asks for the next review:
 
-- **One document (R1 to R3)** and **code (R5)** are done. The code gets only one extensive
-  review, the first one. It covers what was created, changed or deleted, everything that
-  depends on it and the user flows that run through it.
-- **All three documents (R4)** get another full review, but at most three for each task.
-  After the third one the work goes on as soon as its fixes passed. The draft PR says what
-  no full review has confirmed.
+- **One document (R1 to R3)** and **code (R5)** get *focused* reviews of the changes and what they
+  affect, until one finds nothing. The code gets only one extensive review, the first one. It
+  covers what was created, changed or deleted, everything that depends on it and the user flows
+  that run through it.
+- **All three documents (R4)** get another full review, but at most three for each task. After the
+  third one a focused review of its fixes is enough. The draft PR says what no full review has
+  confirmed.
 
 **When a test fails,** the agent fixes the cause and repeats the local tests, the code
 review and the failed test before it moves on.
 
-**When a document changes during Coding,** it gets its own review again, and then R4
-reviews all three together. The code review waits for that. This applies to every
-change, however small, because the effect of a changed sentence, table or diagram is
-hard to trace. Once the three full reviews are used up, only the change is reviewed. Test results that the framework writes into the Test Plan do not count
-as a change, and the agent can commit them after the code review without repeating it.
+**When documents change during Coding,** the agent makes all changes first. Then R4 reviews all
+three documents together, once for all changes. The code review waits for that. This applies to
+every change, however small, because the effect of a changed sentence, table or diagram is hard to
+trace. Once the three full reviews are used up, only the change is reviewed. Test results that the
+framework writes into the Test Plan do not count as a change, and the agent can commit them after
+the code review without repeating it.
 
 The number of focused reviews is not limited, because a limit would let open findings
 through. [Limit the cost](#useful-options) instead.
@@ -163,7 +174,7 @@ Push the branch and open a draft pull request against main.
 
 | If you allow | The run ends with |
 | --- | --- |
-| A draft PR | A draft PR that says how the code behaved [when it ran](#how-the-running-code-is-tested) |
+| A draft PR | A draft PR that says how the code behaved [when it ran](#how-the-running-code-is-tested), and what [you still have to decide](#take-over-the-draft) |
 | A commit only | A tested and reviewed branch on your machine |
 | None of these | Tested and reviewed files that you commit yourself |
 
@@ -171,6 +182,11 @@ Only your own messages give permission, and the agent does not assume a missing 
 only exception is a test environment: if a local test is not enough, the agent looks for
 one and uses it without asking. To prevent that, write `Do not deploy anywhere.` The
 permissions also cover the fixes that the agent makes and reviews in this run.
+
+- **Another branch.** If the draft should go to another branch than the default one, name it:
+  "open a draft pull request against release". The code review then compares with that branch.
+- **A ticket.** If your task names a ticket, the agent and the reviewers read it, if this computer
+  can open it. What it asks for belongs to the task.
 
 **When another agent starts the run,** the framework cannot tell. It treats the messages
 as the user's own words. That agent should therefore pass on only what its operator
@@ -260,7 +276,7 @@ review and test.
 
 ### How the running code is tested
 
-After the code review the agent makes its best effort to run the actual program and test it.
+The agent makes its best effort to run the actual program and test it.
 It tests on this computer as much as possible. A local test is as good as a remote one only if
 both use the same middleware, for example the same application server and the same database in
 the same versions. The agent finds out by itself what your remote environment uses, from your
@@ -274,6 +290,9 @@ first way that gives an equal test:
    reaches directly. The test reads its data over the network and saves none of it here.
 3. **Remote:** the agent deploys the reviewed code to such an environment, directly from this
    computer. A copy in a temporary folder there counts as a deployment too.
+
+A local or hybrid test runs together with the other local tests, before the code review, and is not
+repeated after it. Only a deployment comes after the code review.
 
 The draft PR names the way that the agent took and why.
 
@@ -329,9 +348,10 @@ does not go on without the reviews.
 
 ### Take over the draft
 
-1. Read the section about testing and cleanup first. It says what was not proven.
-2. Review the change like any other. The automatic review is not an approval by your
-   Git host.
+1. Read the section about testing and cleanup first. It says what was not proven. Then read
+   "Please decide". It lists what the agent assumed because it could not ask you, and what you
+   cannot do because of that.
+2. Review the change like any other. The automatic review is not an approval by your Git host.
 3. Merge and deploy when you are satisfied. Neither happens automatically.
 
 Further changes need new local tests and a new code review. To have the framework

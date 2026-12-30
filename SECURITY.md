@@ -30,7 +30,9 @@ Do not test against other people's systems. Please agree on a publication date w
 
 - **The hooks guide, they do not block.** An agent that may run a command can run it. Use the
   permissions of your agent CLI, your operating system and your Git host to limit it.
-- **The records are ordinary files.** A program with your permissions can change them.
+- **The records are ordinary files.** A program with your permissions can change them. They also
+  contain [the messages that you type](docs/usage/README.md#your-messages) as text, on your computer
+  only.
 - **A field that says `Passed` or `verified` is not proof.** Evidence is verified against its
   source.
 - **The CLI makes no network calls** and has no runtime dependencies. You still depend on Node.js,
