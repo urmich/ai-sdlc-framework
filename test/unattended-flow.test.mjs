@@ -480,6 +480,7 @@ test('T-270 a runtime test that the plan sets before the code review runs there'
   // It needs no built file, and the pull request asks for no second run after the review.
   assert.equal((await sdlc()).status, 'Passed');
   await review('candidate');
+  assert.match((await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction, /^All planned tests passed before the review\. Run no test again/u);
   const { records, checkpoint } = await f.store.load(f.workItemId);
   assert.equal(evaluateRuntimeValidation(records.find(record => record.id === checkpoint.validationCycleRef), records, f.clock).ready, true);
 });
@@ -508,6 +509,7 @@ test('T-270 the code reviewer learns which tests run later and which are not aut
   const { task: prompt } = await review('candidate');
   assert.match(prompt, /has an implemented test with its ID at the beginning of the name/u);
   assert.ok(prompt.includes('"testsAfterReview":["T-02"]'), prompt);
+  assert.match(prompt, /When a test runs is no finding/u, 'Without it, the reviewer reported again and again that a test could have run earlier');
   assert.ok(prompt.includes('"observedTests":[{"testId":"T-03","did":"Printed the page","saw":"Every line is there"}]'), prompt);
 
   const report = (attempt, cleanup) => run(f, ['pr', 'runtime-report', '--work-item', f.workItemId], { repositoryId: 'primary', attempt, cleanup });
@@ -873,6 +875,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   // The third full review of the work item, counted from before Coding. It has findings, but there is no fourth.
   const third = await review('final-3doc', undefined, ['The design does not name E1']);
   assert.match(third.task, /"earlierFindings":.*Requirements do not name E1/u);
+  assert.match(third.task, /Do not demand the opposite of them/u, 'Without it, one review asked for a change and the next one for the opposite');
   await register('technical-design', `${DESIGN}\nInvalid input returns E1.\n`);
   const last = await review('final-3doc');
   assert.deepEqual(last.changes.map(change => change.role), ['technical-design']);
