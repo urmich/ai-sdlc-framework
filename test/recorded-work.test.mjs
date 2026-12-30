@@ -29,6 +29,9 @@ export const validationDeclarations = {
   }]}, {"id": "T-265", "selectors": [{
     "name": "T-265 restoring a work item keeps passed tests while other tools run",
     "parents": []
+  }, {
+    "name": "T-265 a command waits for the hook of another tool",
+    "parents": []
   }]}, {"id": "T-266", "selectors": [{
     "name": "T-266 a commit without a recorded review result gives one reminder",
     "parents": []
@@ -48,6 +51,7 @@ export const validationDeclarations = {
       "T-264 a decision that cannot be recorded is refused at once with the way out",
       "T-264 every rule that a check asks for can be overridden",
       "T-265 restoring a work item keeps passed tests while other tools run",
+      "T-265 a command waits for the hook of another tool",
       "T-266 a commit without a recorded review result gives one reminder",
       "T-267 a work item from another computer starts again without its approvals",
       "T-268 a long turn without a break does not fill the records of the work item"],
@@ -68,7 +72,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle, OVERRIDE_RULE_FAMILIES, OVERRIDE_RULES } from '../src/authority.mjs';
 import { runCli } from '../src/cli.mjs';
-import { byteSize, digest, LIMITS, SdlcError } from '../src/core.mjs';
+import { byteSize, digest, LIMITS, SdlcError, text } from '../src/core.mjs';
 import { formatAudit } from '../src/audit.mjs';
 import { applyDecision, prepareDecision } from '../src/decisions.mjs';
 import { finalizeDocReview } from '../src/doc-review.mjs';
@@ -78,6 +82,7 @@ import { HOSTS } from '../src/hosts.mjs';
 import { pruneWork } from '../src/operations.mjs';
 import { resume } from '../src/recovery.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
+import { Store } from '../src/store.mjs';
 import { startCycle } from '../src/validation.mjs';
 import { artifact, captureUserInput, cli, coding, completeReview, fixture, grant, observeFixtureRepository, recordFixtureTests } from './helpers.mjs';
 
@@ -536,6 +541,44 @@ test('T-267 a work item from another computer starts again without its approvals
   await fs.rm(path.join(f.store.workPath(workItemId), 'checkpoint.json'));
   await assert.rejects(() => f.store.init({ workItemId, sessionId: f.sessionId, repositoryId: 'primary', cwd: f.repo }),
     { code: 'RECOVERY', message: /run sdlc resume/u });
+});
+
+test('T-265 a command waits for the hook of another tool', async t => {
+  const f = await coding(await fixture(t));
+  f.clock.now = Date.now;
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const { cycle } = await startCycle(f.store, { ...actor, cause: 'Validate the candidate' });
+  await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(item => item.environment === 'local' && item.checkpoint === 'pre-review'));
+  await completeReview(f, cycle);
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  t.after(() => other.kill());
+  const command = (...words) => runCli([...words, '--home', f.home, '--cwd', f.repo, '--session', f.sessionId, '--work-item', f.workItemId],
+    process, { createStore: () => new Store(f.home, { clock: f.clock }) });
+
+  // The hook of another tool is still checking the files. A command that does not wait finds no valid tests and no review.
+  const token = await f.store.markAssurancePending(f.workItemId, 'Recheck candidate after postToolUse:bash');
+  const marker = await readJson(f.store.assurancePath(f.workItemId));
+  for (const item of [marker, ...marker.obligations]) if (item.owner) item.owner.pid = other.pid;
+  await writeJson(f.store.assurancePath(f.workItemId), marker);
+  // Never with the lock: the hook needs it to finish its check.
+  const holder = new Store(f.home, { clock: f.clock });
+  holder.waitsForRechecks = true;
+  assert.equal((await Promise.race([holder.holding(() => holder.load(f.workItemId)), pause(5_000, 'It waits', { ref: false })])).assurancePending, true);
+  const [{ result }] = await Promise.all([command('status'), pause(700).then(() => f.store.clearAssurancePending(f.workItemId, token))]);
+  const { records, checkpoint, assurancePending } = await f.store.load(f.workItemId);
+  const now = currentCycle(records, checkpoint);
+  assert.deepEqual([now.id, Boolean(now.assuranceInvalidated), Boolean(now.reviewRef), assurancePending], [cycle.id, false, true, false]);
+  assert.equal(result.nextAction, (await command('status')).result.nextAction);
+
+  // Another process holds the work item for longer than the usual quarter of a second.
+  const started = Date.now();
+  await Promise.all([withLock(path.join(f.store.workPath(f.workItemId), '.lock'), () => pause(1_500)), pause(100).then(() => command('prune'))]);
+  assert.ok(Date.now() - started >= 1_400);
+
+  // Without a word, `check` checks everything.
+  assert.deepEqual((await command('check')).result, (await command('check', 'all')).result);
+  // A refusal of a text that is too long names both lengths, so the agent does not have to guess.
+  assert.throws(() => text('x'.repeat(301), 'review capability rationale', 300), /it has 301 characters, at most 300 are allowed/u);
 });
 
 test('T-268 a long turn without a break does not fill the records of the work item', async t => {

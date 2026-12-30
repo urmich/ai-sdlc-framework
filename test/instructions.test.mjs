@@ -19,6 +19,15 @@ export const validationDeclarations = {
           "parents": []
         }
       ]
+    },
+    {
+      "id": "T-275",
+      "selectors": [
+        {
+          "name": "T-275 the instructions keep what real sessions needed",
+          "parents": []
+        }
+      ]
     }
   ]
 };
@@ -31,6 +40,7 @@ import { loadConfig } from '../src/artifacts.mjs';
 import { distribution } from '../src/install.mjs';
 import { HOSTS } from '../src/hosts.mjs';
 import { guideFiles, startGuideFiles } from '../src/guides.mjs';
+import { instructionLessons } from './session-lessons.mjs';
 
 const guideNames = ['knowledge-retrieval', 'coding', 'testing', 'building', 'reviewing'];
 const readGuide = (name, part = 'common') => fs.readFile(`assets/instructions/${name}/${part}.md`, 'utf8');
@@ -400,4 +410,14 @@ test('T-274 every guide exists, is named somewhere, and belongs to one job and o
     for (const topic of topics) assert.ok(text('sdlc/cli.md').includes(`](${topic.slice('sdlc/'.length)}#`), `${topic} is in the index`);
     assert.ok(Buffer.byteLength(text('sdlc/cli.md')) < 10_000);
   }
+});
+
+test('T-275 the instructions keep what real sessions needed', async () => {
+  const gone = [];
+  for (const [file, sentence, without, evaluation] of instructionLessons) {
+    if (!(await fs.readFile(file, 'utf8')).replace(/\s+/gu, ' ').includes(sentence)) {
+      gone.push(`${file}: ${sentence}\nWithout it: ${without}. If you reword it, run the eval ${evaluation}.`);
+    }
+  }
+  assert.deepEqual(gone, [], 'Sentences that a real session needed are gone');
 });

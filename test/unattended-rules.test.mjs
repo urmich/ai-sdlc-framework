@@ -337,6 +337,9 @@ test('T-272 the framework gives the reviewer its task', async t => {
   assert.deepEqual(JSON.parse(claude.writeHook('gate', answer, null, { tool_input: { subagent_type: 'specification-critic', prompt: 'x', model: 'small' } })),
     { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { subagent_type: 'specification-critic', prompt: attempt.task,
       model: 'chosen-model', effort: 'high' } } });
+  // The agent copied the task by hand and made a mistake. The reviewer gets the right one, and nothing is refused.
+  const copied = await f.before('task', { ...args, prompt: `[SDLC doc-review attempt: doc-review-${'0'.repeat(40)}]\nReview the document` });
+  assert.equal(copied.replacedArgs.prompt, attempt.task);
   // A CLI can report what the agent wrote or what the reviewer got. Both are this review.
   await f.after('task', args, { solutions: { chosen: 'A file', simplest: 'A setting', better: 'The file' }, ...PASSED });
   assert.equal((await f.finalize(attempt, PASSED)).status, 'Passed');

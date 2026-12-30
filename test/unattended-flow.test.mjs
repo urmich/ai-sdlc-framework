@@ -103,6 +103,7 @@ import { evaluateRuntimeValidation, runtimeAttemptEnded } from '../src/runtime-v
 import { Store } from '../src/store.mjs';
 import { cycleTests } from '../src/validation-catalog.mjs';
 import { recordObservedTest, startCycle } from '../src/validation.mjs';
+import { reviewerLessons } from './session-lessons.mjs';
 import { artifact, captureUserInput, coding, completeReview, finishFixtureOperation, fixture, fixtureArtifact,
   fixtureBuild, fixtureDeployment, grant, observeFixtureRepository, pushAction, pushPermission,
   recordFixtureTests, testDefinitions } from './helpers.mjs';
@@ -774,8 +775,19 @@ test('T-238 an interactive DEV or push decision does not carry over to a new can
   await grant(f, 'dev-authorization', second.dev, { input: 'Deploy the second candidate to dev-target.' });
 });
 
+/** The rules that real reviews needed are in the task of this review, and none that belongs to another kind of review. */
+const keepsLessons = (task, kind) => {
+  for (const [sentence, kinds, without, evaluation] of reviewerLessons) {
+    assert.equal(task.includes(sentence), kinds.includes(kind),
+      `The task of the ${kind} review: ${sentence}\nWithout it: ${without}. If you reword it, run the eval ${evaluation}.`);
+  }
+};
+
 test('T-239 a specification changed during Coding is reviewed alone and with the others before the code review', async t => {
   const f = await worktreeFixture(t);
+  await fs.writeFile(path.join(f.repo, 'README.md'), '# Core\n');
+  await f.runGit('add', 'README.md');
+  await f.runGit('commit', '-qm', 'Describe the project');
   await start(f);
   const receipt = await captureUserInput(f.store, { sessionId: f.sessionId, input: LAUNCH });
   await init(f);
@@ -798,6 +810,8 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await f.runGit('commit', '--amend', '-qm', 'Define the requirements', '-m', 'Empty input is invalid, because the user named no default value.');
   const first = await review('per-doc', 'requirements', ['Name the error for empty input']);
   assert.ok(first.task.includes(`"userRequest":${JSON.stringify(LAUNCH)}`));
+  keepsLessons(first.task, 'requirements');
+  assert.match(first.task, /"projectDocuments":\[[^\]]*README\.md"/u);
   assert.match(first.task, /"commits":\["[^"]*Empty input is invalid, because the user named no default value/u);
   await register('requirements', `${REQUIREMENTS}\nEmpty input is an error.\n`);
   await commit('Name the error');
@@ -812,6 +826,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
     artifactId: 'coverage-diagram', repositoryId: 'primary', path: 'docs/coverage.png' });
   const planReview = await review('per-doc', 'test-plan');
   assert.match(planReview.task, /an image that carries requirements, tests or design decisions/u);
+  assert.match(planReview.task, /"relatedSpecifications":\[\{"role":"requirements","path":"[^"]*requirements\.md"/u);
   await advance('test-design', 'technical-design');
   await register('technical-design', DESIGN);
   await draw('Core');
@@ -842,6 +857,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   // One review of all three covers every document that changed. Its findings can be fixed in any of them.
   const changed = await review('final-3doc', undefined, ['Requirements do not name E1']);
   assert.deepEqual(changed.specificationChanges.map(change => change.role).sort(), ['technical-design', 'test-plan']);
+  assert.match(changed.task, /"causeOfChange":\[/u);
   await register('requirements', REQUIREMENTS.replace('empty input', 'empty input with E1'));
   await plan('Core passes and rejects empty input with E1');
   await refused(candidate, 'EVIDENCE', /final-3doc/u);
@@ -856,6 +872,7 @@ test('T-239 a specification changed during Coding is reviewed alone and with the
   await commit('Align the specifications');
   await validate('Reviewed specifications');
   const reviewed = await review('candidate');
+  keepsLessons(reviewed.task, 'candidate');
   assert.deepEqual([...new Set(reviewed.specificationChanges.map(change => change.role))].sort(),
     ['requirements', 'technical-design', 'test-plan']);
   assert.match(await next(), /^Recover or attempt runtime testing/u);
