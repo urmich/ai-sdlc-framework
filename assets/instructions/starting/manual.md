@@ -57,8 +57,10 @@ applies if the user directs an action although a conflict of rules remains.
 Only captured user approval advances managed lifecycle state. Document labels, successful
 tools, source materials and agent assessments are not consent.
 
-Use `decision prepare` (`sdlc/cli/decisions.md`) before asking for approval. Apply the response using the
-captured input receipt and complete matching user input, never invented evidence.
+Use `decision prepare` (`sdlc/cli/decisions.md`) before asking for approval. Ask for one approval
+at a time: a reply counts only for the decision that you prepared before it, so a “yes” to the
+Requirements and the Test Plan together leaves the Test Plan without an approval. Apply the
+response using the captured input receipt and complete matching user input, never invented evidence.
 One explicit reply may combine completion and next-stage authority. Unsolicited
 explicit overrides use the captured receipt without another confirmation.
 Briefly explain a scoped override once, record it, and comply without repeated

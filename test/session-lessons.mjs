@@ -9,6 +9,7 @@ export const instructionLessons = [
   ['assets/instructions/publishing/unattended.md', 'Begin your part of the body with "Please decide": each assumption that you made and that limits what the user asked for, and what the user cannot do because of it.', 'The user did not learn that the chosen solution cannot do something', 'saved-formula'],
   ['assets/instructions/reviewing/unattended.md', 'Commit what is to be reviewed. Below the title, the message says what you decided and why.', 'The reviewer did not know the reason and asked for the opposite', 'history'],
   ['assets/instructions/reviewing/unattended.md', '**Fix all findings together,** large and small.', 'One review for each finding', 'history'],
+  ['assets/instructions/starting/manual.md', 'a reply counts only for the decision that you prepared before it', 'One question asked for both approvals. Only the first was recorded, and a later session asked for the second one again', 'ordinary-asks-first'],
   ['assets/instructions/starting/unattended.md', 'run `git config branch.<feature>.gh-merge-base <branch>`. Then the code review compares with that branch.', 'The review compared with the wrong branch, and there was no pull request', 'percent'],
   ['assets/instructions/starting/unattended.md', 'sdlc receipt latest --session ID', 'The command was refused', 'percent'],
   ['assets/instructions/starting/unattended.md', 'Register one that exists already without `planned` before you change it.', 'The registration was refused', 'percent'],
