@@ -5,7 +5,8 @@ export const validationDeclarations = {
     {"coverage": "direct", "paths": ["scripts/ci.mjs", "scripts/workflow-policy.mjs", "scripts/native-toolchain.mjs", "scripts/native-homebrew-prefix.mjs", "scripts/native-validation.mjs"]}
   ],
   "groups": [
-    {"root": "T-PRD018 tool processes retain failures, sanitized partial output and cancellation without surviving children", "dependsOn": [], "minimumSlots": 4, "exclusiveResources": []}
+    {"root": "T-PRD018 tool processes retain failures, sanitized partial output and cancellation without surviving children", "dependsOn": [], "minimumSlots": 4, "exclusiveResources": []},
+    {"root": "T-PRD091 a repetition with sealed files runs every later release job, and a failure still stops publishing", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ],
   "applicability": [{
     "names": ["T-PRD018 tool processes retain failures, sanitized partial output and cancellation without surviving children"],
@@ -19,6 +20,12 @@ export const validationDeclarations = {
     "owner": "release-workflow",
     "reason": "PR-only source/planner regression derives the complete R-PRE execution groups and proves every root fits each release host's common aggregate allocation, with the same configuration identity at independent bundle verification and reusable public acceptance; no critical promotion, package-manager execution or provider effects.",
     "prerequisites": ["Node and Git; owned source/planner fixtures; no network, credentials, package-manager execution or shared resources"]
+  }, {
+    "names": ["T-PRD091 a repetition with sealed files runs every later release job, and a failure still stops publishing"],
+    "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
+    "owner": "release-workflow",
+    "reason": "PR-only AC-207.6 regression reads release.yml as data and evaluates its job conditions with GitHub's rules, including the skipped job that skips every later job without a condition of its own. No workflow runs and nothing is published. No critical promotion.",
+    "prerequisites": ["Node; repository workflow sources; no network, credentials, package-manager execution or shared resources"]
   }]
 };
 import test from 'node:test';
@@ -27,6 +34,7 @@ import * as fs from 'node:fs/promises';
 import fsPromises from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -1538,6 +1546,80 @@ test('T-PRD020 required source safety scans complete committed definitions befor
   const viewDiagnostic = unsafeView.stdout + unsafeView.stderr;
   assert.equal(viewDiagnostic.includes(usernameToken), false, 'Decoded query credentials must not leak into diagnostics');
   assert.equal(viewDiagnostic.includes(encodedUsername), false, 'Encoded query credentials must not leak into diagnostics');
+});
+
+// Which jobs GitHub starts, and with what result. `outcomes` names the jobs that do not succeed.
+function workflowResults(jobs, { inputs = {}, outcomes = {} } = {}) {
+  const results = {};
+  const needsOf = id => [jobs[id].needs ?? []].flat();
+  const ancestors = id => needsOf(id).flatMap(need => [need, ...ancestors(need)]);
+  let cancelled = false;
+  while (Object.keys(results).length < Object.keys(jobs).length) {
+    const id = Object.keys(jobs).find(name => !Object.hasOwn(results, name) &&
+      needsOf(name).every(need => Object.hasOwn(results, need)));
+    assert.ok(id, 'The jobs must not wait for each other');
+    const condition = String(jobs[id].if ?? 'success()').replace(/^\$\{\{\s*(.*?)\s*\}\}$/u, '$1');
+    const status = {
+      always: () => true,
+      cancelled: () => cancelled,
+      // Every earlier job counts, not only the ones in `needs`. A skipped job is no success.
+      success: () => !cancelled && ancestors(id).every(name => results[name] === 'success'),
+      failure: () => !cancelled && ancestors(id).some(name => results[name] === 'failure'),
+    };
+    const expression = condition
+      .replace(/needs\.([\w-]+)\.result/gu, (_, need) => {
+        assert.ok(needsOf(id).includes(need), `${id} can only read the jobs in its needs`);
+        return JSON.stringify(results[need]);
+      })
+      .replace(/inputs\.(\w+)/gu, (_, name) => JSON.stringify(inputs[name] ?? ''));
+    assert.match(expression, /^(?:"[^"]*"|'[^']*'|always\(\)|cancelled\(\)|success\(\)|failure\(\)|&&|\|\||[!=]=|[!()\s])+$/u,
+      `Unknown part in the condition of ${id}`);
+    const explicit = /\b(?:always|cancelled|success|failure)\(\)/u.test(condition);
+    const starts = (explicit || status.success()) && vm.runInNewContext(expression, status);
+    results[id] = starts ? outcomes[id] ?? 'success' : 'skipped';
+    if (results[id] === 'cancelled') cancelled = true;
+  }
+  return results;
+}
+
+test('T-PRD091 a repetition with sealed files runs every later release job, and a failure still stops publishing', async () => {
+  const { workflows } = inspectWorkflowPolicy(await readWorkflowPolicySources(repositoryRoot));
+  const jobs = workflows.find(item => item.file === '.github/workflows/release.yml').document.jobs;
+  const names = Object.keys(jobs);
+  const later = ['draft-assets', 'npm-readiness', 'npm-handoff', 'promote', 'acceptance'];
+  assert.deepEqual(names, ['preflight', 'candidate', 'release-gates', 'release-bundle', ...later, 'completion']);
+  const sealed = { saved_run_id: '1', saved_bundle_artifact_id: '2', saved_evidence_artifact_id: '3' };
+  const all = Object.fromEntries(names.map(name => [name, 'success']));
+  const repeated = { ...all, candidate: 'skipped', 'release-gates': 'skipped' };
+  assert.deepEqual(workflowResults(jobs), all);
+  assert.deepEqual(workflowResults(jobs, { inputs: { saved_run_id: '1', saved_candidate_artifact_id: '2' } }), all);
+  assert.deepEqual(workflowResults(jobs, { inputs: sealed }), repeated);
+
+  // GitHub's rule, which the jobs have to allow for: without a condition a skipped job skips all jobs after it.
+  const unconditional = { ...jobs, ...Object.fromEntries(later.map(name => [name, { ...jobs[name], if: undefined }])) };
+  assert.deepEqual(workflowResults(unconditional), all);
+  assert.deepEqual(workflowResults(unconditional, { inputs: sealed }),
+    { ...repeated, ...Object.fromEntries(later.map(name => [name, 'skipped'])) });
+
+  for (const inputs of [{}, sealed]) {
+    for (const outcome of ['failure', 'cancelled', 'skipped']) {
+      for (const [index, name] of ['release-bundle', ...later].entries()) {
+        const results = workflowResults(jobs, { inputs, outcomes: { [name]: outcome } });
+        const label = `${name} ${outcome}`;
+        assert.equal(results[name], outcome, label);
+        for (const next of later.slice(index)) assert.equal(results[next], 'skipped', `${next} after ${label}`);
+        assert.equal(results.completion, index ? 'success' : 'skipped', `completion after ${label}`);
+      }
+      const stopped = workflowResults(jobs, { inputs, outcomes: { preflight: outcome } });
+      assert.ok(names.slice(1).every(name => stopped[name] === 'skipped'), `all jobs after preflight ${outcome}`);
+    }
+  }
+  for (const name of ['candidate', 'release-gates']) {
+    for (const outcome of ['failure', 'cancelled']) {
+      const results = workflowResults(jobs, { outcomes: { [name]: outcome } });
+      assert.ok(['release-bundle', ...later, 'completion'].every(next => results[next] === 'skipped'), `${name} ${outcome}`);
+    }
+  }
 });
 
 test('T-PRD032 complete native release inventories fit each declared aggregate host allocation', async () => {

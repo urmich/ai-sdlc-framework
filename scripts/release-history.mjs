@@ -136,6 +136,16 @@ function nativeStatus(job) {
     step.conclusion === 'success') ? 'Passed' : 'NotRun';
 }
 
+// "Re-run failed jobs" lists the other jobs again under the new attempt, without running them.
+// Such a copy has a new ID, but the same result, times, machine and steps. If a fact is missing
+// or different, the job counts as a new execution.
+function copiedJob(job, earlier) {
+  return Boolean(earlier && job.started_at && job.completed_at && job.conclusion &&
+    Number.isSafeInteger(job.runner_id) && job.runner_id > 0 && job.steps?.length &&
+    ['conclusion', 'started_at', 'completed_at', 'runner_id', 'steps'].every(key =>
+      digest(job[key]) === digest(earlier[key] ?? null)));
+}
+
 export async function collectReleaseAttemptHistory({ api, sourceRepository, binding,
   notBefore, now = new Date().toISOString(), currentRunId }) {
   binding = releaseHistoryBinding(binding);
@@ -155,6 +165,7 @@ export async function collectReleaseAttemptHistory({ api, sourceRepository, bind
     const artifacts = await paginate(api, `${prefix}/actions/runs/${run.id}/artifacts`, 'artifacts');
     let request;
     let requestOrigin;
+    const listed = new Map();
     for (let attempt = 1; attempt <= run.run_attempt; attempt++) {
       const physical = await providerValue(api, `${prefix}/actions/runs/${run.id}/attempts/${attempt}`);
       requireThat(physical.head_sha === binding.sourceCommit && physical.path === run.path &&
@@ -171,6 +182,8 @@ export async function collectReleaseAttemptHistory({ api, sourceRepository, bind
       const nativeJobs = jobs.filter(job => targets.some(target => job.name === `native-${target}`));
       requireThat(new Set(nativeJobs.map(job => job.name)).size === nativeJobs.length,
         'RELEASE_HISTORY', 'Duplicate native producer jobs in one physical attempt');
+      const copied = nativeJobs.filter(job => copiedJob(job, listed.get(job.name)));
+      for (const job of nativeJobs) listed.set(job.name, job);
       if (!request) {
         requireThat(!nativeJobs.some(job => job.started_at), 'RELEASE_HISTORY',
           'A newer native replacement lacks its original intent binding; older credit cannot be assumed current');
@@ -183,7 +196,7 @@ export async function collectReleaseAttemptHistory({ api, sourceRepository, bind
       if (preflight && preflight.conclusion !== 'success' && !nativeJobs.some(job => job.started_at)) continue;
       const notScheduled = request.validationMode === 'reuse-r-pre' ?
         nativeJobs.filter(job => !job.started_at && job.conclusion === 'skipped') : [];
-      const observations = nativeJobs.filter(job => !notScheduled.includes(job)).map(job => {
+      const observations = nativeJobs.filter(job => !notScheduled.includes(job) && !copied.includes(job)).map(job => {
         const target = targets.find(value => job.name === `native-${value}`);
         return { target, status: nativeStatus(job), rawConclusion: job.conclusion ?? job.status ?? null,
           jobId: String(job.id), startedAt: job.started_at ?? null, finishedAt: job.completed_at ?? null };
@@ -199,6 +212,8 @@ export async function collectReleaseAttemptHistory({ api, sourceRepository, bind
         workflowId: String(run.workflow_id), createdAt: run.created_at, status: physical.status,
         conclusion: physical.conclusion ?? null, binding, observations,
         notScheduledNative: notScheduled.map(job => ({ target: targets.find(value => job.name === `native-${value}`),
+          jobId: String(job.id), rawConclusion: job.conclusion })),
+        copiedNative: copied.map(job => ({ target: targets.find(value => job.name === `native-${value}`),
           jobId: String(job.id), rawConclusion: job.conclusion })),
         invocationRef: `https://github.com/${sourceRepository}/actions/runs/${run.id}/attempts/${attempt}`,
         requestOrigin: { ...requestOrigin } });

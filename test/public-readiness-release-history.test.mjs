@@ -5,7 +5,8 @@ export const validationDeclarations = {
     {"root": "T-PRD034 release history negotiates Actions archives separately from published release assets", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-PRD034 release history ignores unrelated repository artifacts and reconciles every selected run page", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-PRD037 publication recovery finds unresolved originals without scanning unrelated repository artifacts", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
-    {"root": "T-PRD037 scoped publication discovery still rejects reuse of an intent from a conflicting source", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
+    {"root": "T-PRD037 scoped publication discovery still rejects reuse of an intent from a conflicting source", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-PRD091 restarting only the failed job keeps the results of the jobs that GitHub copied", "dependsOn": [], "minimumSlots": 1, "exclusiveResources": []}
   ],
   "applicability": [{
     "names": [
@@ -16,7 +17,8 @@ export const validationDeclarations = {
       "T-PRD034 source intent, original preflight digest and missing newer-origin bindings fail closed",
       "T-PRD037 publication recovery finds unresolved originals without scanning unrelated repository artifacts",
       "T-PRD037 scoped publication discovery still rejects reuse of an intent from a conflicting source",
-      "T-PRD037 independent original publication effects survive job restart and prevent uncertain republishing"
+      "T-PRD037 independent original publication effects survive job restart and prevent uncertain republishing",
+      "T-PRD091 restarting only the failed job keeps the results of the jobs that GitHub copied"
     ],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
     "owner": "release-workflow",
@@ -223,6 +225,57 @@ test('T-PRD034 distinct physical reruns preserve original unchanged targets but 
     'The explicitly unscheduled reuse lanes do not impersonate replacement native executions');
   assert.equal(reused.attempts[1].observations.length, 0);
   assert.equal(reused.attempts[1].notScheduledNative.length, 4);
+});
+
+test('T-PRD091 restarting only the failed job keeps the results of the jobs that GitHub copied', async () => {
+  // As GitHub reported it for release run 52937168076: a copy has a new ID and creation time, everything else is equal.
+  const ran = successJobs().map((job, index) => ({ ...job, status: 'completed', created_at: startedAt,
+    runner_id: 1000009818 + index, runner_name: `GitHub Actions ${1000009818 + index}`, runner_group_id: 0 }));
+  const copy = job => ({ ...structuredClone(job), id: job.id + 1000, created_at: now, runner_group_id: null });
+  const arm = targets.indexOf('macos-arm64');
+  const noMachine = { ...ran[arm], conclusion: 'cancelled', runner_id: 0, runner_name: '', steps: [] };
+  const first = ran.with(arm, noMachine);
+  const again = { ...ran[arm], id: 900, started_at: '2026-10-19T12:00:00.000Z', completed_at: '2026-10-19T12:30:00.000Z',
+    runner_id: 1000009900, runner_name: 'GitHub Actions 1000009900' };
+  const restarted = first.map(copy).with(arm, again);
+  const selected = gates().with(arm, { ...gates()[arm], run: { id: '101', attempt: '2' } });
+  const history = async (...attempts) => {
+    const f = providerFixture();
+    f.addRun('101', 4, attempts.map((jobs, index) => index ? { jobs } : { request: preflightRequest, jobs }));
+    return collect(f);
+  };
+
+  const continued = await history(first, restarted);
+  assert.equal(requireCurrentReleaseGates(continued, selected).complete, true);
+  assert.deepEqual(continued.attempts[1].observations.map(row => row.target), ['macos-arm64']);
+  assert.deepEqual(continued.attempts[1].copiedNative, targets.filter(target => target !== 'macos-arm64')
+    .map(target => ({ target, jobId: String(ran[targets.indexOf(target)].id + 1000), rawConclusion: 'success' })),
+  'The evidence still shows what GitHub listed');
+  assert.equal(requireCurrentReleaseGates(await history(first, first.map(copy), restarted.map(copy).with(arm, again)),
+    selected.with(arm, { ...selected[arm], run: { id: '101', attempt: '3' } })).complete, true,
+  'A copy of a copy is still the original result');
+
+  const linux = restarted[0];
+  for (const [change, difference] of [
+    ['other times', { started_at: again.started_at, completed_at: again.completed_at }],
+    ['another machine', { runner_id: 1000009901, runner_name: 'GitHub Actions 1000009901' }],
+    ['other steps', { steps: [...linux.steps, { name: 'Another step', conclusion: 'success' }] }],
+    ['another result', { conclusion: 'cancelled' }],
+    ['no end', { completed_at: null }],
+    ['no machine', { runner_id: null }],
+  ]) {
+    await assert.rejects(async () => requireCurrentReleaseGates(
+      await history(first, restarted.with(0, { ...linux, ...difference })), selected), /linux-x64.*supersedes/u, change);
+  }
+  const unknown = ran.map(({ runner_id: _, ...job }) => job);
+  await assert.rejects(async () => requireCurrentReleaseGates(await history(unknown, unknown.map(copy)), gates()),
+    /supersedes/u, 'A fact that GitHub does not report is not equal');
+
+  const failed = first.with(0, { ...ran[0], conclusion: 'failure' });
+  const copied = await history(failed, failed.map(copy).with(arm, again));
+  assert.equal(copied.attempts[0].observations[0].status, 'Failed');
+  assert.throws(() => requireCurrentReleaseGates(copied, selected), /linux-x64.*supersedes/u,
+    'A copied failure stays a failure');
 });
 
 test('T-PRD034 source intent, original preflight digest and missing newer-origin bindings fail closed', async () => {
