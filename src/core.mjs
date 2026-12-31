@@ -18,6 +18,8 @@ export class SdlcError extends Error {
 export function requireThat(condition, code, message, details) {
   if (!condition) throw new SdlcError(code, message, details);
 }
+/** Whether another command or `sdlc resume` holds the work item, so that the same step works later. */
+export const isHeld = error => ['RECOVERY', 'LOCK_BUSY'].includes(error.code);
 export function object(value, allowed, required = []) {
   requireThat(value && typeof value === 'object' && !Array.isArray(value), 'INPUT', 'Expected a JSON object');
   for (const key of Object.keys(value)) {
@@ -27,8 +29,8 @@ export function object(value, allowed, required = []) {
   return value;
 }
 export function text(value, label, max = 512) {
-  requireThat(typeof value === 'string' && value.trim().length > 0 &&
-    value.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value),
+  requireThat(typeof value !== 'string' || value.length <= max, 'INPUT', `Invalid ${label}: it has ${value?.length} characters, at most ${max} are allowed`);
+  requireThat(typeof value === 'string' && value.trim().length > 0 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value),
   'INPUT', `Invalid ${label}`);
   return value;
 }
@@ -393,8 +395,8 @@ export function summaryPage(items, base, field, { offset = 0, limit = 100, comma
     count = Math.floor(count / 2);
   }
 }
-export function budget(value, limit, label) {
-  requireThat(byteSize(value) <= limit, 'CAPACITY', `${label} exceeds ${limit} UTF-8 bytes; no data was truncated`);
+export function budget(value, limit, label, wayOut = '') {
+  requireThat(byteSize(value) <= limit, 'CAPACITY', `${label} exceeds ${limit} UTF-8 bytes; no data was truncated${wayOut}`);
   return value;
 }
 export function safeRecord(value, limit = LIMITS.record) {

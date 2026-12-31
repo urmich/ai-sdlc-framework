@@ -1,0 +1,11 @@
+{
+  "name": "claude-cli-session",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test session.test.mjs"
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-code": "2.1.357"
+  }
+}

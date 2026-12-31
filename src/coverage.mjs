@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { LIMITS, SdlcError, canonical, choice, digest, id, object, requireThat,
   safeRecord, strings, text, unsafeSummaryContent } from './core.mjs';
-import { normalizeTestDefinition, splitMarkdownTableRow, testSpecificationDigest } from './artifacts.mjs';
+import { HOW_FIELDS, normalizeTestDefinition, splitMarkdownTableRow, testSpecificationDigest,
+  undecidedTest } from './artifacts.mjs';
 import { validateTestDefinitions } from './validation-catalog.mjs';
 
 export const COVERAGE_START = '<!-- sdlc-coverage:v1 -->';
@@ -95,6 +96,39 @@ function* definitionLines(contents, label) {
   }
   requireThat(!fence, 'COVERAGE', `Unclosed fenced example in ${label}`);
 }
+// `artifact register` calls this, so that an ID which no test, coverage or review could
+// find later is refused while the document is being written, before anyone approves it.
+export function requireReadableIds(role, contents, name) {
+  const refuse = (index, message) => requireThat(false, 'ARTIFACT', `${name}, line ${index + 1}: ${message}`);
+  if (contents.trimStart().startsWith('{')) return;
+  let requirement;
+  let depth = 0;
+  let columns = [];
+  for (const [index, line] of definitionLines(contents, name)) {
+    if (role === 'requirements') {
+      const [, marks, heading] = /^(#{1,6})\s+(.*)$/u.exec(line) ?? [];
+      if (/^FR-/u.test(heading)) {
+        requirement = /^FR-(\d+)\s*[-\u2013:]\s*\S/u.exec(heading)?.[1];
+        if (!requirement || marks.length < 2) refuse(index, 'write the heading of a requirement as "### FR-001 - Title"');
+        depth = marks.length;
+      } else if (marks?.length <= depth) requirement = undefined;
+      if (!requirement || !/^\s*(?:[-*+]|\d+[.)])\s+[*_`]*AC-/u.test(line)) continue;
+      const condition = /^\s*-\s+AC-(\d+)\.\d+:\s*\S/u.exec(line)?.[1];
+      if (condition !== requirement) refuse(index, `write each condition of FR-${requirement} as a list item with the number ` +
+        `of the requirement, for example "- AC-${requirement}.1: ..."`);
+    } else if (role === 'test-plan') {
+      if (!line.trim().startsWith('|')) { columns = []; continue; }
+      const cells = tableCells(line);
+      if (cells.some(cell => /^id$/iu.test(cell)) && cells.some(cell => /^status$/iu.test(cell))) {
+        columns = cells.flatMap((cell, column) => /^(?:requirements|conditions)$/iu.test(cell) ? [column] : []);
+      } else if (testId.test(cells[0] ?? '')) {
+        const wrong = columns.flatMap(column => (cells[column] ?? '').match(/AC-[\w.-]*\w/gu) ?? [])
+          .find(value => !conditionId.test(value));
+        if (wrong) refuse(index, `${wrong} is not the ID of a condition. Use the IDs of the requirements document, for example AC-001.1`);
+      }
+    }
+  }
+}
 function requirementsFrom(contents) {
   const result = [];
   let current;
@@ -174,10 +208,12 @@ function testsFrom(contents) {
       'COVERAGE', 'Unsupported Test Plan schema version');
     requireThat(Array.isArray(parsed.tests) && parsed.tests.length <= 10000,
       'COVERAGE', 'Invalid Test Plan definitions');
-    return parsed.tests.map(testFrom);
+    return parsed.tests.map(test => testFrom(HOW_FIELDS.some(field => test?.[field] !== undefined) ? test :
+      { ...test, ...undecidedTest(test?.id) }));
   }
   const result = [];
   let headings;
+  let describesHow = false;
   for (const [index, line] of definitionLines(contents, 'Test Plan')) {
     if (/^(?: {4}| {0,3}\t)/u.test(line)) {
       headings = undefined;
@@ -191,8 +227,9 @@ function testsFrom(contents) {
         cells.some(cell => /^status$/iu.test(cell))) {
       headings = cells.map(cell => cell.toLowerCase());
       unique(headings, 'Test Plan column');
-      for (const required of ['id', 'requirements', 'environment', 'level',
-        'checkpoint', 'mode', 'owner', 'location', 'implementation', 'status']) {
+      describesHow = HOW_FIELDS.some(field => headings.includes(field));
+      for (const required of ['id', 'requirements', ...(describesHow ? ['environment', 'level',
+        'checkpoint', 'mode', 'owner', 'location', 'implementation'] : []), 'status']) {
         requireThat(headings.includes(required), 'COVERAGE',
           `Test Plan is missing the ${required} column`);
       }
@@ -218,7 +255,7 @@ function testsFrom(contents) {
       level: fields.level, checkpoint: fields.checkpoint, mode: fields.mode,
       owner: fields.owner, location: fields.location,
       expected: fields['expected outcome'] ?? fields['observe or assert'],
-      implementation: fields.implementation, status: fields.status,
+      implementation: fields.implementation, ...(describesHow ? {} : undecidedTest(fields.id)), status: fields.status,
       outOfScope: fields.classification === 'out-of-scope',
     }));
   }

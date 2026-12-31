@@ -1,30 +1,16 @@
 # Test Design / Test Plan - <work-item>
 
-This is one living document. Execution status is not implementation readiness.
+This is one living document. It says what is tested and which result is correct.
+How a test is implemented and run is decided later, by the agent that implements it.
 
-| ID | Requirements | Conditions | Environment | Level | Checkpoint | Mode | Owner | Location | Expected outcome | Implementation | Command | Status |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| T-01 | FR-001 | AC-001.1 | local | unit | pre-review | Automated | agent | local | Define the observable expected result | Test file and name | Command that runs it | NotRun |
+| ID | Requirements | Conditions | What is tested | Expected outcome | Status |
+| --- | --- | --- | --- | --- | --- |
+| T-01 | FR-001 | AC-001.1 | The behavior in one sentence | The observable result | NotRun |
 
-`Command` is the shell command that `sdlc test run` uses for an automated local
-test owned by the agent. It runs from the repository root and must exit with 0
-only if the test passes. Leave it empty for other tests, and write `|` as `\|`.
+`Status` is `NotRun`, `Passed` or `Failed`. The framework writes it.
 
-## Test procedures and sequence
+## Details
 
-For each test, define prerequisites, level/environment/checkpoint, actionable steps,
-expected outcomes, evidence and exact resource cleanup.
-Use `pre-review` for tests required before `/review`, `review` for the Review
-checkpoint itself, `post-review` for later local workflow observations, and
-`DEV`/`STAGING` for environment-bound tests. After every fix: full required
-pre-Review local unit suite, then all other required pre-Review local tests.
-DEV work waits for separate current-candidate user authorization.
-STAGING owner and authorized location come from the environment contract,
-independent of test mode.
-
-## Execution details
-
-Reference candidate/configuration, validation cycle, test-definition digest,
-environment and evidence. Keep activity and blockers separate from the only
-per-test status values: NotRun, Passed, Failed. Reset current statuses after a fix;
-preserve historical evidence outside this table.
+Add a section for each test that needs more than its row: the edge cases, the
+boundaries and the expected result of each one. The form is free. "Given, When, Then"
+fits behavior that a user sees, and a table of inputs fits a unit test.

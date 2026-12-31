@@ -3,7 +3,7 @@
 Azure DevOps works in two ways:
 
 - **With your own tools.** The agent uses `git`, the `az` CLI or an MCP server that you
-  set up in Copilot. This needs nothing more.
+  set up for it. This needs nothing more.
 - **With verified facts.** The built-in `azure-devops` adapter turns a build into an
   identity that the framework can compare. A program of yours reads the build and
   passes it on.
@@ -64,5 +64,5 @@ Read only. Do not push, open a PR, start a pipeline or change a work item.
 4. Name everything that you could not read. Do not guess it.
 ```
 
-If access is missing, sign in to the tool that Copilot uses. The framework stores no
+If access is missing, sign in to the tool that the agent uses. The framework stores no
 Azure DevOps credentials.

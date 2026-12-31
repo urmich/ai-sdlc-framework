@@ -2,13 +2,52 @@ import { PHASES, choice, digest, id, object, requireThat, strings, text, timesta
 import { currentDeployment, hasCurrentExecutionProof, operationMatchesCurrentSource,
   publicationDestination } from './current-evidence.mjs';
 import { cycleTests } from './validation-catalog.mjs';
+import { HOSTS } from './hosts.mjs';
 import { executionSourceEligible, retainedExecutionProofEligible, lookupOperation, observationAfterReset,
   reduceTestHistory, testHistory } from './validation-evidence.mjs';
 
 export const KINDS = ['approval', 'stage-completion', 'override', 'out-of-scope-execution',
   'out-of-scope-documentation', 'scope-inclusion', 'pr-publication', 'dev-authorization',
   'review-result', 'staging-promotion', 'staging-result', 'revocation', 'permission', 'work-completion'];
-export function validateEffect(kind, effect, { strict = false } = {}) {
+// Every rule that a check looks up when it searches for an override.
+export const OVERRIDE_RULES = Object.freeze([
+  'active-work', 'adopted-history', 'allowed-stages', 'artifact-provenance', 'artifact-role', 'auto-merge',
+  'candidate-identity', 'candidate-review', 'checkpoint', 'configuration-prod-policy', 'configured-target',
+  'coverage-depth', 'cycle-assurance', 'deployment-before-test', 'dev-authorization', 'dev-completion',
+  'dev-validation', 'early-draft-documents', 'environment-resolution', 'event-sequence', 'force-push',
+  'history-authority', 'local-validation', 'merge', 'monitor-capability', 'orientation',
+  'out-of-scope-documentation', 'out-of-scope-execution', 'phase', 'policy-bypass', 'pr-candidate-provenance',
+  'pr-publication', 'pr-readiness', 'prod-execution', 'prod-pr-readiness', 'protect-existing-changes', 'push',
+  'record-budgets', 'remote-ref-delete', 'repository-workflow', 'requirement-ids', 'review-completion',
+  'review-findings', 'stage-evidence', 'staging-authorization', 'staging-completion', 'staging-execution-contract',
+  'staging-user-handoff', 'state-schema', 'supported-operation', 'test-ids', 'test-owner', 'test-specification',
+  'test-specification-identity', 'test-target', 'uncertain-retry', 'unit-first', 'validation-cycle',
+]);
+// These end with an ID, for example `status:T-01`.
+export const OVERRIDE_RULE_FAMILIES = Object.freeze(['artifact', 'audit', 'conflict', 'coverage', 'document-ids', 'dod',
+  'evidence', 'implementation', 'mode', 'operation', 'provenance', 'reference', 'status', 'test']);
+function requireOverrideRules({ rules, transition }) {
+  const unknown = rules.filter(rule => !OVERRIDE_RULES.includes(rule) &&
+    !OVERRIDE_RULE_FAMILIES.some(family => rule.startsWith(`${family}:`) && rule.length > family.length + 1));
+  requireThat(unknown.length === 0, 'INPUT',
+    `An override of ${unknown.join(', ')} would have no effect, because no check asks for it. ${transition ?
+      'To leave out or return to a stage, use the rule "phase"' : `Use one of: ${OVERRIDE_RULES.join(', ')}; or, with an ID after the colon: ${
+        OVERRIDE_RULE_FAMILIES.map(family => `${family}:`).join(', ')}`}`);
+  requireThat(!transition || rules.includes('phase'), 'INPUT',
+    'An override with a transition needs the rule "phase". Without it the next stage has no authority');
+}
+/** Whether the decision permits a push or a pull request, which only an observed hosted repository can back. */
+export const isPublicationDecision = (kind, effect) =>
+  kind === 'pr-publication' || (kind === 'permission' && effect?.grant === 'push');
+export function requireObservedRepository(kind, effect, records) {
+  requireThat(!isPublicationDecision(kind, effect) || records.some(record => record.type === 'repository-observation'), 'ADAPTER',
+    `This permission for a ${kind === 'permission' ? 'push' : 'pull request'} cannot be recorded, and other fields do not change that: ` +
+    'no trusted hosting-service adapter has observed the hosted repository. Do not try again. The message of the user is the permission. ' +
+    'Do exactly what it allows, and tell the user that the framework has no record of it');
+}
+const missingFields = (effect, fields) => fields.filter(field => effect[field] === undefined).join(', ');
+// A new decision names the `host` that made it. A stored one can come from any.
+export function validateEffect(kind, effect, { strict = false, host } = {}) {
   choice(kind, KINDS, 'decision kind');
   object(effect, ['transition', 'completedStage', 'cycleId', 'candidateDigest', 'testSpecDigest', 'target',
     'configDigest', 'deploymentId', 'artifactId', 'outcome', 'rules', 'scope', 'lifetime', 'grant', 'repositoryId',
@@ -54,7 +93,10 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
   }
   if (kind === 'approval') requireThat(effect.transition, 'INPUT', 'Approval requires a transition');
   if (effect.rules) strings(effect.rules, 'rule identifiers', 30);
-  if (kind === 'override') requireThat(effect.rules?.length && effect.reason, 'INPUT', 'Override requires identified rules and consequence/reason');
+  if (kind === 'override') {
+    requireThat(effect.rules?.length && effect.reason, 'INPUT', 'Override requires identified rules and consequence/reason');
+    if (strict) requireOverrideRules(effect);
+  }
   if (effect.reason) text(effect.reason, 'reason', 600);
   if (effect.scope) {
     object(effect.scope, ['repositoryIds', 'paths', 'actions', 'itemId',
@@ -86,11 +128,11 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
   if (kind === 'revocation') strings(effect.revokes, 'revoked events', 30);
   if (['out-of-scope-execution', 'out-of-scope-documentation', 'scope-inclusion'].includes(kind)) id(effect.itemId, 'scope item');
   if (kind === 'pr-publication') {
+    const missing = strict && missingFields(effect, ['repositoryId', 'sourceRef', 'targetRef', 'draft', 'target',
+      'localRepositoryPath', 'remoteRepositoryURL', 'sourceRepositoryURL']);
+    requireThat(!missing, 'INPUT', `PR publication consent also needs ${missing}. The target is the name of the Git remote`);
     for (const field of ['repositoryId', 'sourceRef', 'targetRef']) text(effect[field], field);
     requireThat(typeof effect.draft === 'boolean', 'INPUT', 'PR authority must identify draft or ready intent');
-    if (strict) requireThat(['target', 'localRepositoryPath', 'remoteRepositoryURL',
-      'sourceRepositoryURL'].every(field => effect[field] !== undefined),
-    'INPUT', 'New PR publication consent must identify the selected hosted destination and source repository');
     for (const field of ['target', 'localRepositoryPath', 'remoteRepositoryURL',
       'sourceRepositoryURL']) if (effect[field] !== undefined) text(effect[field], field, 4096);
     if (['publicationAction', 'sourceRevision', 'prId', 'descriptionDigest',
@@ -125,8 +167,9 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
         ['target', 'remoteUrlDigest', 'targetRef', 'force', 'delete', 'localRepositoryPath', 'remoteRepositoryURL'] :
         ['target', 'remoteUrlDigest', 'sourceRef', 'targetRef', 'sourceRevision', 'force', 'delete',
           'localRepositoryPath', 'remoteRepositoryURL'];
-      const complete = required.every(field => effect[field] !== undefined);
-      if (strict) requireThat(complete, 'INPUT', 'New push permission must bind remote, refs and destructive behavior');
+      const missing = strict && missingFields(effect, required);
+      requireThat(!missing, 'INPUT', `Push permission also needs ${missing}. The target is the name of the Git remote, and ` +
+        'remoteUrlDigest the SHA-256 of the JSON list of its push URLs');
       for (const field of ['target', 'remoteUrlDigest', 'sourceRef', 'targetRef']) if (effect[field] !== undefined) text(effect[field], field);
       for (const field of ['localRepositoryPath', 'remoteRepositoryURL']) if (effect[field] !== undefined) text(effect[field], field, 4096);
       if (effect.remoteUrlDigest !== undefined) requireThat(/^[a-f0-9]{64}$/u.test(effect.remoteUrlDigest), 'INPUT', 'Push permission remote URL digest is invalid');
@@ -138,8 +181,9 @@ export function validateEffect(kind, effect, { strict = false } = {}) {
   if (kind === 'review-result') {
     choice(effect.status, ['Passed', 'ChangesRequired', 'Blocked'], 'review outcome');
     text(effect.evidenceRef, 'review evidence reference');
-    requireThat(/^copilot-cli:\/review(?::|\/|$)/u.test(effect.evidenceRef),
-      'PROVENANCE', 'Review evidence must reference GitHub Copilot CLI /review');
+    requireThat((host ? [host] : Object.values(HOSTS)).some(({ reviewReference }) =>
+      effect.evidenceRef.startsWith(reviewReference) && /^(?:$|[:/])/u.test(effect.evidenceRef.slice(reviewReference.length))),
+    'PROVENANCE', `Review evidence must reference the built-in review${host ? `: ${host.reviewReference}` : ''}`);
     text(effect.summary, 'review summary', 600);
     strings(effect.blockingFindings, 'blocking review findings', 20);
     requireThat(effect.status !== 'Passed' || (effect.blockingFindings.length === 0 && effect.completedStage === 'review'),
@@ -310,7 +354,7 @@ export function testCheckpoint(test) {
   return test.level === 'review' ? 'review' : 'pre-review';
 }
 export function isInteractiveReviewTest(test) {
-  return testCheckpoint(test) === 'review' && /(?:^|[\s/])\/review(?:$|[\s/:])/u.test(test.implementation);
+  return testCheckpoint(test) === 'review' && /(?:^|[\s/])\/(?:code-)?review(?:$|[\s/:])/u.test(test.implementation);
 }
 function unexpiredTestEvidence(evidence, clock) {
   if (evidence?.sourceObservedAt !== undefined &&
@@ -552,13 +596,22 @@ export function assurancePending(cycle, records) {
     records.some(record => record.type === 'assurance-marker' &&
       record.workItemId === cycle?.workItemId));
 }
+/** Whether both commits hold this candidate: the commits between them added only records. */
+export function sameCandidateRevision(cycle, repositoryId, left, right) {
+  if (left === right) return true;
+  const revisions = [...cycle?.earlierRevisions?.[repositoryId] ?? [],
+    cycle?.sources.find(source => source.repositoryId === repositoryId)?.revision];
+  return [left, right].every(revision => typeof revision === 'string' && revisions.includes(revision));
+}
 export function candidateReviewIdentity(cycle, records, comparisonBasesDigest, clock = Date) {
   if (!cycle?.automaticReview || !cycle.reviewSpecDigest ||
       !/^[a-f0-9]{64}$/u.test(comparisonBasesDigest) ||
       !stagePassed(cycle, records, 'local', clock)) return null;
   return digest({
     cycleId: cycle.id, candidate: cycle.candidateDigest, specification: cycle.reviewSpecDigest,
-    sources: cycle.sources, comparisonBasesDigest,
+    // A review stays valid while the commits after it add only records.
+    sources: cycle.sources.map(source =>
+      ({ ...source, revision: cycle.earlierRevisions?.[source.repositoryId]?.[0] ?? source.revision })), comparisonBasesDigest,
     tests: cycle.testSpecDigest, configuration: cycle.configDigest,
     localResults: cycleTests(cycle).filter(test => testCheckpoint(test) === 'pre-review')
       .map(test => [test.id, currentTestEvidence(cycle, records, test, clock)?.id]).sort(),
@@ -594,15 +647,18 @@ export function currentAutomaticReview(cycle, records, clock = Date) {
   const identity = candidateReviewIdentity(cycle, records, latest?.comparisonBasesDigest, clock);
   return identity && latest.candidateIdentity === identity ? latest : null;
 }
+/** The most full reviews that all three specifications together get in one work item. */
+export const MAX_FULL_SPECIFICATION_REVIEWS = 3;
+/** Whether a review passed that completes its stage. All three documents together need a full pass while one is left. */
 export function isQualifyingReviewPass(review) {
-  return review?.state === 'finalized' && review.status === 'Passed' &&
-    (review.passKind === 'full' || review.passKind === undefined);
+  return review?.state === 'finalized' && review.status === 'Passed' && (review.scope !== 'final-3doc' ||
+    review.passKind !== 'focused' || review.earlierFullReviews >= MAX_FULL_SPECIFICATION_REVIEWS);
 }
 export function reviewPassed(cycle, records, clock = Date) {
   if (cycle?.automaticReview) {
     const review = currentAutomaticReview(cycle, records, clock);
-    return isQualifyingReviewPass(review) && review.observedReview === true &&
-      review.observedPassKind === 'full';
+    return isQualifyingReviewPass(review) && review.observedReview === true && review.passKind !== undefined &&
+      review.observedPassKind === review.passKind;
   }
   if (!stagePassed(cycle, records, 'local', clock)) return false;
   const review = activeEvents(records, { cycleId: cycle?.id, clock }).find(record =>

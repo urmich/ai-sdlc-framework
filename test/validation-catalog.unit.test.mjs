@@ -12,7 +12,7 @@ import { buildTestCatalog, flushValidationObjects, readValidationObject,
   stageValidationObject, validateTestCatalog, validateTestDefinitions,
   validationObjectPath } from '../src/validation-catalog.mjs';
 import { digest, LIMITS } from '../src/core.mjs';
-import { readBytes } from '../src/files.mjs';
+import { readBytes, readJson } from '../src/files.mjs';
 import { fixture } from './helpers.mjs';
 import { appendTestObservation, initializeReferencedCycle, prepareCycleEvidence,
   stageCycleEvidence, testHistory } from '../src/validation-evidence.mjs';
@@ -158,6 +158,10 @@ test('bounded reader confirms unchanged bytes under metadata churn but rejects c
     mutate = true;
     await assert.rejects(readBytes(file), { code: 'STALE' });
     assert.equal(handles, 2);
+    // A record is always replaced as a whole, so it is read again.
+    await fs.writeFile(file, original);
+    assert.deepEqual(await readJson(file), { state: 'other' });
+    assert.equal(handles, 4);
   } finally {
     fsPromises.open = open;
     syncBuiltinESMExports();

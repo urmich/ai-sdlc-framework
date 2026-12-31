@@ -64,7 +64,7 @@ export async function check() {
     assert.ok(text.startsWith(`---\nname: ${name}\ndescription:`));
   }
   for (const name of ['knowledge-retrieval', 'coding', 'testing', 'building', 'reviewing']) {
-    const text = await fs.readFile(`assets/instructions/${name}.md`, 'utf8');
+    const text = await fs.readFile(`assets/instructions/${name}/common.md`, 'utf8');
     assert.ok(text.toLowerCase().startsWith(
       `# ${name.replaceAll('-', ' ')} instructions`));
   }

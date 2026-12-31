@@ -2143,8 +2143,29 @@ test('T-PRD015 required public crypto fixture provisioning rejects missing CI ca
   };
   assert.deepEqual(await fetchPinnedFixture(pin, fetcher), bytes);
   assert.equal(options.redirect, 'error');
-  await assert.rejects(fetchPinnedFixture({ ...pin, sha256: '0'.repeat(64) }, fetcher), /integrity mismatch/u);
-  await assert.rejects(fetchPinnedFixture(pin, async () => ({ ok: false })), /unavailable/u);
+  // A failed download is repeated a few times, wrong bytes never.
+  const answers = (...failures) => {
+    const waits = [];
+    const calls = { waits, count: 0, sleep: async ms => { waits.push(ms); } };
+    calls.fetcher = async (...args) => {
+      calls.count++;
+      const failure = failures.length > 1 ? failures.shift() : failures[0];
+      return failure ? failure() : fetcher(...args);
+    };
+    return calls;
+  };
+  const busy = () => ({ ok: false, status: 503 });
+  const limited = () => ({ ok: false, status: 429, headers: new Headers({ 'retry-after': '30' }) });
+  const broken = () => { throw new TypeError('fetch failed'); };
+  const later = answers(limited, busy, broken, undefined);
+  assert.deepEqual(await fetchPinnedFixture(pin, later.fetcher, later), bytes);
+  assert.deepEqual(later.waits, [30_000, 20_000, 60_000]);
+  const never = answers(busy);
+  await assert.rejects(fetchPinnedFixture(pin, never.fetcher, never), /unavailable \(HTTP 503\)/u);
+  assert.equal(never.count, 5);
+  const wrong = answers(undefined);
+  await assert.rejects(fetchPinnedFixture({ ...pin, sha256: '0'.repeat(64) }, wrong.fetcher, wrong), /integrity mismatch/u);
+  assert.equal(wrong.count, 1);
   await assert.rejects(provisionPrCryptoFixture({ root: 'never-created', environment: {} }), /only in CI/u);
   const root = path.join(repositoryRoot, '.test-data', `crypto-missing-input-${randomUUID()}`);
   await fs.mkdir(root, { recursive: true });
@@ -3405,11 +3426,12 @@ test('T-PRD017 every test runs in exactly one part, together with the tests it d
 test('T-PRD017 the slowest tests are spread over the bodies and unrelated edits move nothing', async () => {
   const inventory = await compileValidationInventory(repositoryRoot);
   const plan = await fs.readFile(path.join(repositoryRoot, 'docs', 'sdlc', 'public-readiness', 'test-plan.md'), 'utf8');
-  const slowest = [['test/github-retained-identity-acceptance.test.mjs', 'retained identity acceptance through existing public consumers'],
-    ['test/workflow.test.mjs', 'T-18 superseded current-cycle evidence is pruned from the active working set']]
+  const slowest = [['test/auto-doc-review.test.mjs', 'T-230 automatic candidate Review binds the selected reviewer and current validation'],
+    ['test/github-retained-identity-acceptance.test.mjs', 'retained identity acceptance through existing public consumers'],
+    ['test/auto-doc-review.test.mjs', 'T-233 automatic review narrows until a clean focused pass']]
     .map(([file, name]) => inventory.cases.find(test => test.file === file && test.name === name).id);
   const { parts } = nativeFrameworkShardPlan({ inventory, plan, target: 'macos-x64' });
-  assert.equal(new Set(slowest.map(id => parts.find(part => part.assertionIds.includes(id)).shard)).size, 2);
+  assert.equal(new Set(slowest.map(id => parts.find(part => part.assertionIds.includes(id)).shard)).size, 3);
   const f = partitionFixture();
   const edited = f.compile(f.sources.map(source => source.file.endsWith('.test.mjs') ?
     { ...source, contents: `${source.contents}// An unrelated comment\n` } : source));

@@ -9,7 +9,8 @@ for it. See the [license](LICENSE).
 - The maintainer reviews every contribution from others: its purpose, behavior, tests,
   compatibility and security.
 - The maintainer's own pull requests need no second person, but must pass the same checks.
-- Copilot's `/review` finds defects. It is not an approval on GitHub and does not permit a merge.
+- The built-in review of an agent CLI finds defects. It is not an approval on GitHub and does not
+  permit a merge.
 - After a fix, the tests and the review run again.
 
 ## Merging

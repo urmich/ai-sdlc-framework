@@ -1,18 +1,20 @@
 import path from 'node:path';
 import { LIMITS, PHASES, byteSize, digest, id, now, object, recordLimit, requireThat, safeRecord, text } from './core.mjs';
 import { readBytes, readJson, updateJson } from './files.mjs';
-import { currentTestSpecification, loadConfig, snapshots,
+import { currentTestSpecification, loadConfig, requireReadableDocuments, snapshots,
   synchronizeTestPlan } from './artifacts.mjs';
 import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence,
-  hasStageCompletion, matchesScope, phaseAuthority, reviewPassed, stagePassed,
+  hasStageCompletion, isPublicationDecision, matchesScope, phaseAuthority, requireObservedRepository, reviewPassed, stagePassed,
   validateEffect } from './authority.mjs';
 import { activeStartupGeneration, captureDocReviewSnapshotSet, clearPendingDecisionOwners,
   computeDelegatedProvenanceMap, invalidateStaleDocReviewScope, isSnapshotStaleError,
   resolveDelegatedDecisionBinding, specTransitionRequirement, validateAutomaticCandidateInputs, validateEventStructure,
   readDocReviewSession, withSessionStartupLock } from './doc-review.mjs';
+import { requireNoEarlyChanges } from './early-changes.mjs';
+import { holdsInput } from './hosts.mjs';
 import { candidateContentDigest, candidateSnapshot } from './validation.mjs';
 import { effectiveStagingExecution, stagingExecutionMatches } from './staging.mjs';
-import { cycleTests, requireCatalogSpecification } from './validation-catalog.mjs';
+import { cycleTests, plannedTests, requireCatalogSpecification } from './validation-catalog.mjs';
 import { captureCycleResultEvents, selectTestObservation } from './validation-evidence.mjs';
 import { resolveTestSpecification } from './artifacts.mjs';
 import { selectedPushRemote, validateBinding } from './git.mjs';
@@ -21,11 +23,9 @@ import { requirePublicationSourceObservation, selectedPublicationRepositoryURL,
 import { currentDeployment, publicationDestination, requireCurrentCandidateRevisions,
   requireCurrentDeployment,
   requireCurrentRepositoryEvidence } from './current-evidence.mjs';
-import { typedMessage } from './unattended.mjs';
 
 async function validatePublicationDecision(kind, effect, tx) {
-  if (kind !== 'pr-publication' &&
-      !(kind === 'permission' && effect.grant === 'push')) return;
+  if (!isPublicationDecision(kind, effect)) return;
   const repositoryId = kind === 'pr-publication' ?
     effect.repositoryId : effect.scope?.repositoryIds?.length === 1 ?
       effect.scope.repositoryIds[0] :
@@ -71,7 +71,7 @@ async function validatePublicationDecision(kind, effect, tx) {
     const selected = await selectedPushRemote(member, undefined, effect.target);
     selectedUrl = validateSelectedPushRemote(selected);
     requireThat(effect.remoteUrlDigest === digest(selected.pushURLs), 'EVIDENCE',
-      'Push permission must bind the actual current Git push URL');
+      'remoteUrlDigest must be the SHA-256 of the JSON list of the current push URLs, for example ["https://host/owner/name"]');
     if (effect.delete !== true) requireThat(
       (await validateBinding(member)).head === effect.sourceRevision,
       'STALE', 'Push consent must name the current full commit');
@@ -83,6 +83,13 @@ async function validatePublicationDecision(kind, effect, tx) {
       ...(kind === 'permission' ? { remoteUrlDigest: effect.remoteUrlDigest } : {}),
     }, { push: kind === 'permission' }),
   'EVIDENCE', 'Publication consent requires a current observation of its exact hosted URL');
+}
+
+// Refuses before the user is asked for something that cannot be recorded.
+function requireCurrentPhase(effect, { phase }) {
+  requireThat(!effect.transition || effect.transition.from === phase, 'TRANSITION',
+    `The work item is in ${phase}, so the transition from ${effect.transition?.from} does not start at the current phase. ` +
+    `If the user wants to return to an earlier stage, use an override of the rule "phase" with the transition from ${phase} to it`);
 }
 
 export { captureReceipt } from './hooks.mjs';
@@ -100,11 +107,15 @@ export async function prepareDecision(store, input) {
       'Delegated approval is restricted to specification-phase transitions (requirements -> test-design -> technical-design -> coding)',
     );
   }
-  validateEffect(input.kind, input.effect, { strict: true });
+  if (isPublicationDecision(input.kind, input.effect)) {
+    requireObservedRepository(input.kind, input.effect, await store.records(id(input.workItemId)));
+  }
+  validateEffect(input.kind, input.effect, { strict: true, host: store.host });
   const requestedId = input.id ? id(input.id) : null;
   requireThat(!requestedId || requestedId.length <= 94, 'INPUT',
     'Decision ID must leave room for the durable event prefix');
   const runPrepare = () => store.transaction(input.workItemId, async tx => {
+    requireCurrentPhase(input.effect, tx.checkpoint);
     await validatePublicationDecision(input.kind, input.effect, tx);
     if (input.kind === 'approval' && input.effect.transition?.from &&
         input.effect.transition.from !== 'requirements') {
@@ -124,6 +135,9 @@ export async function prepareDecision(store, input) {
         'Unattended mode is not on in the credited startup session');
       await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic: true });
     }
+    const completedRole = input.kind === 'approval' &&
+      { requirements: 'requirements', 'test-design': 'test-plan' }[input.effect.transition.from];
+    if (completedRole) await requireReadableDocuments(store, input.workItemId, completedRole);
     const invalidateDelegatedStale = async staleMessage => {
       const requirement = specTransitionRequirement(input.effect?.transition);
       const clearedBySession = new Map();
@@ -168,6 +182,7 @@ export async function prepareDecision(store, input) {
     let preparedSnapshots;
     let delegatedDocReview;
     if (input.delegated === true) {
+      await requireNoEarlyChanges(store, { ...tx, records: tx.all() });
       try {
         await captureDocReviewSnapshotSet(store, input.workItemId, roles, { persist: false });
         preparedSnapshots = await snapshots(store, input.workItemId, roles, { persist: true });
@@ -232,7 +247,7 @@ export async function prepareDecision(store, input) {
     const prevPeak = peakMap.get(pending.id);
     if (!prevPeak || byteSize(pending) > byteSize(prevPeak)) peakMap.set(pending.id, pending);
     requireThat(byteSize([...peakMap.values()]) <= LIMITS.workingSet, 'CAPACITY',
-      'Working set budget exceeded; prune superseded records before preparing a decision');
+      'Working set budget exceeded; archive the finished records with `sdlc prune` before preparing a decision');
     for (const obsoletePending of obsoletePendings) {
       tx.remove(obsoletePending.id);
     }
@@ -260,7 +275,7 @@ async function validateCycleDecision(kind, effect, tx, store) {
     'Validation assurance was invalidated; start a new cycle before recording stage decisions');
   requireThat(boundToCycle(effect, cycle), 'STALE', 'Decision does not match the current candidate, cycle, configuration and test specification');
   requireThat(candidateContentDigest(await candidateSnapshot(tx.metadata, tx.manifest)) === cycle.candidateDigest &&
-    await currentTestSpecification(store, tx.checkpoint.workItemId, cycleTests(cycle)) === cycle.testSpecDigest,
+    await currentTestSpecification(store, tx.checkpoint.workItemId, plannedTests(cycle)) === cycle.testSpecDigest,
   'STALE', 'Candidate or Test Plan changed; start a new validation cycle before applying this decision');
   if (cycle.automaticReview && (kind === 'dev-authorization' || effect.completedStage === 'review')) {
     const { candidateReviewSpecDigest } = await import('./doc-review.mjs');
@@ -323,11 +338,11 @@ async function validateCycleDecision(kind, effect, tx, store) {
     requireThat(!cycle.automaticReview, 'PROVENANCE',
       'Use correlated candidate-review evidence for this automatic validation cycle');
     requireThat(stagePassed(cycle, records, 'local', store.clock) || waive('local-validation'),
-      'EVIDENCE', 'Run every required local test before accepting a /review result');
+      'EVIDENCE', `Run every required local test before accepting a ${store.host.words.REVIEW_COMMAND} result`);
     const unresolvedFindings = records.some(record => record.type === 'event' && record.kind === 'review-result' &&
       boundToCycle(record.effect, cycle) && record.effect.status === 'ChangesRequired');
     requireThat(!(unresolvedFindings && effect.status === 'Passed') || waive('review-findings'),
-      'EVIDENCE', 'Blocking /review findings require a changed candidate/new cycle or an explicit scoped override');
+      'EVIDENCE', `Blocking ${store.host.words.REVIEW_COMMAND} findings require a changed candidate/new cycle or an explicit scoped override`);
   }
   if (kind === 'staging-promotion') {
     requireThat(stagePassed(cycle, records, 'DEV', store.clock) || waive('dev-validation'), 'EVIDENCE', 'DEV tests must pass before STAGING promotion');
@@ -361,8 +376,9 @@ async function validateCycleDecision(kind, effect, tx, store) {
     'STAGING result includes a test outside the effective STAGING execution plan');
   }
 }
-// An unattended run may have only one user input: its launch prompt. After a fix, that prompt still covers the DEV target or the
-// branch push it named, but only for the current automatic candidate and with every other term unchanged. Returns what
+// An unattended run may have only one user input: its launch prompt. After a fix, that prompt still covers the DEV test or the branch
+// push it named, but only for the current automatic candidate and with every other term unchanged. The agent finds the
+// environment itself, so the DEV target may differ, for example if the first one did not answer. Returns what
 // makes the new decision distinct; every other reuse of a receipt stays an ID conflict.
 function repeatedUnattendedGrant(existing, receipt, kind, effect, tx, clock) {
   if (existing?.kind !== kind || !effect || receipt.source !== 'userPromptSubmitted') return null;
@@ -372,8 +388,12 @@ function repeatedUnattendedGrant(existing, receipt, kind, effect, tx, clock) {
     const terms = value => digest(Object.fromEntries(Object.entries(value).filter(([key]) => !varying.includes(key))));
     return terms(existing.effect) === terms(effect);
   };
-  if (kind === 'dev-authorization') return effect.cycleId === cycle.id && existing.effect.cycleId !== cycle.id &&
-    sameTerms(['cycleId', 'candidateDigest', 'testSpecDigest']) ? { cycleId: cycle.id } : null;
+  if (kind === 'dev-authorization') {
+    const otherTarget = effect.target !== existing.effect.target;
+    return effect.cycleId === cycle.id && (otherTarget || existing.effect.cycleId !== cycle.id) &&
+      sameTerms(['cycleId', 'candidateDigest', 'testSpecDigest', 'target']) ?
+      { cycleId: cycle.id, ...(otherTarget ? { target: effect.target } : {}) } : null;
+  }
   if (kind === 'permission' && effect.grant === 'push') return effect.sourceRevision &&
     effect.sourceRevision !== existing.effect.sourceRevision && sameTerms(['sourceRevision']) &&
     cycle.sources.some(source => source.revision === effect.sourceRevision) &&
@@ -397,9 +417,10 @@ export async function applyDecision(store, input) {
     }
     receipt = await readJson(path.join(store.runtime, 'sessions', id(input.sessionId), 'receipts', `${id(input.receiptId)}.json`), { limit: LIMITS.record });
     requireThat(receipt.sessionId === input.sessionId && ['userPromptSubmitted', 'ask_user'].includes(receipt.source) &&
-      receipt.inputDigest === digest(typedMessage(input.input)), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
+      holdsInput(store.host, receipt, input.input), 'PROVENANCE', 'Complete input does not match the captured user receipt/session');
     requireThat(receipt.captureProvenance !== 'direct-uncredited', 'PROVENANCE',
-      'Direct receipt capture is uncredited; use the actual supported user input hook');
+      'This message does not count as the user\'s decision, because a command that might call the input hooks was still noted as ' +
+      'running when it arrived. End the turn, let the user answer again in an ordinary message, and use the receipt of that one');
   }
   const runApply = () => store.transaction(input.workItemId, async tx => {
     requireThat(!tx.checkpointMissing, 'RECOVERY',
@@ -427,7 +448,8 @@ export async function applyDecision(store, input) {
       'PROVENANCE', 'Prepared decision is unavailable');
     const kind = preliminaryKind ?? existing?.kind;
     const effect = preliminaryEffect ?? existing?.effect;
-    validateEffect(kind, effect, { strict: !existing });
+    if (!existing) requireObservedRepository(kind, effect, tx.all());
+    validateEffect(kind, effect, existing ? {} : { strict: true, host: store.host });
     if (!existing) {
       if (!isDelegated) {
         requireThat(receipt.captureProvenance === 'supported-input-hook', 'PROVENANCE',
@@ -627,7 +649,7 @@ export async function applyDecision(store, input) {
     } else {
       requireThat(!isDelegated && kind !== 'approval', 'PROVENANCE', 'Phase approvals require decision prepare and retrievable snapshots');
     }
-    if (effect.transition) requireThat(effect.transition.from === tx.checkpoint.phase, 'TRANSITION', 'Transition does not start at the current phase');
+    requireCurrentPhase(effect, tx.checkpoint);
     if (kind === 'approval' && effect.transition?.from && effect.transition.from !== 'requirements') {
       const delegatedProvenance = await computeDelegatedProvenanceMap(store, tx.all(), tx.all());
       requireThat(phaseAuthority(tx.all(), tx.checkpoint, null, {

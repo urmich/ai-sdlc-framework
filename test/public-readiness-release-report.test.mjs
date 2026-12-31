@@ -154,7 +154,7 @@ test('T-PRD037 joined readable readiness retains the complete canonical denomina
   assert.equal(report.logicalPlanCases, definitions.length);
   assert.equal(report.checkpoints.find(row => row.stage === 'L').totals.required, 1);
   assert.equal(report.localSanity.requiredAssertions, 27);
-  assert.deepEqual(report.checkpoints.filter(row => row.stage !== 'L').map(row => row.totals.required), [76, 4, 7, 11]);
+  assert.deepEqual(report.checkpoints.filter(row => row.stage !== 'L').map(row => row.totals.required), [77, 4, 7, 11]);
   assert.ok(report.observers[0].cases.some(row => row.testId === 'T-PRD019'));
   assert.equal(report.releaseHistory[0].data.status, 'Failed');
   assert.equal(report.releaseHistory[1].data.status, 'Passed');
@@ -242,7 +242,7 @@ test('T-PRD054 saved Passed summaries, partial local scope, missing and stale ev
     assert.equal(report.status, 'NotRun', mode);
     const pr = report.checkpoints.find(row => row.stage === 'PR');
     assert.equal(pr.status, 'NotRun', mode);
-    assert.equal(pr.totals.required, 76, mode);
+    assert.equal(pr.totals.required, 77, mode);
     assert.ok(pr.cases.some(row => row.status === 'NotRun'), mode);
   }
   const partial = make();

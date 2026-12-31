@@ -2,13 +2,13 @@
 
 The authoritative detailed guidance is separated by task type in:
 
-- `../instructions/knowledge-retrieval.md`
-- `../instructions/coding.md`
-- `../instructions/testing.md`
-- `../instructions/building.md`
-- `../instructions/reviewing.md`
+- `../instructions/knowledge-retrieval/`
+- `../instructions/coding/`
+- `../instructions/testing/`
+- `../instructions/building/`
+- `../instructions/reviewing/`
 
-Read each applicable focused guide. This file remains a compact compatibility
+Read `common.md` of each applicable folder and the file of your mode there. This file remains a compact compatibility
 summary for repositories or workflows that reference the earlier combined
 template.
 

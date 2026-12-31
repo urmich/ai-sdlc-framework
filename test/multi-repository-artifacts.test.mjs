@@ -691,6 +691,12 @@ test('T-45 multiple Test Plans combine and synchronize without changing legacy i
     item.repositoryId === 'legacy-beta' &&
     item.role === 'test-plan' &&
     (item.digest === 'pending' || item.state === 'pending')));
+  // Every document keeps its state, and neither the list nor the guides push the other one out.
+  assert.deepEqual(pendingPlanResume.artifacts.map(item => [item.role, item.repositoryId, item.state]), [
+    ['requirements', 'primary', 'materialized'], ['test-plan', 'legacy-beta', 'pending'],
+    ['test-plan', 'primary', 'materialized'], ['technical-design', 'primary', 'materialized']]);
+  assert.match(pendingPlanResume.detailNotice, /detailCommand.*locators, digests, operations and repositories/u);
+  assert.match(pendingPlanResume.guides, /coding\/common\.md.*reviewing\/manual\.md$/u);
   let pendingPlanState = await legacy.store.load(legacy.workItemId);
   assert.equal(currentCycle(pendingPlanState.records,
     pendingPlanState.checkpoint).id, first.cycle.id);
@@ -1726,6 +1732,7 @@ test('T-45 compact resume groups large valid artifact inventories without blocki
   assert.equal(result.artifacts, undefined);
   assert.equal(result.artifactSummary.count, 12);
   assert.equal(result.artifactSummary.pending, 12);
+  assert.match(result.guides, /^Read in sdlc\/instructions/u);
   assert.match(result.artifactSummary.inventoryDigest, /^[a-f0-9]{64}$/u);
   assert.equal((await f.store.load(f.workItemId)).recoveryRequired, false);
 });

@@ -46,17 +46,20 @@ export const validationDeclarations = {
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { currentCycle } from '../src/authority.mjs';
 import { runCli } from '../src/cli.mjs';
 import { digest } from '../src/core.mjs';
-import { finalizeDocReview, pendingSpecificationReview, prepareDocReview,
+import { readJson, writeJson } from '../src/files.mjs';
+import { finalizeDocReview, pendingSpecificationReview,
   readDocReviewSequences } from '../src/doc-review.mjs';
+import { commitDocuments, prepareDocReview } from './commit-documents.mjs';
 import { gate } from '../src/gate.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { monitorAssociationKey } from '../src/monitors.mjs';
@@ -89,6 +92,7 @@ async function setPlan(f, ...rows) {
   const relative = await artifact(f, 'test-plan', planHeader + rows.join(''));
   await registerArtifact(f.store, { workItemId: f.workItemId, role: 'test-plan',
     repositoryId: 'primary', path: relative });
+  await commitDocuments(f.store, f.workItemId);
 }
 
 async function start(f, cause) {
@@ -109,31 +113,48 @@ async function draftReport(f, input) {
 
 async function completeAutomaticReview(f, cycle) {
   await recordFixtureTests(f.store, cycle, cycleTests(cycle).filter(test => test.level === 'unit'));
-  // setPlan() replaces the approved Test Plan, so its own review and the review of all three come first.
+  // setPlan() replaces the approved Test Plan, so the review of all three comes first.
   const { records, checkpoint } = await f.store.load(f.workItemId);
   const changed = await pendingSpecificationReview(f.store, f.workItemId, records, checkpoint,
     await readDocReviewSequences(f.store, f.workItemId));
   if (changed) {
-    assert.deepEqual(changed.unreviewed, ['test-plan']);
-    await passReview(f, { scope: 'per-doc', role: 'test-plan' });
+    assert.deepEqual(changed.next, { scope: 'final-3doc', roleKey: 'final-3doc' });
     await passReview(f, { scope: 'final-3doc' });
   }
   await passReview(f, { scope: 'candidate' });
 }
 
+// The agent can record the result while the hook of another tool still runs in another process.
+async function whileAnotherHookRuns(f, action) {
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  try {
+    const token = await f.store.markAssurancePending(f.workItemId, 'Recheck candidate after postToolUse:view');
+    const file = f.store.assurancePath(f.workItemId);
+    const marker = await readJson(file);
+    for (const item of marker.obligations) item.owner.pid = other.pid;
+    await writeJson(file, marker);
+    f.store.waitsForRechecks = true;
+    const [result] = await Promise.all([action(), pause(700).then(() => f.store.clearAssurancePending(f.workItemId, token))]);
+    return result;
+  } finally {
+    f.store.waitsForRechecks = false;
+    other.kill();
+  }
+}
+
 async function passReview(f, scope) {
   const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
   const agentType = 'implementation-review-fixture';
-  const { attemptId, dispatchPlan } = await prepareDocReview(f.store, { ...actor, ...scope,
+  const { attemptId, task } = await prepareDocReview(f.store, { ...actor, ...scope,
     reviewer: { agentType, rationale: 'Independently review the runtime fixture and specs' } });
   const hook = { cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
-    toolArgs: { agent_type: agentType, prompt: dispatchPlan.prompt } };
+    toolArgs: { agent_type: agentType, prompt: task } };
   assert.equal(Boolean((await gate(f.store, hook)).unmanaged), false);
   await handleHook(f.store, 'postToolUse', { ...hook,
     toolResult: { verdict: 'Passed', findingsCount: 0, findings: [] } });
-  await finalizeDocReview(f.store, { ...actor, attemptId, status: 'Passed', findingsCount: 0,
+  await whileAnotherHookRuns(f, () => finalizeDocReview(f.store, { ...actor, attemptId, status: 'Passed', findingsCount: 0,
     summary: 'The fixture candidate is ready for runtime validation', effectiveModel: 'session-default',
-    effectiveReasoningEffort: 'session-default', modelConfirmed: false, fallbackUsed: false });
+    effectiveReasoningEffort: 'session-default', modelConfirmed: false, fallbackUsed: false }));
   f.clock.advance(1);
 }
 
@@ -399,6 +420,14 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
         { ...record, passKind: 'focused' } : record);
     assert.equal(evaluateRuntimeValidation(reviewCycle, focused, f.clock).gaps[0].code,
       'RUNTIME_REVIEW_ORDER', 'Runtime execution after only a focused pass cannot qualify');
+    // Without a provider adapter a DEV case has no proof. The draft then still says which local case passed.
+    const withDev = { ...reviewCycle, tests: [...cycleTests(reviewCycle), { ...cycleTests(reviewCycle)
+      .find(test => test.id === 'T-runtime'), id: 'T-dev', environment: 'DEV', checkpoint: 'DEV', location: 'dev-host' }] };
+    const unconfirmed = renderRuntimeDraftReport(withDev, state.records, { repositoryId: 'primary', sourceRevision,
+      candidateCurrent: true, attempt: { status: 'Completed', reason: 'The candidate also answered in reports-dev.' },
+      cleanup: { status: 'Passed' } }, f.clock);
+    assert.equal(unconfirmed.runtimeReady, false);
+    assert.match(unconfirmed.section, /^\*\*Runtime testing: Unverified\*\* - Passed: T-runtime; T-dev: .*The candidate also answered in reports-dev\.$/mu);
     const passed = await persistReport(completed, successCleanup);
     assert.equal(passed.sourceRevision, sourceRevision);
     assert.equal(passed.testingStatus, 'Passed');
@@ -444,7 +473,12 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
     assert.match(resumedRetry.section, /after the current runtime preparation/u);
     assert.deepEqual(await signOffGaps(resumedRetry.runtimeReport), ['RUNTIME_REPORT_STALE']);
 
-    await f.runGit('commit', '--allow-empty', '-qm', 'Owned alternate revision with identical content');
+    // The same code, but the commit holds a Requirements text that nobody reviewed.
+    const requirements = path.join(f.repo, 'docs', 'requirements.md');
+    const reviewedRequirements = await fs.readFile(requirements);
+    await fs.appendFile(requirements, 'Not reviewed.\n');
+    await f.runGit('commit', '-qam', 'Owned alternate revision with identical code');
+    await fs.writeFile(requirements, reviewedRequirements);
     const alternateRevision = await f.runGit('rev-parse', 'HEAD');
     assert.notEqual(alternateRevision, sourceRevision);
     try {
@@ -455,7 +489,7 @@ test('T-231 current runtime evidence and authorization for automatic PR sign-off
       assert.equal(diagnostic.runtimeReady, false);
       assert.match(diagnostic.section, /Diagnostic only/u);
     } finally {
-      await f.runGit('update-ref', 'HEAD', sourceRevision, alternateRevision);
+      await f.runGit('reset', '-q', sourceRevision);
     }
     assert.equal((await start(f, 'Return to the exact reviewed revision')).id, cycle.id);
     const restoredRetry = await persistReport(completed, notNeeded);

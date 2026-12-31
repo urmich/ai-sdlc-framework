@@ -5,7 +5,7 @@ PackageLocale: en-US
 Publisher: AI SDLC Framework contributors
 PackageName: {{packageName}}
 License: MIT
-ShortDescription: Offline, receipt-bound SDLC workflow for GitHub Copilot CLI
+ShortDescription: Spec-driven development workflow for GitHub Copilot CLI
 Moniker: {{command}}
 Tags:
 - copilot

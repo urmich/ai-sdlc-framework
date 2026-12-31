@@ -8,7 +8,7 @@ explains the solution.
 
 ## Scope
 
-- The framework verifies evidence and records permission. Copilot or another authorized tool
+- The framework verifies evidence and records permission. The agent or another authorized tool
   performs the action on GitHub. The framework does not copy GitHub's API.
 - It covers nine kinds of results: execution, test, artifact, deployment, pull request, Git ref,
   merge, policy and notification.

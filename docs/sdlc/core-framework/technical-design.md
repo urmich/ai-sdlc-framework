@@ -4,7 +4,7 @@ The detailed design of the framework itself. For an introduction, read the
 [Design Overview](../../architecture/design-overview.md) first.
 
 - [Requirements](requirements.md): FR-001 to FR-054
-- [Test Plan](test-plan.md): T-01 to T-60
+- [Test Plan](test-plan.md): T-01 to T-60, T-263 to T-269 and T-274
 
 Everything here is implemented, except [section 17](#17-third-party-oss-trust-and-supply-chain-evidence)
 (FR-054), which is a proposal. Later features have their own design:
@@ -12,6 +12,12 @@ Everything here is implemented, except [section 17](#17-third-party-oss-trust-an
 [GitHub integration](../github-integration/technical-design.md),
 [repository evidence](../repository-evidence/technical-design.md) and
 [tests and release](../public-readiness/technical-design.md).
+
+This document names the commands and files of GitHub Copilot CLI, for which the framework
+was first built. Everything that belongs to one agent CLI is in an adapter of its own, and
+no other part of the framework knows it. The
+[design for more than one agent CLI](../claude-code-support/technical-design.md#1-one-adapter-for-each-host)
+describes the adapters and how an installation gets only the text for its own CLI.
 
 ## 1. Design intent
 
@@ -24,7 +30,8 @@ as incomplete.
 Instructions handle reasoning; a local CLI handles structured records and
 deterministic rules. Hooks evaluate those rules. Lifecycle-stage findings become
 one-time advisories after explicit user direction; other findings make the
-request unmanaged/uncredited but do not veto the tool call.
+request unmanaged/uncredited but do not veto the tool call. Only unattended sessions
+[enforce the order of the stages](../auto-doc-review/technical-design.md#9-the-order-is-enforced).
 Neither instructions nor writable local files form a security boundary against
 a malicious process with the user's privileges. Guarantees below apply to the
 managed execution path; unsupported or missing evidence is reported, not guessed.
@@ -163,18 +170,29 @@ runtime package dependencies.
   hooks/sdlc.json                # framework-owned hook file
   sdlc/bin/sdlc.mjs
   sdlc/src/
-  sdlc/instructions/
-    knowledge-retrieval.md
-    coding.md
-    testing.md
-    building.md
-    reviewing.md
+  sdlc/instructions/<job>/       # starting, knowledge-retrieval, coding, testing, building,
+    common.md                    #   reviewing, publishing, deploying, monitoring
+    manual.md                    # read if the user approves each step
     unattended.md                # read only in unattended mode
+  sdlc/cli.md                    # index of the commands
+  sdlc/cli/<topic>.md
   sdlc/templates/
   sdlc/docs/                     # reader guides
   sdlc/install-manifest.json
   sdlc/runtime/                  # local; not copied into Git
 ```
+
+**One guide for each job and mode.** An agent reads what its current job and its mode need, and
+nothing else. A file exists only if it has content. A rule for both modes stands only in
+`common.md`. `src/guides.mjs` lists the guides of each stage and mode. The start message of an
+unattended session names those of the start, and `resume`, each step to the next stage and a passed
+code review name those that come next. The always-loaded instructions keep only what every session
+needs and explain how to find the rest. The guides of a mode link only to common guides and to
+those of the same mode.
+
+**The command reference** is one page in `docs/reference/cli.md`, because people search in it.
+`splitPage()` divides it for the installation: an index with the conventions, and a file for each
+topic. Links are adapted, so nothing is written twice.
 
 Installation is idempotent. The manifest records new files, hashes of installed
 content, and the exact instructions block inserted. Existing unrelated files
@@ -352,6 +370,27 @@ Each shell family has a distinct conservative tokenizer:
 | PowerShell | Literal words beginning with an executable name and supported later single/double-quoted tokens whose native argument conversion is unambiguous | Quoted executable paths requiring call syntax, empty native arguments that Windows PowerShell 5.1 may discard, parameter-colon forms that PowerShell can split into hidden arguments, expressions, subexpressions, script blocks, stop-parsing, environment interpolation, typographic quotes, ambiguous quote adjacency, redirection/chaining, and Legacy/Standard argument differences not proven compatible |
 | `cmd.exe` | ASCII literal words and whole-token double quoting, including ordinary drive and UNC path tokens | `%VAR%`, delayed `!VAR!`, caret escapes, metacharacters, grouping, chaining/redirection, embedded/adjacent quotes, newlines, and wrapper forms such as nested `cmd /c` |
 
+Joined commands stay outside the managed subset, with one exception. A command of several
+pipelines is bookkeeping if each part is a bookkeeping command of the framework or only
+reads, prints or filters text, and at least one is a framework command. It is a read if each
+part is a read by itself. Its input may come from a pipe, a file or a literal here document.
+Output to a file, a substitution, an expansion, grouping and every other program make the
+whole command unknown. Otherwise an agent that joins `sdlc resume` and `sdlc receipt latest`
+would invalidate the orientation token that it just received, and results in DEV and STAGING.
+
+The same reader finds the shell commands that call the framework's input hooks. The word
+`hook` in a document, message, search or script is not enough, because ordinary documents
+use it, for example a Test Plan with a teardown hook and `sdlc test run`. A command can be a
+call only in one of these cases:
+
+- The shell command names one of the four input events.
+- A text has `hook` directly after the framework's launcher and its options, in any quotes.
+- `hook` is an argument outside every quoted text, beside the launcher or an expansion.
+- The command has the word `hook` and cannot be read.
+
+It is still no call if the text goes only to a command that handles text, to a commit message
+or to the framework. Every other command may run its text and counts as a call.
+
 The tokenizer output is used only to derive and compare a managed action. It is
 not later executed by the framework. Framework-owned subprocesses use
 `execFile` with an executable and argument array. Node entry paths are invoked
@@ -456,6 +495,7 @@ branches in the same checkout must not inherit each other's phase or permissions
 | `runtime/work-items/<id>/records/` | Pending audit events, active authorization metadata, unresolved operation records, evidence references | Local and bounded; pruned by the rules in section 5 |
 | `runtime/pipeline-monitors/<run-key>.json` | Origin, provider/run identity, current monitor status, and optional work-item/cycle link | Supports user-reported runs without a development work item; retains pending completion notifications |
 | `runtime/sessions/<session-id>.json` | Bound work item/member, pending decision, orientation generation, input-receipt references | Per session, never shared as a single compaction flag |
+| `runtime/sessions/<session-id>/requests.json`, `runtime/work-items/<id>/requests.json` | The messages of the user as text, for the [reviewers of an unattended run](../auto-doc-review/technical-design.md#9-the-order-is-enforced) | Local, up to 1 MiB for each file, not redacted and not deleted automatically |
 | `runtime/registry.json` | Discovery index from local repository/worktree bindings to candidate work items | Recoverable index; never authoritative permission |
 
 The manifest is not a state-history log. It changes when durable identity or
@@ -499,6 +539,16 @@ Full status returns complete locator records and digests. If the 1.5 KiB
 orientation/resume budget is exceeded, the compact result still lists every
 role/repository/artifact ID with pending/materialized state and points to
 `sdlc status` for full locators and digests.
+
+`resume()` shortens in this order, and stops as soon as the result fits:
+
+1. An empty reconciliation and the long form of the general note.
+2. Locators, digests, and the revisions of the repositories.
+3. The repositories. One notice then points to all details.
+4. The general note and counts that are zero.
+5. The list of the documents, which becomes a number for each role and one digest.
+6. Everything except the identity, the phase, the token, the next action, the counts, the
+   guides and the review mode. The guides are the last of these to go.
 
 Requirements and Test Plan checks aggregate all registered member documents.
 FR/AC and test IDs are globally unique in the work item, while coverage links
@@ -561,6 +611,10 @@ resolution applies and no fallback can transfer authority between repositories.
 Multiple agents may share a work item. Independent mutating work on different
 work items in the same checkout is not silently combined; use separate worktrees
 or explicitly switch the active binding after outstanding operations are settled.
+One home refuses a second active work item in a checkout. Another home, for example
+that of another agent CLI, cannot know its state. `init` therefore also reads the
+manifests in `.sdlc/work-items/` and returns a warning for every one that is not on
+the default branch, unless this home completed it. It refuses nothing.
 
 ## 5. Thin state, concurrency, and retention
 
@@ -621,7 +675,8 @@ Dead-owner recovery requires confirmed owner termination on the same host and
 an unchanged ownership token, serialized by a recovery lock. Missing or
 unverifiable ownership causes a reported conflict and explicit recovery rather
 than an automatic deletion. Lock waits are bounded; a busy gate reports a
-temporary denial instead of waiting for a hook timeout.
+temporary denial instead of waiting for a hook timeout. A command waits up to 20 seconds for the
+lock, and as long, without holding it, for the hook of another tool that still checks the files.
 
 Under the lock, re-read the expected revision, validate the requested transition,
 and apply the update. A stale revision causes recomputation or a bounded retry,
@@ -642,7 +697,12 @@ files and hope both survive.
 
 Post-tool candidate assurance uses an independent runtime marker with one
 obligation token per concurrent callback. A callback clears only its own token;
-forced revalidation remains sticky until a new cycle is created. The marker is
+forced revalidation remains sticky until a new cycle is created. Each token names
+the process that owns it. A token without a living owner means that a hook was stopped before
+it had checked the files. Recovery then compares them itself: if they are unchanged, the
+local results and the Review stay, and only the results of DEV and STAGING are dropped. While
+another process restores the work item, a hook waits for it, and after a limit it keeps the
+results and leaves the check to the next `resume`. The marker is
 not injected into or persisted as a cycle record, so projection recovery cannot
 corrupt schemas or erase another callback's unresolved obligation.
 
@@ -653,14 +713,16 @@ limited to 1.5 KiB. Snapshot-bearing pending decisions and events are limited to
 64 KiB; operations and ordinary records remain limited to 4 KiB. The active
 local working set is limited to 256 KiB per work item.
 There may be at most 20 unresolved operations and 20 active blockers.
-Input receipts contain metadata and hashes, not copies of user conversations.
+Input receipts contain metadata and hashes, not copies of user conversations. The messages
+themselves are stored apart, in `requests.json`, and never enter the active set or the context.
 Standalone monitor records have the same 4 KiB per-record limit. Session context
 loads a compact summary and relevant run references, not every monitored run.
 
 Limits are checked before an action becomes effective. No silent truncation,
 implicit scope reduction, or dropping of recovery-critical records is permitted.
-On overflow, prune eligible records, then report the remaining capacity problem
-before starting more work. A status summary names omitted detail and a targeted
+Eligible records are pruned at the end of a turn, and after a tool call or before a command that
+adds records (`makeRoom()`) once the active records fill half of their space. On overflow, report the remaining capacity problem and the command
+that prunes before starting more work. A status summary names omitted detail and a targeted
 lookup rather than cutting a sentence that contains an approval condition.
 
 | Record | Eligible for removal |
@@ -704,8 +766,10 @@ A free-form `--evidence "approved"` supplied by the agent is not sufficient.
 The runtime adapter creates an input receipt from `userPromptSubmitted`, or from
 an observed `ask_user` result supported by the installed CLI adapter. The receipt
 contains its source kind, session ID, local receipt ID, timestamp, pending
-decision ID when applicable, and a digest of the actual input. Capture occurs as
-a hook side effect; it does not depend on the CLI consuming hook stdout.
+decision ID when applicable, and a digest of the actual input. Words that the CLI
+puts in front of an answer are not part of it, and a dismissed question creates no
+receipt. Capture occurs as a hook side effect; it does not depend on the CLI
+consuming hook stdout.
 
 For prompted approvals, `sdlc decision prepare` binds the pending decision to the
 transition, work item, and exact artifact snapshots before the agent asks. For
@@ -727,6 +791,13 @@ and revision constraints; it does not claim to prove the semantics of arbitrary
 natural language. The user-visible decision summary makes that interpretation
 reviewable. Plain user prompts are the fallback if a structured-response adapter
 is unsupported; no false "user-verified" record is fabricated.
+
+A receipt has no credit while a command that might call the input hooks is noted as
+running. An agent CLI does not report the end of a command that the user declined, so the
+note ends at the latest with the turn, when no command of it can still run. The hook of a
+sub-agent's end does not count as the end of the turn. If the CLI keeps a log of the session
+that names the end of each tool call, the hook of the next message or tool call looks there
+first and drops the note of every call that has ended.
 
 Runtime receipts reduce accidental self-approval. A process able to modify the
 runtime adapter and local stores can still tamper with them; this is explicitly
@@ -782,6 +853,15 @@ a second request when the instruction clearly covers both. A documentation-only
 instruction does not start implementation. Preserve an out-of-scope label unless
 the user includes the item in the current scope.
 
+`OVERRIDE_RULES` in `src/authority.mjs` lists every rule that a check looks up. A new
+override of another rule is refused, because it could never apply. A transition needs the rule
+`phase` and starts at the current phase, both when the decision is prepared and when it is
+applied. Records of earlier versions stay readable.
+
+A push or pull request permission is compared with the hosted repository that a trusted
+adapter observed. `requireObservedRepository()` therefore refuses it before the user is asked if
+there is no observation. No combination of fields replaces one.
+
 An override can cover a phase, workflow, documentation, testing, or commit rule.
 It never manufactures external permissions or changes an unexecuted test into a
 passed test. Default scope is the identified work, not future unrelated tasks;
@@ -808,11 +888,15 @@ SDLC-Applied: <event ID and digest>
 An `SDLC-Event` contains all reconstruction fields listed above, including scope
 and lifetime, not merely a rule number and a sentence. The human-readable commit
 body explains what changed and why. Audit payloads are size-checked, never
-silently shortened. Source text is not copied into Git.
+silently shortened. Source text is not copied into Git. Agents sometimes write only the ID of the
+event after `SDLC-Event:`. Such a line is ignored, because it restores nothing. Refusing it would
+block the work item for good, since the commit cannot always be changed.
 
 After a successful commit, `sdlc audit record` reads it and verifies the exact
 event IDs, digests, work-item identity, and applied references before recording
-the commit location. The post-tool adapter may invoke the same idempotent check.
+the commit location. The repository defaults to the only member; with several
+members the command names them and asks for one. The post-tool adapter may invoke
+the same idempotent check.
 Git commit execution itself remains the agent's responsibility.
 
 Authorization can be effective before a commit that both audits it and contains
@@ -1015,6 +1099,10 @@ implementation content; it remains visibly unreviewed and grants no Coding,
 Review, or environment readiness. The diff uses the exact provider-resolved
 source and target commit IDs; a same-named local target branch is never
 substituted.
+
+The hook after a tool recognizes `git commit`, `git push` and `gh pr create`. If the local
+tests of the cycle passed and it has no Review result, the hook returns one reminder for
+that cycle. An unattended session gets none, because its own review comes first.
 
 After a PR exists, reviewer feedback, failed tests, or any other candidate-changing
 fix repeats `Coding -> unit-first local validation -> /review -> push`. Provider
@@ -1553,7 +1641,9 @@ After a captured user prompt, findings limited to lifecycle-stage rules are
 converted to a one-time advisory and an empty final decision so normal Copilot
 permissions remain in control. The same session/rule-set advisory is persisted
 and not repeated. Other findings return the same empty final decision without a
-framework advisory and mark the action unmanaged. No framework result
+framework advisory and mark the action unmanaged. In an unattended session
+`enforceUnattendedMode()` runs first and can refuse the request
+([design](../auto-doc-review/technical-design.md#9-the-order-is-enforced)). No framework result
 pre-approves external access; normal Copilot and host controls still decide.
 
 1. Classify the exact tool request and resolve its paths and target.
@@ -1947,6 +2037,13 @@ followed by one concise notification per logical batch.
 The Test Plan template has a visible Status field for each test. Implementation
 references, blocker/activity details, and result evidence are separate metadata.
 
+`requireReadableIds()` reads a Requirements document or Test Plan line by line and
+names the first line whose heading, condition or reference has an ID that the
+coverage report could not find. `artifact register` calls it before it stores
+anything, the approval that completes the phase calls it again, and `sdlc check
+artifacts` reports it. External documents are left out: others may have chosen
+their IDs.
+
 Out-of-scope items enter these documents only on an explicit documentation or
 scope-inclusion instruction. Execution-only permission does not authorize
 documentation; documentation-only permission does not authorize execution.
@@ -1957,6 +2054,12 @@ current candidate still restarts local revalidation and invalidates previous
 remote proof, but does not automatically start remote pipelines, regardless of label.
 
 ## 11. Conformance and exit-code contract
+
+Every command that takes input reads one JSON object from standard input. It stops
+reading as soon as the object is complete. Without any input it goes on after one
+second if standard input is an open socket, which some shells leave open although
+nobody writes to it. It keeps waiting on a pipe, because a pipeline can be slow, and
+hooks always wait for their event. Windows shows a pipe in both cases.
 
 `sdlc check artifacts|state|history|evidence` emits structured per-check results
 and a concise human summary. Conformance verdicts are separate from test statuses
@@ -2076,7 +2179,8 @@ recovery of in-flight operation state.
 
 Use allowlisted structured fields, safe summaries, content digests, and authorized
 references. The CLI does not request credentials or embed whole user prompts,
-incident bodies, or raw logs into state or Git events. Local runtime files use
+incident bodies, or raw logs into records or Git events. The only copy of the user's messages is
+`requests.json` (section 4.2). It stays on this computer. Local runtime files use
 restrictive permissions where supported by the platform.
 
 Secret-pattern detection is a secondary diagnostic, not proof content is safe.

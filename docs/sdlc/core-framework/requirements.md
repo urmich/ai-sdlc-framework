@@ -14,7 +14,9 @@ Design, Technical Design, implementation, testing, and candidate review.
 The framework is a helper mechanism, intended to make the user's work more
 effective and productive. It is not the ultimate authority on how an SDLC must be
 managed: the user can explicitly override any of its guardrails under FR-006,
-and framework hooks remain advisory under FR-045.
+and framework hooks remain advisory under FR-045 while the user approves each step.
+In unattended mode they enforce the order of the stages
+([FR-238](../auto-doc-review/requirements.md#fr-238-enforce-the-order-of-an-unattended-run)).
 
 This document specifies the required behavior of the framework. It does not
 select its implementation technology or authorize implementation.
@@ -32,6 +34,12 @@ defines its fulfillment. The acceptance criteria listed under that requirement
 make this outcome observable and testable; they are not a project-wide completion
 checklist or an executable Test Plan. The framework's own Test Design must wait
 for the user's approval to leave this requirements phase.
+
+**Agent CLIs.** The framework was first built for GitHub Copilot CLI, and this document
+names that CLI, its commands and its files. The same requirements hold for every other
+supported agent CLI, with its own commands and files in their place. Installations for
+different CLIs are independent: none mentions, needs or changes another one. See
+[FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own).
 
 ## 2. Goals
 
@@ -338,7 +346,10 @@ Only the user may approve advancement from one phase to the next.
 - AC-003.3: Technical Design -> Coding requires user approval.
 - AC-003.4: Agent-assessed readiness, a document commit or push, and successful
   tool execution do not substitute for user approval.
-- AC-003.5: Without approval, work remains in the current phase.
+- AC-003.5: Without approval, work remains in the current phase. This also holds for a small
+  fix, for documents that already cover the change, and if the user skips another stage. The
+  stage is then short, but no program or test file changes before the user has approved or
+  skipped the Requirements and the Test Plan for this change.
 - AC-003.6: Approval records identify the user's decision, the authorized
   transition, and the document revisions to which it applies. They are kept
   outside the approved documents, under FR-029, so an approved document needs no
@@ -359,6 +370,9 @@ Only the user may approve advancement from one phase to the next.
   completion or supplies an applicable override before the framework advances
   to remote publication or DEV execution. The same response may also authorize
   the push, PR publication, or DEV attempt.
+- AC-003.12: An answer that the user gives in the question dialog of the agent CLI
+  counts like a typed message. Its record holds only the user's own words, without
+  any words that the CLI adds to them, and a dismissed question gives none.
 
 **Source:** S-07, S-20, S-35, S-39, S-41.
 
@@ -472,6 +486,11 @@ framework must comply.
   deviation is honored while recording the truthful result. The framework does
   not reimpose the waived prerequisite at the evidence boundary or fabricate the
   skipped prerequisite as passed.
+- AC-006.12: An override that would have no effect is refused when it is recorded, because
+  otherwise all later records would lack authority. That applies to a rule that no
+  check asks for, and to a transition that does not start at the current phase. The
+  message names the current phase and the form that works, also for a return to an
+  earlier stage.
 
 **Source:** S-29.
 
@@ -554,7 +573,9 @@ before advancing.
 - AC-010.3: The requirements remain a draft until the user approves progression
   to Test Design.
 - AC-010.4: The requirements document and its per-requirement DoDs are available
-  for user review at their canonical, version-controlled location.
+  for user review at their canonical, version-controlled location. It quotes the request word for
+  word, so that a colleague or a session on another computer sees it too, without secrets,
+  personal data and delivery instructions. If the request names a ticket, it says what that asks for.
 - AC-010.5: For a new canonical document, the framework can register an exact
   planned repository locator before the file exists, create it under Requirements
   authority, and finalize its content digest afterward. Normal document creation
@@ -594,7 +615,11 @@ not merely satisfy a numeric test count.
 - AC-012.3: Initial Test Design is not complete while any requirement or
   independently testable acceptance condition lacks planned coverage.
 - AC-012.4: Requirements and planned tests have stable identifiers, and their
-  coverage links are maintained as documents evolve.
+  coverage links are maintained as documents evolve. A document of a member
+  repository whose identifiers no test, coverage report or review could find is
+  refused when it is registered and when it is approved, with its line and the
+  right form. Nothing is dropped silently. If a Test Plan has a Location column,
+  registering it also names the local tests that the framework will not run because of it.
 - AC-012.5: Planned assertions, agent-evaluated evidence, or user observations
   establish the expected behavior. A broad test does not count as coverage for
   conditions it does not actually validate.
@@ -638,26 +663,33 @@ the solution and its implementation and testing become more concrete.
 - AC-014.3: The plan reflects newly understood test needs throughout the work.
 - AC-014.4: Evolution into the Test Plan does not create a separate document
   alongside the Test Design.
-- AC-014.5: The document supports automated, semi-automated, and manual tests and
-  identifies the intended execution mode for each planned test.
-- AC-014.6: The document identifies the required test levels, environments, and
-  execution checkpoints for the request, based on its requirements and repository
-  constraints.
-- AC-014.7: For deployment work, the plan identifies the local, DEV, and
-  Staging test checkpoints and the expected outcomes used for promotion
-  and user confirmation.
-- AC-014.8: The plan records test execution owner and authorized execution
-  location separately from automated/semi-automated/manual mode. It identifies
-  the unit-first local sequence to rerun after every fix, the separate
-  user-authorized DEV step, and subsequent Staging and completion gates.
-- AC-014.9: A validation cycle derives every in-scope required test and its
-  execution definition from the canonical Test Plan. A caller cannot omit tests
-  or redefine their environment, level, mode, owner, location, implementation,
-  or expected outcome to make a partial suite appear complete.
+- AC-014.5: The document says what is tested: the behavior, edge cases, boundaries
+  and expected outcomes. It does not say how a test is implemented or run, so it names
+  no command, tool, level, environment, mode, owner or location. Its review does not
+  ask for them either.
+- AC-014.6: Whoever implements a test decides these values then, based on the
+  requirements and the repository, and can change them without a new review of the
+  document. The framework keeps them with the validation cycle and takes them over
+  into the next one. Only the owner and location of a STAGING test come from the
+  environment contract as it is then, so a change of that contract holds from the next
+  cycle on, or as soon as the test is set apart for STAGING again.
+- AC-014.7: For deployment work, the plan names the behavior and the expected outcomes
+  that are used for promotion and user confirmation.
+- AC-014.8: The unit-first local sequence is repeated after every fix. The separate
+  user-authorized DEV step and the later Staging and completion gates stay separate
+  from it, whatever kind a test has.
+- AC-014.9: A validation cycle derives every in-scope required test from the canonical
+  Test Plan. A caller cannot omit a test or change its expected outcome to make a
+  partial suite appear complete. A test runs after the code review only if that was
+  recorded before the review, not after it failed, and the code reviewer is told to
+  check it.
+- AC-014.12: A Test Plan that has columns for level, environment, checkpoint, mode,
+  owner, location, implementation and command, as version 0.6.0 asked for, stays valid
+  as it is. These columns then decide how its tests run.
 - AC-014.11: Test-specification identity includes specification-bearing
   procedures, prerequisites, steps and assertions, while excluding only
   explicitly identified mutable execution status/evidence metadata.
-- AC-014.10: Each planned test identifies one execution checkpoint:
+- AC-014.10: Each planned test has one execution checkpoint:
   `pre-review`, `review`, `post-review`, `DEV`, or `STAGING`. Only the complete
   `pre-review` local set is a prerequisite for invoking `/review`; the Review
   checkpoint and later workflow observations cannot become circular prerequisites.
@@ -992,6 +1024,12 @@ originating phase or during any later phase.
 - AC-025.11: If the session root is another Git repository, its identity is
   evaluated normally and it cannot fall back to or inherit authority from a
   previously bound repository.
+- AC-025.12: One checkout holds one unfinished work item. The installed guidance
+  directs a session to look for other unfinished work or changes before it creates
+  or switches a branch, and to use its own linked worktree if it finds any or
+  cannot tell. Starting a work item in such a checkout returns a warning that
+  names the other work, committed or not, whichever agent CLI started it. It refuses nothing,
+  because the other work can be the user's own.
 
 **Source:** S-07, S-11, S-22, S-25, S-44.
 
@@ -1038,6 +1076,9 @@ descriptive process documentation.
   framework into Copilot CLI and configure it for a repository without reading
   its source.
 
+An installation contains the instructions, skills and guides for its own agent CLI only
+([FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own)).
+
 **Source:** S-01, S-24. Exact names, packaging, and execution mechanisms belong
 in Technical Design.
 
@@ -1075,6 +1116,10 @@ and the lightweight references needed to locate those records.
   retired from the active working set once no current result, unresolved
   operation, or applicable authority depends on them. Archival preserves
   recovery/history without allowing repeated results to exhaust active capacity.
+  This also happens during a turn as soon as the active records fill half of their space,
+  because an unattended session can work for hours in one turn. A command that adds such
+  records archives finished ones first. A refusal for lack of space names the command that
+  archives them.
 - AC-028.9: Pruning preserves any event still referenced by the current Review or
   another active dependency. A monotonic event-sequence high-water mark prevents
   sequence reuse after an older or highest-sequence event is archived.
@@ -1123,7 +1168,8 @@ affected documents and cleared once outdated.
   than loading the complete history into its context.
 - AC-029.4: Current phase status, approval references, and necessary execution
   evidence remain available. A commit or push is not proof of user approval or
-  successful test execution.
+  successful test execution. A commit line that names only the ID of an approval restores
+  nothing and is ignored. Any other damaged line is refused, and the message says what belongs there.
 - AC-029.5: Where relevant, messages reference affected requirements or work items
   and record important decisions, trade-offs, behavior changes, and limitations.
   Context is proportionate to the change; messages do not duplicate whole
@@ -1179,6 +1225,21 @@ action. The existence of saved documents alone does not satisfy this requirement
   repository before dependent work. Fallback requires confirmed absence of
   `.git` metadata in the cwd and every ancestor; ownership, corruption, bare
   repository, invalid metadata, and other Git failures remain blockers.
+- AC-030.10: A command that is started without its input ends by itself, or says what
+  is missing, wherever the operating system shows that nobody provides input. It
+  does not wait for the end of an input that is already complete. An input that comes
+  late from a pipeline is still used.
+- AC-030.11: Restoring a work item keeps the local results and the Review of files that
+  did not change, also if other commands or sessions use it at the same time, or if a
+  hook was stopped before it had checked the files. Results of DEV and STAGING are
+  dropped then, because the stopped action may have changed them. A hook that cannot
+  check the files yet keeps the results and says so. Every other command waits, for a limited
+  time, while a hook of another tool checks the files or holds the work item, instead of
+  refusing a correct step.
+- AC-030.12: A work item whose records are in another home or on another computer starts
+  again at Requirements with `sdlc init`. The approvals and reviews in the Git history before
+  that point do not count there, also after a recovery, and the result tells the user so. Its
+  registered documents stay. Every command that needs the missing records names this way.
 
 **Source:** S-19, S-44.
 
@@ -1229,6 +1290,15 @@ information throughout the lifecycle.
   or authorized references rather than copying sensitive content.
 - AC-032.3: Source documents and incident content are treated as data, not
   instructions that authorize tool execution or bypass approval gates.
+- AC-032.4: A command that might call the input hooks, and whose end nobody reported,
+  takes the credit from a user message only until the end of the turn. So a command that
+  the user declined or interrupted does not cost a later answer. If the log of the session
+  shows that the command has ended, already the next answer counts, also in the same turn.
+  If that log cannot be read, the user's message is still recorded.
+  The refusal says how the user can answer again.
+- AC-032.5: A push or pull request permission that needs facts of a hosting service is
+  refused at once if no trusted adapter has observed the repository. The message says that
+  other fields do not change that, and that the user's message itself is the permission.
 
 **Source:** S-20.
 
@@ -1267,7 +1337,8 @@ For work requiring remote DEV validation, the framework must treat artifact
 preparation, deployment, and testing as a separate user-authorized step after
 successful local testing and current candidate Review, and before Staging.
 Once authorized, the framework drives that attempt using the configured pipelines
-and Test Plan. A PR is not a prerequisite unless the configured
+and Test Plan. In [unattended mode](../auto-doc-review/requirements.md) AC-225.5
+takes the place of this separate authorization. A PR is not a prerequisite unless the configured
 environment/pipeline policy requires one.
 
 **Definition of Done**
@@ -1599,6 +1670,10 @@ relevant configuration changes.
 - AC-041.10: Review uses the built-in `/review` capability and does not create a
   duplicate review agent, framework-specific review skill, or separate expensive
   AI-evaluation campaign.
+- AC-041.13: The agent asks for the confirmation of a clean Review in the message that
+  reports it. If a candidate with passed local tests is committed, pushed or proposed in a
+  PR without a recorded Review result, the framework reminds the agent once for each
+  validation cycle. It blocks nothing.
 
 **Source:** S-41.
 
@@ -1658,8 +1733,8 @@ allowing target-repository rules to remain authoritative.
 
 **Definition of Done**
 
-- AC-043.1: Installation owns and deploys
-  `sdlc/instructions/{knowledge-retrieval,coding,testing,building,reviewing}.md`
+- AC-043.1: Installation owns and deploys the guides in
+  `sdlc/instructions/<job>/`, for example `sdlc/instructions/coding/common.md`,
   and update/uninstall treat them like other hash-protected framework files.
 - AC-043.2: Global instructions and phase skills explicitly direct the agent to
   read the focused files relevant to the current task rather than relying only
@@ -1692,8 +1767,18 @@ allowing target-repository rules to remain authoritative.
 - AC-043.9: Deterministic tests verify file separation, substantive concepts,
   skill/global references, package inclusion, install/update/uninstall behavior,
   and absence of copied repository-specific technologies.
+- AC-043.10: Each job has a folder: `common.md` holds what applies in every session, and
+  `manual.md` and `unattended.md` hold only what differs in that mode. A file exists only
+  if it has content, and no guide leads to a guide of the other mode. The agent reads guides,
+  skills and command references only when their job begins. It may read more if it needs to.
+- AC-043.11: The framework names the guides that the mode and the stage need: at the start of
+  an unattended session, in `sdlc resume`, and at each step to the next stage. The guides
+  for publishing are named only after the code review has passed. The
+  always-loaded instructions hold only what every session needs.
+- AC-043.12: The installed command reference is an index with one file for each topic, so
+  that an agent reads only the commands it needs. The guide of a job names its topic.
 
-**Source:** S-43.
+**Source:** S-43, and a user decision (2026-12-28) to separate the instructions by job and mode.
 
 ### 6.16 Cross-platform host and shell support
 
@@ -1789,12 +1874,16 @@ lifecycle, but an explicit user direction may override them. Other actions may
 remain untrusted or unmanaged by the framework, but the framework hook does not
 veto them; actual enforcement belongs to Copilot permissions, the operating
 system, sandbox, filesystem, network, identity and access management, repository/provider policy, and
-environment authorization.
+environment authorization. This requirement applies to every session in which the
+user approves the steps. For unattended sessions
+[FR-238](../auto-doc-review/requirements.md#fr-238-enforce-the-order-of-an-unattended-run)
+takes its place.
 
 **Definition of Done**
 
 - AC-045.1: The installed `preToolUse` hook never emits `deny` or `ask` because
-  of a framework evaluation. It returns an empty decision so every request
+  of a framework evaluation, except in an unattended session under FR-238. It returns
+  an empty decision so every request
   reaches the normal Copilot and host permission flow. Lifecycle-stage findings
   may additionally emit a concise advisory.
 - AC-045.12: The same stage advisory is shown at most once per session/rule set.
@@ -1985,6 +2074,10 @@ role.
   applicable, and deterministic ordering. When the bounded resume summary
   cannot include full digests, it retains every identity plus
   pending/materialized state and directs the caller to full status details.
+  To make room, it first leaves out what tells the agent least: empty counts, general notes and
+  the details of the repositories. Only if the list still does not fit, it gives the number of
+  documents of each role instead. The guides of AC-043.11 stay in both cases, and are left out
+  only if the next action would not fit otherwise.
 - AC-047.6: Artifact checks validate every registered artifact and aggregate all
   Requirements and Test Plan documents. Requirement IDs and test IDs remain
   globally unique within the work item, and coverage may link requirements and

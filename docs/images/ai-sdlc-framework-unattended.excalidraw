@@ -1,7 +1,7 @@
 {
   "type": "excalidraw",
   "version": 2,
-  "source": "claude",
+  "source": "https://excalidraw.com",
   "elements": [
     {
       "type": "rectangle",
@@ -61,7 +61,7 @@
       "type": "arrow",
       "id": "requirements-to-review",
       "x": 430,
-      "y": 366,
+      "y": 352,
       "width": 66,
       "height": 0,
       "points": [
@@ -78,6 +78,30 @@
       "backgroundColor": "transparent",
       "strokeWidth": 2,
       "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "requirements-findings",
+      "x": 500,
+      "y": 384,
+      "width": 65,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -65,
+          0
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
       "startArrowhead": null,
       "endArrowhead": "arrow"
     },
@@ -117,7 +141,7 @@
       "type": "arrow",
       "id": "test-plan-to-review",
       "x": 430,
-      "y": 556,
+      "y": 542,
       "width": 66,
       "height": 0,
       "points": [
@@ -134,6 +158,30 @@
       "backgroundColor": "transparent",
       "strokeWidth": 2,
       "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "test-plan-findings",
+      "x": 500,
+      "y": 574,
+      "width": 65,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -65,
+          0
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
       "startArrowhead": null,
       "endArrowhead": "arrow"
     },
@@ -173,7 +221,7 @@
       "type": "arrow",
       "id": "technical-design-to-review",
       "x": 430,
-      "y": 746,
+      "y": 732,
       "width": 66,
       "height": 0,
       "points": [
@@ -190,6 +238,30 @@
       "backgroundColor": "transparent",
       "strokeWidth": 2,
       "strokeStyle": "solid",
+      "startArrowhead": null,
+      "endArrowhead": "arrow"
+    },
+    {
+      "type": "arrow",
+      "id": "technical-design-findings",
+      "x": 500,
+      "y": 764,
+      "width": 65,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -65,
+          0
+        ]
+      ],
+      "strokeColor": "#c2255c",
+      "backgroundColor": "transparent",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
       "startArrowhead": null,
       "endArrowhead": "arrow"
     },
@@ -520,9 +592,9 @@
     {
       "type": "arrow",
       "id": "loop-0",
-      "x": 462,
+      "x": 522,
       "y": 1180,
-      "width": 66,
+      "width": 90,
       "height": 0,
       "points": [
         [
@@ -530,7 +602,7 @@
           0
         ],
         [
-          66,
+          90,
           0
         ]
       ],
@@ -544,9 +616,9 @@
     {
       "type": "arrow",
       "id": "loop-1",
-      "x": 772,
+      "x": 916,
       "y": 1180,
-      "width": 66,
+      "width": 90,
       "height": 0,
       "points": [
         [
@@ -554,7 +626,7 @@
           0
         ],
         [
-          66,
+          90,
           0
         ]
       ],
@@ -568,9 +640,9 @@
     {
       "type": "arrow",
       "id": "loop-2",
-      "x": 1082,
+      "x": 1310,
       "y": 1180,
-      "width": 67,
+      "width": 89,
       "height": 0,
       "points": [
         [
@@ -578,31 +650,7 @@
           0
         ],
         [
-          67,
-          0
-        ]
-      ],
-      "strokeColor": "#c2255c",
-      "backgroundColor": "transparent",
-      "strokeWidth": 2,
-      "strokeStyle": "solid",
-      "startArrowhead": null,
-      "endArrowhead": "arrow"
-    },
-    {
-      "type": "arrow",
-      "id": "loop-3",
-      "x": 1393,
-      "y": 1180,
-      "width": 66,
-      "height": 0,
-      "points": [
-        [
-          0,
-          0
-        ],
-        [
-          66,
+          89,
           0
         ]
       ],
@@ -616,9 +664,9 @@
     {
       "type": "arrow",
       "id": "loop-repeat",
-      "x": 1273,
+      "x": 720,
       "y": 1226,
-      "width": 621,
+      "width": 348,
       "height": 22,
       "points": [
         [
@@ -630,11 +678,11 @@
           22
         ],
         [
-          -621,
+          -348,
           22
         ],
         [
-          -621,
+          -348,
           5
         ]
       ],
@@ -648,9 +696,9 @@
     {
       "type": "arrow",
       "id": "loop-repeat-focused",
-      "x": 962,
+      "x": 1160,
       "y": 1226,
-      "width": 0,
+      "width": 348,
       "height": 22,
       "points": [
         [
@@ -660,6 +708,14 @@
         [
           0,
           22
+        ],
+        [
+          -348,
+          22
+        ],
+        [
+          -348,
+          5
         ]
       ],
       "strokeColor": "#c2255c",
@@ -667,14 +723,14 @@
       "strokeWidth": 2,
       "strokeStyle": "dashed",
       "startArrowhead": null,
-      "endArrowhead": null
+      "endArrowhead": "arrow"
     },
     {
       "type": "arrow",
       "id": "loop-first-pass",
-      "x": 342,
+      "x": 372,
       "y": 1134,
-      "width": 1241,
+      "width": 1181,
       "height": 14,
       "points": [
         [
@@ -686,11 +742,11 @@
           -14
         ],
         [
-          1241,
+          1181,
           -14
         ],
         [
-          1241,
+          1181,
           -4
         ]
       ],
@@ -1035,7 +1091,7 @@
       "y": 193,
       "width": 958,
       "height": 20,
-      "text": "The launch prompt states the outcome. It alone can allow a commit, a push, a DEV deployment and a draft PR.",
+      "text": "The launch prompt states the outcome. It alone can allow a commit, a push and a draft PR.",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -1346,11 +1402,11 @@
     {
       "type": "text",
       "id": "test-plan-copy-1",
-      "x": 134,
+      "x": 143,
       "y": 553,
-      "width": 232,
+      "width": 214,
       "height": 20,
-      "text": "Evidence planned for every",
+      "text": "Says what is tested, and",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -1360,11 +1416,11 @@
     {
       "type": "text",
       "id": "test-plan-copy-2",
-      "x": 161,
+      "x": 148,
       "y": 576,
-      "width": 179,
+      "width": 206,
       "height": 20,
-      "text": "acceptance criterion",
+      "text": "which result is correct",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -1432,11 +1488,11 @@
     {
       "type": "text",
       "id": "test-plan-review-copy-1",
-      "x": 569,
+      "x": 511,
       "y": 553,
-      "width": 232,
+      "width": 348,
       "height": 20,
-      "text": "Covers each criterion with",
+      "text": "Checked against the Requirements: every",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -1446,11 +1502,11 @@
     {
       "type": "text",
       "id": "test-plan-review-copy-2",
-      "x": 565,
+      "x": 512,
       "y": 576,
-      "width": 241,
+      "width": 348,
       "height": 20,
-      "text": "positive and negative cases",
+      "text": "criterion, limit and failure has a test",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -1920,11 +1976,11 @@
     {
       "type": "text",
       "id": "local-tests-copy-1",
-      "x": 987,
+      "x": 952,
       "y": 553,
-      "width": 277,
+      "width": 348,
       "height": 20,
-      "text": "Unit tests first, then the rest",
+      "text": "Unit tests first, then the running code",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -2120,11 +2176,11 @@
     {
       "type": "text",
       "id": "runtime-title",
-      "x": 1441,
+      "x": 1496,
       "y": 329,
-      "width": 271,
+      "width": 160,
       "height": 28,
-      "text": "Test running candidate",
+      "text": "Test remotely",
       "fontSize": 22,
       "fontFamily": 2,
       "strokeColor": "#111827",
@@ -2138,7 +2194,7 @@
       "y": 363,
       "width": 349,
       "height": 20,
-      "text": "Locally, or in DEV if the prompt allows",
+      "text": "Only if no local test is equal",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -2380,7 +2436,7 @@
       "y": 1018,
       "width": 170,
       "height": 20,
-      "text": "deploys beyond DEV.",
+      "text": "deploys to production.",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -2390,11 +2446,11 @@
     {
       "type": "text",
       "id": "documents-heading",
-      "x": 592,
+      "x": 549,
       "y": 1082,
-      "width": 616,
+      "width": 702,
       "height": 28,
-      "text": "How each document review, R1 to R4, reaches a pass",
+      "text": "How the review of all three documents, R4, reaches a pass",
       "fontSize": 22,
       "fontFamily": 2,
       "strokeColor": "#111827",
@@ -2406,7 +2462,7 @@
       "id": "loop-full",
       "x": 222,
       "y": 1134,
-      "width": 240,
+      "width": 300,
       "height": 92,
       "strokeColor": "#c2255c",
       "backgroundColor": "#ffe3ec",
@@ -2419,7 +2475,7 @@
     {
       "type": "text",
       "id": "loop-full-title",
-      "x": 275,
+      "x": 304,
       "y": 1154,
       "width": 135,
       "height": 28,
@@ -2433,11 +2489,11 @@
     {
       "type": "text",
       "id": "loop-full-copy-1",
-      "x": 280,
+      "x": 221,
       "y": 1188,
-      "width": 125,
+      "width": 303,
       "height": 20,
-      "text": "Complete scope",
+      "text": "The first, second and third review",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -2447,9 +2503,9 @@
     {
       "type": "rectangle",
       "id": "loop-fix",
-      "x": 532,
+      "x": 616,
       "y": 1134,
-      "width": 240,
+      "width": 300,
       "height": 92,
       "strokeColor": "#1971c2",
       "backgroundColor": "#d0ebff",
@@ -2462,11 +2518,11 @@
     {
       "type": "text",
       "id": "loop-fix-title",
-      "x": 554,
+      "x": 662,
       "y": 1154,
-      "width": 197,
+      "width": 209,
       "height": 28,
-      "text": "Fix the document",
+      "text": "Fix the documents",
       "fontSize": 22,
       "fontFamily": 2,
       "strokeColor": "#111827",
@@ -2476,7 +2532,7 @@
     {
       "type": "text",
       "id": "loop-fix-copy-1",
-      "x": 558,
+      "x": 672,
       "y": 1188,
       "width": 188,
       "height": 20,
@@ -2490,9 +2546,9 @@
     {
       "type": "rectangle",
       "id": "loop-focused",
-      "x": 842,
+      "x": 1010,
       "y": 1134,
-      "width": 240,
+      "width": 300,
       "height": 92,
       "strokeColor": "#c2255c",
       "backgroundColor": "#ffe3ec",
@@ -2505,7 +2561,7 @@
     {
       "type": "text",
       "id": "loop-focused-title",
-      "x": 876,
+      "x": 1074,
       "y": 1154,
       "width": 172,
       "height": 28,
@@ -2519,54 +2575,11 @@
     {
       "type": "text",
       "id": "loop-focused-copy-1",
-      "x": 833,
+      "x": 1034,
       "y": 1188,
-      "width": 259,
+      "width": 250,
       "height": 20,
-      "text": "Only findings and their fixes",
-      "fontSize": 16,
-      "fontFamily": 2,
-      "strokeColor": "#364152",
-      "textAlign": "center",
-      "verticalAlign": "top"
-    },
-    {
-      "type": "rectangle",
-      "id": "loop-confirm",
-      "x": 1153,
-      "y": 1134,
-      "width": 240,
-      "height": 92,
-      "strokeColor": "#c2255c",
-      "backgroundColor": "#ffe3ec",
-      "fillStyle": "solid",
-      "strokeWidth": 2,
-      "roundness": {
-        "type": 3
-      }
-    },
-    {
-      "type": "text",
-      "id": "loop-confirm-title",
-      "x": 1169,
-      "y": 1154,
-      "width": 209,
-      "height": 28,
-      "text": "Full review again",
-      "fontSize": 22,
-      "fontFamily": 2,
-      "strokeColor": "#111827",
-      "textAlign": "center",
-      "verticalAlign": "top"
-    },
-    {
-      "type": "text",
-      "id": "loop-confirm-copy-1",
-      "x": 1157,
-      "y": 1188,
-      "width": 232,
-      "height": 20,
-      "text": "Fresh reviewer, same files",
+      "text": "What changed after the third",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -2576,9 +2589,9 @@
     {
       "type": "rectangle",
       "id": "loop-pass",
-      "x": 1463,
+      "x": 1403,
       "y": 1134,
-      "width": 240,
+      "width": 300,
       "height": 92,
       "strokeColor": "#1971c2",
       "backgroundColor": "#d0ebff",
@@ -2591,7 +2604,7 @@
     {
       "type": "text",
       "id": "loop-pass-title",
-      "x": 1547,
+      "x": 1516,
       "y": 1154,
       "width": 73,
       "height": 28,
@@ -2605,7 +2618,7 @@
     {
       "type": "text",
       "id": "loop-pass-copy-1",
-      "x": 1471,
+      "x": 1441,
       "y": 1188,
       "width": 224,
       "height": 20,
@@ -2676,7 +2689,7 @@
     {
       "type": "text",
       "id": "loop-label-0",
-      "x": 466,
+      "x": 535,
       "y": 1157,
       "width": 62,
       "height": 18,
@@ -2689,12 +2702,12 @@
     },
     {
       "type": "text",
-      "id": "loop-label-2",
-      "x": 1098,
-      "y": 1157,
-      "width": 39,
+      "id": "loop-label-1-1",
+      "x": 925,
+      "y": 1148,
+      "width": 70,
       "height": 18,
-      "text": "clean",
+      "text": "after the",
       "fontSize": 14,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -2703,8 +2716,22 @@
     },
     {
       "type": "text",
-      "id": "loop-label-3",
-      "x": 1409,
+      "id": "loop-label-1-2",
+      "x": 940,
+      "y": 1190,
+      "width": 39,
+      "height": 18,
+      "text": "third",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-label-2",
+      "x": 1334,
       "y": 1157,
       "width": 39,
       "height": 18,
@@ -2718,7 +2745,21 @@
     {
       "type": "text",
       "id": "loop-repeat-label",
-      "x": 742,
+      "x": 429,
+      "y": 1254,
+      "width": 234,
+      "height": 18,
+      "text": "review all three again in full",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "loop-third-label",
+      "x": 908,
       "y": 1254,
       "width": 156,
       "height": 18,
@@ -3020,11 +3061,11 @@
     {
       "type": "text",
       "id": "code-runtime-title",
-      "x": 1122,
+      "x": 1178,
       "y": 1494,
-      "width": 271,
+      "width": 160,
       "height": 28,
-      "text": "Test running candidate",
+      "text": "Test remotely",
       "fontSize": 22,
       "fontFamily": 2,
       "strokeColor": "#111827",
@@ -3038,7 +3079,7 @@
       "y": 1528,
       "width": 259,
       "height": 20,
-      "text": "Locally, or in DEV if allowed",
+      "text": "Only if no local test is equal",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -3234,11 +3275,11 @@
     {
       "type": "text",
       "id": "code-spec-review-title",
-      "x": 391,
+      "x": 397,
       "y": 1380,
-      "width": 197,
+      "width": 185,
       "height": 28,
-      "text": "Document reviews",
+      "text": "Document review",
       "fontSize": 22,
       "fontFamily": 2,
       "strokeColor": "#111827",
@@ -3248,11 +3289,11 @@
     {
       "type": "text",
       "id": "code-spec-review-copy-1",
-      "x": 386,
+      "x": 390,
       "y": 1414,
-      "width": 206,
+      "width": 197,
       "height": 20,
-      "text": "Its own review, then R4",
+      "text": "All three together, R4",
       "fontSize": 16,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -3290,11 +3331,11 @@
     {
       "type": "text",
       "id": "code-spec-note-1",
-      "x": 737,
+      "x": 708,
       "y": 1383,
-      "width": 799,
+      "width": 856,
       "height": 21,
-      "text": "If the work changes a document, that document is reviewed on its own again, and then",
+      "text": "If the work changes documents, the agent makes all changes first. Then all three documents",
       "fontSize": 17,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -3304,11 +3345,11 @@
     {
       "type": "text",
       "id": "code-spec-note-2",
-      "x": 732,
+      "x": 718,
       "y": 1407,
-      "width": 809,
+      "width": 838,
       "height": 21,
-      "text": "all three together (R4). R5 cannot start until R4 has passed on the current versions.",
+      "text": "are reviewed together (R4). R5 cannot start until R4 has passed on the current versions.",
       "fontSize": 17,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -3360,11 +3401,11 @@
     {
       "type": "text",
       "id": "code-note-1",
-      "x": 258,
+      "x": 215,
       "y": 1609,
-      "width": 1285,
+      "width": 1371,
       "height": 21,
-      "text": "Every fix is a new candidate: it is committed, tested locally and reviewed again. After R5 findings, R5 is first focused and then full.",
+      "text": "Every fix is a new candidate: it is committed, tested locally and reviewed again. After the first R5, the reviews cover only what changed since.",
       "fontSize": 17,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -3388,11 +3429,11 @@
     {
       "type": "text",
       "id": "blocked",
-      "x": 239,
+      "x": 116,
       "y": 1681,
-      "width": 1323,
+      "width": 1570,
       "height": 21,
-      "text": "A rejected reviewer model is retried once with the session default. If a reviewer still cannot run, the run stops and sdlc status says why.",
+      "text": "R1 to R3 are focused: on what changed and what it affects. A rejected reviewer model is retried once with the session default. If no reviewer can run, the run stops.",
       "fontSize": 17,
       "fontFamily": 2,
       "strokeColor": "#364152",
@@ -3580,8 +3621,36 @@
       "y": 1761,
       "width": 1285,
       "height": 21,
-      "text": "Delegated approval moves the work to its next phase. Only the launch prompt can allow a commit, a push, a DEV deployment or a draft PR.",
+      "text": "Delegated approval moves the work to its next phase. Only the launch prompt can allow a commit, a push or a draft PR.",
       "fontSize": 17,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "document-findings-label-1",
+      "x": 518,
+      "y": 252,
+      "width": 335,
+      "height": 18,
+      "text": "Findings: the agent fixes them all, commits",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "strokeColor": "#364152",
+      "textAlign": "center",
+      "verticalAlign": "top"
+    },
+    {
+      "type": "text",
+      "id": "document-findings-label-2",
+      "x": 576,
+      "y": 270,
+      "width": 218,
+      "height": 18,
+      "text": "and asks for the next review",
+      "fontSize": 14,
       "fontFamily": 2,
       "strokeColor": "#364152",
       "textAlign": "center",

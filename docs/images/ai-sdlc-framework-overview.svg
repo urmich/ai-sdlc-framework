@@ -49,7 +49,7 @@
   <rect x="70" y="220" width="500" height="165" rx="22" class="define"/>
   <circle cx="93" cy="243" r="14" fill="#1971c2"/>
   <text x="93" y="247" class="step">1</text>
-  <text x="320" y="263" class="box-title">Requirements + acceptance criteria</text>
+  <text x="320" y="263" class="box-title">Requirements</text>
   <text x="320" y="298" class="box-copy">
     <tspan x="320">Clarify intent, constraints, and assumptions</tspan>
     <tspan x="320" dy="24">Define observable success</tspan>
@@ -61,10 +61,10 @@
   <rect x="70" y="470" width="500" height="165" rx="22" class="test"/>
   <circle cx="93" cy="493" r="14" fill="#7048e8"/>
   <text x="93" y="497" class="step">2</text>
-  <text x="320" y="513" class="box-title">Test strategy + living evidence plan</text>
+  <text x="320" y="513" class="box-title">Test Plan</text>
   <text x="320" y="548" class="box-copy">
-    <tspan x="320">Map every acceptance criterion to evidence</tspan>
-    <tspan x="320" dy="24">Define positive and negative outcomes</tspan>
+    <tspan x="320">Say what is tested for each requirement</tspan>
+    <tspan x="320" dy="24">and which result is correct</tspan>
   </text>
 
   <rect x="220" y="662" width="200" height="34" rx="17" class="decision"/>
@@ -73,7 +73,7 @@
   <rect x="70" y="720" width="500" height="165" rx="22" class="define"/>
   <circle cx="93" cy="743" r="14" fill="#1971c2"/>
   <text x="93" y="747" class="step">3</text>
-  <text x="320" y="763" class="box-title">Technical design</text>
+  <text x="320" y="763" class="box-title">Technical Design</text>
   <text x="320" y="798" class="box-copy">
     <tspan x="320">Select architecture after outcomes</tspan>
     <tspan x="320" dy="24">and evidence are clear</tspan>
@@ -85,7 +85,7 @@
   <rect x="650" y="220" width="500" height="165" rx="22" class="build"/>
   <circle cx="673" cy="243" r="14" fill="#2b8a3e"/>
   <text x="673" y="247" class="step">4</text>
-  <text x="900" y="273" class="box-title">Incremental implementation</text>
+  <text x="900" y="273" class="box-title">Coding</text>
   <text x="900" y="315" class="box-copy">
     <tspan x="900">Build against approved intent</tspan>
     <tspan x="900" dy="24">Preserve end-to-end traceability</tspan>
@@ -94,7 +94,7 @@
   <rect x="650" y="470" width="500" height="165" rx="22" class="build"/>
   <circle cx="673" cy="493" r="14" fill="#2b8a3e"/>
   <text x="673" y="497" class="step">5</text>
-  <text x="900" y="523" class="box-title">Unit-first local verification</text>
+  <text x="900" y="523" class="box-title">Local tests, unit tests first</text>
   <text x="900" y="565" class="box-copy">
     <tspan x="900">Every correction starts a fresh</tspan>
     <tspan x="900" dy="24">candidate-bound evidence cycle</tspan>
@@ -103,7 +103,7 @@
   <rect x="650" y="720" width="500" height="165" rx="22" class="neutral"/>
   <circle cx="673" cy="743" r="14" fill="#495057"/>
   <text x="673" y="747" class="step">6</text>
-  <text x="900" y="773" class="box-title">Independent code review</text>
+  <text x="900" y="773" class="box-title">Code review</text>
   <text x="900" y="815" class="box-copy">
     <tspan x="900">Inspect the exact locally validated change set</tspan>
     <tspan x="900" dy="24">Fix findings, then rerun local validation</tspan>
@@ -115,7 +115,7 @@
   <rect x="1230" y="220" width="500" height="165" rx="22" class="release"/>
   <circle cx="1253" cy="243" r="14" fill="#e67700"/>
   <text x="1253" y="247" class="step">7</text>
-  <text x="1480" y="263" class="box-title">Development validation</text>
+  <text x="1480" y="263" class="box-title">DEV</text>
   <text x="1480" y="298" class="box-copy">
     <tspan x="1480">Build, deploy, and test</tspan>
     <tspan x="1480" dy="24">with explicit authorization</tspan>
@@ -127,7 +127,7 @@
   <rect x="1230" y="470" width="500" height="165" rx="22" class="release"/>
   <circle cx="1253" cy="493" r="14" fill="#e67700"/>
   <text x="1253" y="497" class="step">8</text>
-  <text x="1480" y="513" class="box-title">Pre-production validation</text>
+  <text x="1480" y="513" class="box-title">STAGING</text>
   <text x="1480" y="548" class="box-copy">
     <tspan x="1480">Policy-selected owner and environment</tspan>
     <tspan x="1480" dy="24">Candidate-bound validation evidence</tspan>

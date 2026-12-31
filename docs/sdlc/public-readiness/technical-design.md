@@ -25,7 +25,7 @@ change
 | Part | Code |
 | --- | --- |
 | Test inventory, profiles and runner | `scripts/validation-inventory.mjs`, `test-profiles.mjs`, `test-runner.mjs`, `test-worker.mjs`, `test-scheduling.mjs`, `test-budget.mjs` |
-| Tests on the four systems | `scripts/ci.mjs`, `native-validation.mjs`, `native-toolchain.mjs`, `.github/workflows/ci.yml`, `native-tests.yml`, `copilot-cli.yml` |
+| Tests on the four systems | `scripts/ci.mjs`, `native-validation.mjs`, `native-toolchain.mjs`, `.github/workflows/ci.yml`, `native-tests.yml`, `copilot-cli.yml`, `claude-cli.yml` |
 | Evidence and readiness, also for other projects | `src/evidence.mjs`, `validation-readiness.mjs`, `validation-report.mjs`, `validation-evidence.mjs`, `validation-catalog.mjs` |
 | Requirements coverage in the pull request | `src/coverage.mjs`, `coverage-cli.mjs`, `.github/workflows/coverage.yml` |
 | Merge rules | `.github/rulesets/`, `.github/CODEOWNERS`, `scripts/workflow-policy.mjs` |
@@ -80,6 +80,11 @@ correct one.
 
 Each group has its own home, cache, Git and temporary folders. Tests that change environment
 variables or modules never run at the same time in one process.
+
+On Windows a helper in `test/windows-runtime-observer` watches how a stopped command ends. PowerShell
+starts it and compiles its C# part, which takes about a second, but much longer on a busy runner. Both
+steps have their own limit of 15 seconds, and the second one begins when the compilation begins. The
+limits for the watched command are separate and stay short.
 
 ### 2.4 Reports
 
@@ -140,7 +145,7 @@ Two rules decide how this repository uses CI:
 read-only permission and no secrets.
 
 ```text
-minimum-node, copilot-cli --------------------------------------+
+minimum-node, copilot-cli, claude-cli --------------------------+
 source -> units on each system -> other tests on that system ---+-> All tests passed
 ```
 
@@ -153,8 +158,8 @@ source -> units on each system -> other tests on that system ---+-> All tests pa
 4. **Homebrew.** Each Mac runs a real installation, upgrade and removal with a Homebrew of its own,
    in a short path that the job creates and removes. A real system installation is never used.
 5. **Minimum Node.** One job runs the local gate on the oldest supported version.
-6. **Copilot CLI.** The installed framework runs in the real Copilot CLI on all four systems, with a
-   script in place of the model.
+6. **Copilot CLI** and **Claude Code.** The installed framework runs in each real agent CLI on all
+   four systems, with a script in place of the model. Each job has only its own CLI.
 7. **All tests passed.** This job always runs, because GitHub counts a skipped required check as
    passed. It first requires that every other job succeeded. Then it reads the reports of all parts
    and fails if a planned test is missing, was skipped without a declared reason, ran twice, or
@@ -274,6 +279,12 @@ Reader pages are arranged by topic under `docs/`. The development records are un
 
 `scripts/check-docs.mjs` checks the structure, all links and anchors, and statements that must agree
 with the product, such as package names and versions. It cannot judge whether a page is clear.
+
+T-PRD090 compares the guides with the product, so that nothing stays undocumented. It takes the
+agent CLIs from the adapters, the skills from `assets/skills` and the settings from `loadConfig`,
+and reads each guide as the user of one CLI gets it. The commands to start a session are in a
+table for each CLI, because an installed page must not mention another one. Only the table at
+the top of the README shows the CLIs side by side, for readers who have not chosen one.
 
 Three older work items still name the earlier paths of their nine documents. Their
 owner registers the new paths with `sdlc artifact register`; see

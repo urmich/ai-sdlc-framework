@@ -13,14 +13,27 @@ reviewing tests.
 - Keep test implementation, execution status, readiness, and evidence separate.
   `NotRun` is never equivalent to `Passed`.
 
-- During Test Design, bind each planned case to its required executable
-  assertions or exact procedure, checkpoint, platform and prerequisites.
-  Confirm selectors and evidence collection before the first substantial run;
-  do not defer case-level correspondence until final acceptance.
+- During Test Design, say only what is tested: the behavior, edge cases, boundaries and
+  expected outcomes. How a test is implemented and run is decided when it is implemented,
+  and can change without a new review of the Test Plan.
+- Confirm that the results reach the framework before the first substantial run.
 - Capture commands, selectors, exits, sanitized results and independently
   established source/test/configuration/environment identities from the first
   run. Use existing reporting and storage; do not add a second evidence system
   merely to reformat results.
+
+- After `sdlc cycle start`, run the planned tests with
+  `sdlc test run --kind unit --command "COMMAND"`, then the other local tests without
+  `--kind`. If the Test Plan names a command for each test, run only `sdlc test run`.
+  The framework runs the command and reads each result by its name, so the test
+  tool must write JUnit XML or TAP, to its output or to the file in `--results PATH`. A
+  planned test without a result stays `NotRun`. Typed-in results of automated tests are
+  refused.
+  `sdlc/cli/local-tests-and-evidence.md` describes these commands.
+- Test output must go to paths that Git ignores, because a run that changes the candidate
+  is not recorded.
+- Keep current statuses exactly NotRun, Passed or Failed. Implementation readiness,
+  activity, blockers and evidence are separate.
 
 ## 2. Test selection
 
@@ -40,7 +53,13 @@ Do not chase a percentage target with weak assertions.
 ## 3. Structure and naming
 
 - Use Arrange-Act-Assert or the repository's equivalent clear structure.
-- Give tests scenario-and-outcome names that explain the contract being proved.
+- Give tests scenario-and-outcome names that explain the contract being proved, also to a
+  reader who does not know the Test Plan. Begin the name with the ID of the planned test, or
+  put the ID directly after a prefix that the test tool demands. `T-01` and `T_01` are the
+  same ID. Good: `T-01: the history keeps only the last 20 calculations`. Not good: `T-01`
+  or `T-01: history test 1`.
+- One planned test may have several implemented tests, each with its ID. It passes only if
+  all of them pass and none is skipped.
 - Keep one logical behavior per test; multiple assertions are appropriate when
   they establish one outcome.
 - Make setup relevant and visible. Use builders/factories for complex fixtures
@@ -181,7 +200,9 @@ Examples (two good and two bad patterns):
 | Do not | Treat successful context acknowledgement as proof that guides were understood, tests passed, a stage completed or an external action was authorized. |
 
 - After each candidate-changing fix, restart the required local validation
-  sequence from unit tests, then run the remaining pre-Review local tests.
+  sequence from unit tests, then run the remaining pre-Review local tests. Keep `review`,
+  `post-review`, `DEV` and `STAGING` checkpoints separate, so that Review never depends on
+  itself. Results of an earlier cycle stay historical.
 - Use the smallest command that proves the changed behavior during iteration,
   then run the complete required local checkpoint before Review/publication.
 - Read failures, determine whether code or test is wrong, and fix the root cause.

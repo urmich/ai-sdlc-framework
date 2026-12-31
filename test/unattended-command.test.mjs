@@ -13,6 +13,9 @@ export const validationDeclarations = {
     "name": "T-242 a receipt holds what the user typed and nothing that Copilot wrote",
     "parents": []
   }, {
+    "name": "T-242 an answer in Copilot's question dialog approves a phase",
+    "parents": []
+  }, {
     "name": "T-242 the mode and its guide survive a compaction",
     "parents": []
   }, {
@@ -23,6 +26,7 @@ export const validationDeclarations = {
     "names": ["T-242 only a first message that starts with the command asks for unattended mode",
       "T-242 the first message decides one session and nothing else changes its mode",
       "T-242 a receipt holds what the user typed and nothing that Copilot wrote",
+      "T-242 an answer in Copilot's question dialog approves a phase",
       "T-242 the mode and its guide survive a compaction",
       "T-242 initialization names a missing default branch before any work"],
     "platforms": ["linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
@@ -38,13 +42,16 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { registerArtifact } from '../src/artifacts.mjs';
 import { digest, LIMITS } from '../src/core.mjs';
-import { applyDecision } from '../src/decisions.mjs';
+import { applyDecision, prepareDecision } from '../src/decisions.mjs';
 import { activeStartupGeneration } from '../src/doc-review.mjs';
 import { readJson } from '../src/files.mjs';
 import { handleHook } from '../src/hooks.mjs';
 import { resume } from '../src/recovery.mjs';
-import { sessionMode, typedMessage } from '../src/unattended.mjs';
+import { holdsInput, HOSTS } from '../src/hosts.mjs';
+import { sessionMode } from '../src/unattended.mjs';
 import { artifact, captureUserInput, fixture, grant } from './helpers.mjs';
+
+const { typedMessage } = HOSTS.copilot;
 
 const OFF = { unattended: false };
 const ON = { unattended: true };
@@ -103,7 +110,7 @@ test('T-242 only a first message that starts with the command asks for unattende
     [inWindow(TASK).replaceAll('sdlc-unattended', 'another-skill'), OFF],
     [`Copied log:\n${inWindow(TASK)}`, OFF],
     ['', OFF], [undefined, OFF], [null, OFF], [true, OFF], [['/sdlc-unattended'], OFF],
-  ]) assert.deepEqual(sessionMode(message), expected, JSON.stringify(message)?.slice(0, 200));
+  ]) assert.deepEqual(sessionMode(typeof message === 'string' ? typedMessage(message) : message), expected, JSON.stringify(message)?.slice(0, 200));
 
   assert.equal(typedMessage(inWindow()), '/sdlc-unattended');
   assert.equal(typedMessage(inWindow('First line.\n\n- second line')), '/sdlc-unattended First line.\n\n- second line');
@@ -119,9 +126,9 @@ test('T-242 only a first message that starts with the command asks for unattende
   // A long message must not slow the hook down.
   const before = performance.now();
   sessionMode(`/sdlc-unattended ${'--reviewer-model "'.repeat(20_000)}`);
-  sessionMode(inWindow('\nARGUMENTS: '.repeat(20_000), ' '.repeat(100_000)));
+  typedMessage(inWindow('\nARGUMENTS: '.repeat(20_000), ' '.repeat(100_000)));
   sessionMode(`${' '.repeat(LIMITS.input)}x`);
-  sessionMode(inWindow(undefined, '').repeat(1000));
+  typedMessage(inWindow(undefined, '').repeat(1000));
   assert.ok(performance.now() - before < 2000);
 });
 
@@ -129,7 +136,9 @@ test('T-242 the first message decides one session and nothing else changes its m
   const f = await fixture(t, { initialize: false });
   const unattended = await started(f, 'unattended', { initialPrompt: `/sdlc-unattended --reviewer-model gpt-6.3-astra ${TASK}` });
   assert.equal(unattended.enabled, true);
-  assert.ok(unattended.additionalContext.includes(path.join(f.home, 'sdlc', 'instructions', 'unattended.md')));
+  const guide = name => path.join(f.home, 'sdlc', 'instructions', 'starting', name);
+  assert.ok(unattended.additionalContext.includes(`read ${guide('common.md')} and ${guide('unattended.md')} and follow them`));
+  assert.ok(!unattended.additionalContext.includes('manual.md'));
   assert.match(unattended.additionalContext, /started this session with \/sdlc-unattended \(reviewer: model=gpt-6\.3-astra/u);
   assert.equal((await started(f, 'in-window', { initialPrompt: inWindow() })).enabled, true);
 
@@ -195,6 +204,9 @@ test('T-242 a receipt holds what the user typed and nothing that Copilot wrote',
   const attended = (await captureUserInput(f.store, { sessionId: 'ordinary', input: TASK })).id;
   assert.equal(await answer('ordinary', automatic), attended);
   assert.notEqual(await answer('ordinary', 'User responded: Use semicolons'), attended, 'A person\'s answer still counts');
+  const chosen = await lastReceipt('ordinary');
+  assert.equal(await answer('ordinary', 'User cancelled the request.'), chosen, 'A dismissed question has no answer');
+  assert.equal(await answer('ordinary', 'User responded: '), chosen, 'An empty answer is none');
 
   // The agent may quote the message as Copilot showed it or as the user typed it, and nothing else.
   await registerArtifact(f.store, { workItemId: f.workItemId, role: 'requirements', repositoryId: 'primary',
@@ -205,16 +217,48 @@ test('T-242 a receipt holds what the user typed and nothing that Copilot wrote',
   await assert.rejects(applyDecision(f.store, { ...request, input: TASK }), { code: 'PROVENANCE' });
 });
 
+test('T-242 an answer in Copilot\'s question dialog approves a phase', async t => {
+  const f = await fixture(t);
+  const typed = 'The requirements are approved. Write the test plan.';
+  const file = receiptId => path.join(f.home, 'sdlc', 'runtime', 'sessions', f.sessionId, 'receipts', `${receiptId}.json`);
+  const ask = async textResultForLlm => {
+    await handleHook(f.store, 'postToolUse', { sessionId: f.sessionId, cwd: f.repo, toolName: 'ask_user',
+      toolArgs: { message: 'May I?' }, toolResult: { resultType: 'success', textResultForLlm } });
+    return (await readJson(f.store.sessionPath(f.sessionId))).lastReceiptId;
+  };
+  await captureUserInput(f.store, { sessionId: f.sessionId, input: TASK });
+  await registerArtifact(f.store, { workItemId: f.workItemId, role: 'requirements', repositoryId: 'primary',
+    path: await artifact(f, 'requirements', '# Requirements\n### FR-001 - Export\n**Definition of Done**\n- AC-001.1: A file is written.\n') });
+  const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
+  const pending = await prepareDecision(f.store, { ...actor, kind: 'approval',
+    effect: { transition: { from: 'requirements', to: 'test-design' } } });
+  const decide = (receiptId, input) => applyDecision(f.store, { ...actor, receiptId, input, decisionId: pending.id });
+
+  const receiptId = await ask(`User responded: ${typed}`);
+  const receipt = await readJson(file(receiptId));
+  assert.equal(receipt.inputDigest, digest(typed), 'Copilot\'s words in front of the answer are not the user\'s');
+  await assert.rejects(decide(receiptId, 'Write the test plan.'), { code: 'PROVENANCE' });
+  const { id } = await decide(receiptId, typed);
+  assert.equal((await decide(receiptId, `User responded: ${typed}`)).id, id, 'The agent may also quote what Copilot returned');
+
+  // A receipt of an earlier version holds the words in front.
+  const earlier = { ...receipt, inputDigest: digest(`User responded: ${typed}`) };
+  assert.equal(holdsInput(HOSTS.copilot, earlier, `User responded: ${typed}`), true);
+  assert.equal(holdsInput(HOSTS.copilot, earlier, 'Write the test plan.'), false);
+});
+
 test('T-242 the mode and its guide survive a compaction', async t => {
   const f = await fixture(t, { linkedWorktree: true });
-  const orientation = async () => (await resume(f.store, { cwd: f.repo, sessionId: f.sessionId, workItemId: f.workItemId })).autoDocReview;
+  const orientation = async () => (await resume(f.store, { cwd: f.repo, sessionId: f.sessionId, workItemId: f.workItemId }));
   await started(f, f.sessionId, { initialPrompt: `/sdlc-unattended ${TASK}` });
   await handleHook(f.store, 'preCompact', { sessionId: f.sessionId, cwd: f.repo, trigger: 'auto' });
-  const { enabled, guide } = await orientation();
-  assert.equal(enabled, true);
-  assert.equal(guide, path.join(f.home, 'sdlc', 'instructions', 'unattended.md'));
+  const { autoDocReview, guides } = await orientation();
+  assert.equal(autoDocReview.enabled, true);
+  assert.equal(guides, 'Read in sdlc/instructions when the job begins: starting/common.md, starting/unattended.md, knowledge-retrieval/common.md, reviewing/unattended.md');
   await started(f, f.sessionId, { source: 'resume', initialPrompt: 'Continue' });
-  assert.equal(await orientation(), undefined);
+  const ordinary = await orientation();
+  assert.equal(ordinary.autoDocReview, undefined);
+  assert.equal(ordinary.guides, 'Read in sdlc/instructions when the job begins: starting/common.md, starting/manual.md, knowledge-retrieval/common.md');
 });
 
 test('T-242 initialization names a missing default branch before any work', async t => {

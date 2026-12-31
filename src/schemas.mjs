@@ -1,12 +1,13 @@
 import path from 'node:path';
 import { choice, digest, id, object, requireThat, strings, text } from './core.mjs';
-import { validateEffect } from './authority.mjs';
+import { MAX_FULL_SPECIFICATION_REVIEWS, validateEffect } from './authority.mjs';
 import { pullRequestObservationVerification, validatePullRequestObservation,
   validateRepositoryObservation } from './repository-observations.mjs';
 import { validateCurrentExecutionIdentity, validateExecutionResultIdentity } from './provider-adapters.mjs';
 import { hasImmutableArtifactIdentity } from './current-evidence.mjs';
 import { validateArtifactResultIdentity } from './external-results.mjs';
-import { validateObjectReference } from './validation-catalog.mjs';
+import { STAGING_OWNERS } from './staging.mjs';
+import { validateObjectReference, validateTestKinds } from './validation-catalog.mjs';
 import { validateResetBarrier } from './validation-evidence.mjs';
 import { validateRuntimeDraftRecord, validateRuntimeIdentity } from './runtime-validation.mjs';
 import { PR_DESCRIPTION_FIELDS, validatePrDescriptionBinding } from './pr-description.mjs';
@@ -25,9 +26,9 @@ const FIELDS = {
     'fallbackCategory', 'fallbackDispatched', 'runtimeFallbackCategory', 'runtimeFallbackReason', 'fallbackFailureId',
     'reviewingSessionId', 'reviewingStartupGenerationId', 'reviewingStartupConfigDigest',
     'entryPerDocReviewId', 'enteredViaChangesRequired', 'phaseGeneration',
-    'candidateCycleId', 'candidateIdentity', 'comparisonBasesDigest', 'reviewer', 'observedReview',
-    'passKind', 'observedPassKind', 'findingReviewId', 'findingProof', 'focusedPassReviewId', 'dispatchPromptDigest',
-    'terminalObservationDigest'],
+    'candidateCycleId', 'candidateIdentity', 'comparisonBasesDigest', 'reviewer', 'reviewers', 'observedReview',
+    'passKind', 'observedPassKind', 'findingReviewId', 'findingProof', 'focusedPassReviewId', 'earlierFullReviews', 'dispatchPromptDigest',
+    'terminalObservationDigest', 'actualModel'],
   operation: ['sessionId', 'repositoryId', 'bindingKey', 'class', 'action', 'target', 'status', 'correlationKey',
     'requestFingerprint', 'effectFingerprint', 'intent', 'createdAt', 'dispatchBound', 'cycleId', 'candidateDigest', 'artifactId',
     'retryOverrideId', 'priorUncertainOperationId', 'dispatchStartedAt', 'handle', 'evidenceRef', 'expectedMet', 'providerStatus', 'updatedAt', 'candidateStamp',
@@ -41,7 +42,7 @@ const FIELDS = {
     'assuranceInvalidated', 'invalidatedEnvironments',
     'environmentInvalidationSequences', 'lastDeploymentSequence', 'storageVersion',
     'testCatalogRef', 'testOutcomeRef', 'resultBarriers', 'automaticReview', 'reviewSpecDigest',
-    'specContentDigest', 'candidateReviewSequence'],
+    'specContentDigest', 'candidateReviewSequence', 'earlierRevisions', 'testKinds', 'stagingExecution'],
   'test-evidence': ['sequence', 'cycleId', 'testId', 'testSpecDigest', 'candidateDigest', 'environment', 'implementation',
     'status', 'observedAt', 'activity', 'evidenceRef', 'runId', 'artifactId', 'deploymentId', 'operationId', 'expectedMet', 'owner', 'host', 'eventId',
     'configDigest', 'executionSources', 'executionSourceDigest', 'retainedPayloadRef', 'operationDigest', 'operationState',
@@ -206,11 +207,16 @@ export function validateRecord(record) {
           'Finding proof must bind the original candidate content');
       }
     }
-    if (record.passKind === 'focused' || record.focusedPassReviewId !== undefined) {
-      requireThat(record.findingReviewId && (record.passKind === 'focused' ?
-        record.focusedPassReviewId === undefined : record.passKind === 'full'),
-      'SCHEMA', 'Focused reviews and full confirmations must bind the latest finding set');
-    } else requireThat(record.findingReviewId === undefined, 'SCHEMA',
+    if (record.earlierFullReviews !== undefined) {
+      requireThat(record.scope === 'final-3doc' && Number.isSafeInteger(record.earlierFullReviews) &&
+        record.earlierFullReviews >= 0 && record.earlierFullReviews <= MAX_FULL_SPECIFICATION_REVIEWS &&
+        (record.passKind !== 'full' || record.earlierFullReviews < MAX_FULL_SPECIFICATION_REVIEWS),
+      'SCHEMA', 'Only a review of all three specifications counts the full reviews before it');
+    }
+    if (record.focusedPassReviewId !== undefined) {
+      requireThat(record.findingReviewId && record.passKind === 'full',
+      'SCHEMA', 'Full confirmations must bind the latest finding set');
+    } else if (record.passKind !== 'focused' && record.scope !== 'final-3doc') requireThat(record.findingReviewId === undefined, 'SCHEMA',
       'An initial full review cannot bind a finding set');
     if (record.status === 'Passed' && record.findingReviewId) requireThat(record.observedReview === true,
       'SCHEMA', 'A focused or confirming pass requires a correlated observed result');
@@ -228,6 +234,7 @@ export function validateRecord(record) {
       }
       text(record.effectiveModel, 'effectiveModel', 200);
       text(record.effectiveReasoningEffort, 'effectiveReasoningEffort', 64);
+      if (record.actualModel !== undefined) text(record.actualModel, 'actualModel', 200);
       requireThat(typeof record.modelConfirmed === 'boolean', 'SCHEMA', 'modelConfirmed must be a boolean');
       requireThat(typeof record.fallbackUsed === 'boolean', 'SCHEMA', 'fallbackUsed must be a boolean');
       id(record.reviewingSessionId, 'reviewingSessionId');
@@ -350,8 +357,19 @@ export function validateRecord(record) {
     for (const field of ['candidateDigest', 'configDigest', 'testSpecDigest']) text(record[field], field);
     if (record.automaticReview !== undefined) requireThat(typeof record.automaticReview === 'boolean',
       'SCHEMA', 'Validation cycle review mode must be boolean');
+    if (record.testKinds !== undefined) validateTestKinds(record.testKinds);
+    if (record.stagingExecution !== undefined) {
+      object(record.stagingExecution, ['owner', 'location'], ['owner', 'location']);
+      choice(record.stagingExecution.owner, STAGING_OWNERS, 'STAGING test owner');
+      text(record.stagingExecution.location, 'STAGING test location');
+    }
     if (record.specContentDigest !== undefined) requireThat(record.automaticReview === true &&
       /^[a-f0-9]{64}$/u.test(record.specContentDigest), 'SCHEMA', 'Invalid cycle specContentDigest');
+    if (record.earlierRevisions !== undefined) requireThat(record.automaticReview === true && record.earlierRevisions?.constructor === Object &&
+      Object.values(record.earlierRevisions).every(revisions => Array.isArray(revisions) &&
+        revisions.length > 0 && revisions.length <= 100 &&
+        revisions.every(revision => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(revision))),
+    'SCHEMA', 'Invalid earlier revisions of a validation cycle');
     if (record.candidateReviewSequence !== undefined) requireThat(record.automaticReview === true &&
       Number.isSafeInteger(record.candidateReviewSequence) && record.candidateReviewSequence > 0,
     'SCHEMA', 'Invalid automatic candidate review supersession sequence');

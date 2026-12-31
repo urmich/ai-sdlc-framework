@@ -6,7 +6,7 @@ How the framework uses evidence from GitHub.
 - [Test Plan](test-plan.md): 133 cases
 - [Reader guide](../../integrations/github-adapters.md): how to use it
 
-The framework checks evidence. It does not replace GitHub's tools: Copilot or another
+The framework checks evidence. It does not replace GitHub's tools: the agent or another
 authorized tool performs the action, and the framework verifies the result. Therefore
 the boundary is small, with seven modules and 28 public functions.
 
@@ -36,7 +36,7 @@ capability registry or a second provider result ledger.
 
 | Owner | Contract |
 |---|---|
-| Copilot / trusted host | Retrieve applicable instructions and exact source facts; use actually authorized provider tools; own connections, credentials, scheduler, acquisition and external dispatch |
+| Agent / trusted host | Retrieve applicable instructions and exact source facts; use actually authorized provider tools; own connections, credentials, scheduler, acquisition and external dispatch |
 | Thin public GitHub boundary | Direct repository/execution normalization and bounded transport; manually supplied trusted verifier closures provide PR/check/result/artifact/delivery proof through existing consumers; explicit registration only |
 | Existing Store / CLI / consumers | Canonical selected home, six verifier contracts, exact member/source/candidate/spec/config binding, authority accounting, atomic dispatch claims, durable results/currentness and recovery |
 | User / actual host and provider controls | User governs scope/stages and consequential actions; real host/IAM/provider controls enforce execution permissions |

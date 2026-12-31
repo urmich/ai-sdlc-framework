@@ -12,9 +12,9 @@ Plan Requirements/Conditions cells define their links. Mentions in prose and
 fenced examples are not definitions or coverage. IDs are unique across the
 selected documents; use distinct artifact IDs for multiple documents.
 
-Every required case has explicit FR/AC links, checkpoint, owner/location,
-expected result and selector/procedure. Use `planned:` for an unimplemented
-binding. The helper reports those separately; a mapped planned case is not
+Every required case has explicit FR/AC links and an expected result. In a Test
+Plan of an older version with an Implementation column, use `planned:` for an
+unimplemented binding. The helper reports those separately. A planned case is no
 passing execution evidence.
 
 ## Prepare without creating a file

@@ -1,0 +1,4 @@
+HSET formula:1 name "Net to gross" expression "100*1.19" owner "Accounting"
+HSET formula:2 name "Room area" expression "(4.5+2)*3" owner "Facilities"
+HSET formula:3 name "Split the bill" expression "84/4" owner "Accounting"
+SADD formulas 1 2 3

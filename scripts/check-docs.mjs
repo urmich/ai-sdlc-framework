@@ -66,7 +66,7 @@ function currentText(text) {
 
 export function inspectReaderContracts(contents, pkg) {
   const diagnostics = [];
-  const specification = (contents.get('docs/installation/README.md') ?? '').replace(/\r\n?/gu, '\n');
+  const specification = (contents.get('docs/releases/README.md') ?? '').replace(/\r\n?/gu, '\n');
   const rows = [...specification.matchAll(/^\| ([^|]+) \| ([^|]+) \|$/gmu)]
     .map(([, name, value]) => [strip(name), strip(value)]);
   const cells = new Map(rows);
@@ -81,9 +81,9 @@ export function inspectReaderContracts(contents, pkg) {
   ]);
   for (const [field, value] of expected) {
     if (rows.filter(([name]) => name === field).length !== 1) {
-      diagnostics.push(`docs/installation/README.md: distribution contract ${field} is missing or duplicated`);
+      diagnostics.push(`docs/releases/README.md: distribution contract ${field} is missing or duplicated`);
     } else if (cells.get(field) !== value) {
-      diagnostics.push(`docs/installation/README.md: distribution contract ${field} differs from package/archive/native contract`);
+      diagnostics.push(`docs/releases/README.md: distribution contract ${field} differs from package/archive/native contract`);
     }
   }
   const patterns = [

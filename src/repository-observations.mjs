@@ -98,6 +98,16 @@ export function validateSelectedFetchRemote(input) {
   return validateSelectedRemoteURL(input, input.fetchURLs, 'fetch');
 }
 
+// A folder or any other address at which no hosting service can be verified. Local commits
+// still give the code review its base, and only a verified address enters a record.
+function hostedFetchURL(selected) {
+  try { return validateSelectedFetchRemote(selected); }
+  catch (error) {
+    if (error.code !== 'INPUT') throw error;
+    return undefined;
+  }
+}
+
 export function validateSelectedPushRemote(input) {
   object(input, ['selectedRemoteName', 'pushURLs'],
     ['selectedRemoteName', 'pushURLs']);
@@ -741,9 +751,11 @@ export async function resolveBoundDefaultBranch(member, config, records, request
   return boundDefaultBranch(member, config, records, selected);
 }
 
-function boundDefaultBranch(member, config, records, selected) {
+function boundDefaultBranch(member, config, records, selectedRemote) {
+  const url = selectedRemote ? hostedFetchURL(selectedRemote) : undefined;
+  const selected = url ? selectedRemote : undefined;
   const observation = selected ? latestRepositoryObservation(records, member.repositoryId,
-    member.root, validateSelectedFetchRemote(selected)) : null;
+    member.root, url) : null;
   return resolveDefaultBranch({
     ...(config.defaultBranch ? { configuredDefaultBranchRef: config.defaultBranch } : {}),
     ...(selected ? { selectedFetchRemote: selected } : {}),
@@ -776,6 +788,14 @@ function activeReviewPullRequests(records, member) {
   });
 }
 
+// The user can name another branch for the pull request than the default branch. `gh pr create` reads the same setting
+// of the feature branch, so the settings of the repository stay as they are.
+async function namedPullRequestBase({ root, branch: ref }) {
+  const name = ref?.startsWith('refs/heads/') && await git(root,
+    ['config', '--get', `branch.${ref.slice('refs/heads/'.length)}.gh-merge-base`], { optional: true });
+  return name ? `refs/heads/${name.replace(/^refs\/heads\//u, '')}` : undefined;
+}
+
 export async function candidateReviewBase(metadata, member, revision, records, publicationTargets) {
   const config = await repositoryConfiguration(metadata, member.repositoryId);
   const why = message => `Candidate review base for ${member.repositoryId}: ${message}`;
@@ -798,8 +818,8 @@ export async function candidateReviewBase(metadata, member, revision, records, p
     requireThat(!publicationRemote && !config.remote && !await git(member.root, ['remote']), 'EVIDENCE',
       why('there is no unambiguous configured Git remote'));
   }
-  const url = selected ? validateSelectedFetchRemote(selected) : undefined;
-  const hosted = selected ? latestRepositoryObservation(records, member.repositoryId, member.root, url) : null;
+  const url = selected ? hostedFetchURL(selected) : undefined;
+  const hosted = url ? latestRepositoryObservation(records, member.repositoryId, member.root, url) : null;
   const targets = new Set();
   const sourceURLs = new Set();
   const targetRevisions = new Set();
@@ -850,7 +870,7 @@ export async function candidateReviewBase(metadata, member, revision, records, p
       latestRepositoryObservation(records, member.repositoryId, member.root, sourceURL);
     if (source?.provider === hosted.provider) publicationSource = hostedRepositoryIdentity(source);
   }
-  let [targetRef] = targets;
+  let [targetRef = await namedPullRequestBase(member)] = targets;
   if (!targetRef) {
     const resolved = boundDefaultBranch(member, config, records, selected);
     requireThat(resolved.resolved, 'EVIDENCE',
@@ -878,7 +898,7 @@ export async function candidateReviewBase(metadata, member, revision, records, p
     `refs/remotes/${selected.selectedRemoteName}/${targetRef.slice('refs/heads/'.length)}` : targetRef;
   return { repositoryId: member.repositoryId, targetRef,
     ...await reviewMergeBase(member, revision, trackingRef, verifiedTargetRevision),
-    ...(selected ? { targetRepositoryURL: url } : {}),
+    ...(url ? { targetRepositoryURL: url } : {}),
     ...(hosted ? { targetRepositoryIdentity: hostedRepositoryIdentity(hosted) } : {}),
     ...(sourceURL ? { sourceRepositoryURL: sourceURL } : {}),
     ...(observedSource ?? (publicationSource ? { sourceRepositoryIdentity: publicationSource } : {})) };

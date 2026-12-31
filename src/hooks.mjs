@@ -1,26 +1,35 @@
 import path from 'node:path';
-import { LIMITS, digest, fingerprint, id, now, object, requireThat, safeRecord, text } from './core.mjs';
-import { canonicalPath, immutableJson, readJson, updateJson } from './files.mjs';
-import { classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
+import * as fs from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { LIMITS, byteSize, digest, fingerprint, id, isHeld, now, object, requireThat, safeRecord, text } from './core.mjs';
+import { canonicalPath, exists, immutableJson, readJson, updateJson, writeJson } from './files.mjs';
+import { READ_TOOLS, classifyTool, isReadOnlyHook, isReadOnlyReviewTask, normalizeCommandHook,
   normalizeHook, publicHookInvocationEvents } from './gate.mjs';
 import { pruneWork, recordOperation } from './operations.mjs';
-import { currentCycle } from './authority.mjs';
+import { currentCycle, stagePassed } from './authority.mjs';
 import { invalidateCycleAssurance, invalidateEnvironmentAssurance, startCycle } from './validation.mjs';
 import { loadConfig } from './artifacts.mjs';
 import { resolveActionEnvironment } from './policy.mjs';
 import { matchHostInvocation } from './host-invocations.mjs';
-import { activeStartupGeneration, applySessionStartupConfig, autonomousSessionStartContext, isAutonomousDocReviewActive,
+import { activeStartupGeneration, addRequest, applySessionStartupConfig, autonomousSessionStartContext, isAutonomousDocReviewActive,
   docReviewStartupIsCurrent, extractDocReviewAttemptId, failOpenDocReviewAttempt,
-  markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, persistSessionGeneration,
-  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, unattendedGuide, withSessionStartupLock } from './doc-review.mjs';
-import { isHostContinuation, sessionMode, typedMessage } from './unattended.mjs';
+  markDocReviewStartup, matchesPreparedReviewDispatch, matchesSelectedReviewDispatch, passesSessionModel,
+  persistSessionGeneration, plannedReviewModel,
+  readDocReviewSession, recordObservedReviewVerdict, reviewDispatchFromToolArgs, reviewDispatchMismatch,
+  sessionRequestsFile, withSessionStartupLock } from './doc-review.mjs';
+import { startGuides } from './guides.mjs';
+import { saysUndelivered } from './review-task.mjs';
+import { sessionMode } from './unattended.mjs';
+import { noteEarlyChanges, withDeliveredTask } from './unattended-rules.mjs';
 
-// Copilot runs the session-start and first-prompt hooks together, and both update
+// A CLI can run the session-start and first-prompt hooks together, and both update
 // the session record. If either gave up, the session would silently start without
 // unattended mode or without the user's instruction. A busy disk can hold the lock for
-// a while. The time limits in assets/hooks/sdlc.json leave room for every wait.
+// a while. The time limits of the hooks leave room for every wait.
 const SESSION_LOCK = { waitMs: 3000 };
-const HOST_ANSWER = /^\s*(?:User responded: )?The user is not available to respond\b/u;
+const RECOVERY_WAIT_MS = 20_000;
+// Records that cannot be archived must not start the clean-up after every tool call.
+const TIDY_STEP = 16 * 1024;
 
 async function persistReceipt(store, input, captureProvenance) {
   object(input, ['sessionId', 'source', 'input', 'timestamp', 'pendingDecisionId', 'sourceRef'],
@@ -47,6 +56,12 @@ async function persistReceipt(store, input, captureProvenance) {
     session.lastReceiptId = receipt.id;
     return session;
   }, SESSION_LOCK);
+  // The reviewer gets the user's own words, so they are kept next to the receipts of this session. A text without credit
+  // can be from the agent.
+  if (input.source === 'userPromptSubmitted' && captureProvenance === 'supported-input-hook') {
+    await aside(() => updateJson(sessionRequestsFile(store, input.sessionId), { schemaVersion: 1, revision: 0, requests: [] },
+      known => ({ ...known, requests: addRequest(known.requests, input.input) }), SESSION_LOCK));
+  }
   return receipt;
 }
 
@@ -57,11 +72,11 @@ export async function captureReceipt(store, input) {
 async function completeInputHookInvocation(store, event, hook) {
   const file = store.sessionPath(hook.sessionId);
   const session = await readJson(file, { optional: true });
-  if (!session?.unmanagedInputHookRequests?.length || !hook.cwd || !hook.toolName) return session;
+  if (!session?.unmanagedInputHookRequests?.length || !hook.cwd || !hook.toolName) return;
   const requestFingerprint = fingerprint(hook.toolName, hook.toolArgs,
     await canonicalPath(hook.cwd));
   const publicHookEvents = await publicHookInvocationEvents(hook);
-  return updateJson(file, {}, current => {
+  await updateJson(file, {}, current => {
     // Caller-supplied completion fields cannot credit an active public callback.
     if (current.unmanagedInputHookRequests?.some(request =>
       request.publicHookEvents?.includes(event))) return current;
@@ -71,21 +86,183 @@ async function completeInputHookInvocation(store, event, hook) {
       current.unmanagedInputHookRequests.splice(index, 1);
     }
     return current;
-  });
+  }, SESSION_LOCK);
 }
 
+// `sdlc resume` holds the work item for a moment. A tool that ended meanwhile changed nothing by that.
+async function whenRecovered(store, workItemId, action) {
+  const deadline = Date.now() + RECOVERY_WAIT_MS;
+  for (;;) {
+    try { return await action(); } catch (error) {
+      if (!isHeld(error) || Date.now() >= deadline || !await store.isRecovering(workItemId)) throw error;
+      await sleep(100);
+    }
+  }
+}
+
+// Stores a hint for later. The hook has more important work than to fail for it.
+async function noteInSession(store, sessionId, hint) {
+  try {
+    await updateJson(store.sessionPath(sessionId), {}, current => ({ ...current, ...hint }), SESSION_LOCK);
+  } catch (error) {
+    if (error.code !== 'LOCK_BUSY') throw error;
+  }
+}
+
+// After a passed review a user often just goes on, for example with "Commit it". Then nobody
+// has confirmed the result, and the record of the work lacks the review.
+const DELIVERS = /\bgit\b[^\n;|&]*\s(?:commit|push)\b|\bpr\s+create\b/u;
+async function remindOfReview(store, session, { toolArgs }) {
+  if (!DELIVERS.test(toolArgs?.command ?? '')) return '';
+  const { records, checkpoint } = await store.load(session.workItemId);
+  const cycle = currentCycle(records, checkpoint);
+  if (!cycle || cycle.automaticReview || cycle.reviewRef || session.reviewReminder === cycle.id ||
+      !stagePassed(cycle, records, 'local', store.clock)) return '';
+  await noteInSession(store, session.sessionId, { reviewReminder: cycle.id });
+  const { reviewCommand } = store.host;
+  return `No result of ${reviewCommand} is recorded for this candidate. If it has passed, ask the user in your next message to confirm ` +
+    'that the review is complete, and record the answer as a review-result decision. If it has not run, tell the user. Nothing was blocked.';
+}
+
+// No hook reports the end of a command that the user declined. The log of the session can.
+async function forgetEndedRequests(store, sessionId) {
+  const file = store.sessionPath(sessionId);
+  const waiting = (await readJson(file, { optional: true }))?.unmanagedInputHookRequests ?? [];
+  const calls = waiting.map(request => request.toolCallId).filter(Boolean);
+  if (!calls.length || !store.host.endedCalls) return;
+  const ended = await store.host.endedCalls({ home: store.home, sessionId, calls });
+  if (!ended.size) return;
+  await updateJson(file, {}, current => ({ ...current, unmanagedInputHookRequests:
+    (current.unmanagedInputHookRequests ?? []).filter(request => !ended.has(request.toolCallId)) }), SESSION_LOCK);
+}
+
+// No command of the turn is running any more, although nobody reported its end.
+async function forgetInputHookRequests(store, sessionId) {
+  const file = store.sessionPath(sessionId);
+  const session = await readJson(file, { optional: true });
+  if (!session?.unmanagedInputHookRequests?.length && !session?.unmanagedInputHookOverflow) return;
+  await updateJson(file, newSession(sessionId), ({ unmanagedInputHookRequests, unmanagedInputHookOverflow, ...rest }) => rest, SESSION_LOCK);
+}
+
+// Only an unattended session starts reviewers, and it can change its model at any time.
+export async function rememberSessionModel(store, sessionId, model) {
+  const session = await readJson(store.sessionPath(sessionId), { optional: true });
+  if (!isAutonomousDocReviewActive(session) || digest(session.hostModel ?? null) === digest(model)) return;
+  // If the file is busy, the next tool call tries again.
+  await noteInSession(store, sessionId, { hostModel: model });
+}
+
+const newSession = sessionId => ({ schemaVersion: 1, revision: 0, sessionId, orientationGeneration: 1, acknowledgedToken: null });
+
+// Stores the mode of the session, which the user chose with its first message.
+async function decideSessionMode(store, sessionId, settings, { startupToken, source, firstMessage = false }) {
+  let context = '';
+  await withSessionStartupLock(store, sessionId, async () => {
+    await updateJson(store.sessionPath(sessionId), newSession(sessionId), async session => {
+      if (!await docReviewStartupIsCurrent(store, sessionId, startupToken)) return session;
+      if (firstMessage && session.awaitsFirstMessage?.token !== startupToken) return session;
+      delete session.awaitsFirstMessage;
+      const credited = !(session.unmanagedInputHookRequests?.length || session.unmanagedInputHookOverflow);
+      const result = applySessionStartupConfig(session, settings, { source, clock: store.clock, credited });
+      if (result?.credited && result.activeGeneration) {
+        await persistSessionGeneration(store, sessionId, result.activeGeneration);
+        session.docReviewStartupToken = startupToken;
+      }
+      context = autonomousSessionStartContext(session, startGuides(store, session));
+      return session;
+    }, SESSION_LOCK);
+  }, { waitMs: 1000 });
+  return context && await docReviewStartupIsCurrent(store, sessionId, startupToken) ? context : '';
+}
+
+const typedMode = (store, message) => sessionMode(typeof message === 'string' ? store.host.typedMessage(message) : undefined);
+const reviewerSettings = (store, settings) => ({ ...settings,
+  models: store.host.reviewerModels, efforts: store.host.reviewerEfforts });
+
+const scheduledPromptsFile = store => path.join(store.runtime, 'scheduled-prompts.json');
+const promptDigest = prompt => digest(prompt.trim());
+
+// The agent can schedule a prompt, which later arrives like a message of the user.
+async function rememberScheduledPrompts(store, prompts) {
+  const digests = prompts.filter(prompt => typeof prompt === 'string' && prompt.trim()).map(promptDigest);
+  const known = digests.length ? (await readJson(scheduledPromptsFile(store), { optional: true }))?.digests ?? [] : [];
+  if (digests.every(value => known.includes(value))) return;
+  await updateJson(scheduledPromptsFile(store), { schemaVersion: 1, revision: 0, digests: [] }, current => ({
+    ...current, digests: [...new Set([...current.digests, ...digests])].slice(-1000) }), SESSION_LOCK);
+}
+const isScheduledPrompt = async (store, prompt) =>
+  (await readJson(scheduledPromptsFile(store), { optional: true }))?.digests.includes(promptDigest(prompt)) === true;
+
+// A reviewer may hand back its report before the host reports the end of its run.
+const agentReportFile = (store, sessionId, agentId) =>
+  path.join(store.runtime, 'sessions', id(sessionId), 'agent-reports', `${digest(agentId).slice(0, 40)}.json`);
+async function withAgentReport(store, sessionId, agentId, payload) {
+  const file = agentReportFile(store, sessionId, agentId);
+  const saved = await readJson(file, { optional: true });
+  if (!saved) return payload;
+  await fs.rm(file, { force: true });
+  return { ...payload, toolResult: { ...payload.toolResult, content: [{ type: 'text', text: saved.report }] } };
+}
+
+const undeliveredNote = review => `The reviewer did not get the task of review ${review}, so its answer does not count. ` +
+  'Nothing is lost: start the same review again in the same way.';
+
+const BASE_CONTEXT = host => `AI SDLC lifecycle stages are advisory while the user approves each step: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; other enforcement remains with ${host.name} and host/external controls. Reported pipeline monitoring alone needs no development work item.`;
+
+/**
+ * `options` tells what the payload cannot, and comes from the adapter in hosts.mjs:
+ * whether the session still waits for its first message or only continues, which
+ * prompts the agent scheduled, and which sub-agent's report belongs to the result.
+ */
 export async function handleHook(store, event, payload, options = {}) {
-  const rawNormalized = normalizeHook(payload);
-  const sessionId = rawNormalized.sessionId;
+  const result = await processHook(store, event, payload, options);
+  if (!['postToolUse', 'postToolUseFailure'].includes(event)) return result;
+  const { sessionId, toolName } = normalizeHook(payload);
+  await aside(() => tidyRecords(store, sessionId));
+  // If the files cannot be compared now, preparing the next review does it again.
+  const early = READ_TOOLS.has(toolName) ? '' : await aside(() => noteEarlyChanges(store, sessionId)) ?? '';
+  return early ? { ...result, additionalContext: [result.additionalContext, early].filter(Boolean).join(' ') } : result;
+}
+
+// A step beside the real work of a hook. If it failed the hook, the message to the agent or the words of the user would be lost.
+async function aside(step) {
+  try { return await step(); } catch { return undefined; }
+}
+
+// The end of a turn archives finished records. An unattended session can work for hours in one turn.
+async function tidyRecords(store, sessionId) {
+  const session = await readJson(store.sessionPath(sessionId), { optional: true });
+  if (!session?.workItemId || await exists(store.assurancePath(session.workItemId))) return;
+  const size = async () => byteSize(await store.records(session.workItemId));
+  if (await size() < Math.max(LIMITS.workingSet / 2, (session.tidiedSize ?? 0) + TIDY_STEP)) return;
+  await pruneWork(store, session.workItemId);
+  await noteInSession(store, sessionId, { tidiedSize: await size() });
+}
+
+async function processHook(store, event, payload, options) {
+  const { sessionId } = normalizeHook(payload);
+  const reviewCommand = store.host.words.REVIEW_COMMAND;
   requireThat(sessionId, 'HOOK', 'Hook payload needs a session ID');
+  if (options.scheduled) await rememberScheduledPrompts(store, options.scheduled);
+  // Whatever form the text has: a message, or what looks like the result of a reviewer.
+  if (options.rejectScheduled !== undefined && await isScheduledPrompt(store, options.rejectScheduled)) {
+    return { additionalContext: 'AI SDLC: this text was scheduled by an agent, so it is not recorded as a message of the user and approves nothing.' };
+  }
+  if (options.handedBack) {
+    const { agentId, report } = options.handedBack;
+    await writeJson(agentReportFile(store, sessionId, agentId), { report });
+  }
+  if (options.reportOf) payload = await withAgentReport(store, sessionId, options.reportOf, payload);
+  const rawNormalized = normalizeHook(payload);
   let preloadedSession;
   let assuranceToken;
   if (['postToolUse', 'postToolUseFailure'].includes(event)) {
-    preloadedSession = await completeInputHookInvocation(store, event, rawNormalized);
+    await completeInputHookInvocation(store, event, rawNormalized);
   }
+  if (['userPromptSubmitted', 'postToolUse', 'postToolUseFailure'].includes(event)) await aside(() => forgetEndedRequests(store, sessionId));
   if (['postToolUse', 'postToolUseFailure'].includes(event) &&
       rawNormalized.toolName !== 'ask_user') {
-    preloadedSession ??= await readJson(store.sessionPath(sessionId), { optional: true });
+    preloadedSession = await readJson(store.sessionPath(sessionId), { optional: true });
     if (preloadedSession?.workItemId) {
       assuranceToken = await store.markAssurancePending(preloadedSession.workItemId,
         `Recheck candidate after ${event}:${rawNormalized.toolName ?? 'unknown-tool'}`);
@@ -108,65 +285,56 @@ export async function handleHook(store, event, payload, options = {}) {
     }
     throw error;
   }
+  if (event === 'sessionStart' && options.continues) {
+    const session = await readDocReviewSession(store, sessionId);
+    return { additionalContext: `${BASE_CONTEXT(store.host)}${autonomousSessionStartContext(session, startGuides(store, session))}` };
+  }
   if (['sessionStart', 'preCompact', 'sessionEnd'].includes(event)) {
     const startupToken = event === 'sessionStart' ? await markDocReviewStartup(store, sessionId) : null;
     await store.invalidateSession(sessionId, event, startupToken ?
       () => docReviewStartupIsCurrent(store, sessionId, startupToken) : undefined, SESSION_LOCK);
     if (event === 'sessionStart') {
-      const settings = options.startup ?? sessionMode(payload?.initialPrompt);
+      const source = typeof payload?.source === 'string' ? payload.source : 'startup';
       let autoContext = '';
-      await withSessionStartupLock(store, sessionId, async () => {
-        await updateJson(store.sessionPath(sessionId), {
-          schemaVersion: 1,
-          revision: 0,
-          sessionId,
-          orientationGeneration: 1,
-          acknowledgedToken: null,
-        }, async session => {
-          if (!await docReviewStartupIsCurrent(store, sessionId, startupToken)) return session;
-          const credited = !(session.unmanagedInputHookRequests?.length ||
-            session.unmanagedInputHookOverflow);
-          const rawSource = typeof payload?.source === 'string' ? payload.source : undefined;
-          const result = applySessionStartupConfig(session, settings, {
-            source: rawSource ?? 'startup',
-            clock: store.clock,
-            credited,
-          });
-          if (result?.credited && result.activeGeneration) {
-            await persistSessionGeneration(store, sessionId, result.activeGeneration);
-            session.docReviewStartupToken = startupToken;
+      if (options.awaitsFirstMessage) {
+        await updateJson(store.sessionPath(sessionId), newSession(sessionId), async session => {
+          if (await docReviewStartupIsCurrent(store, sessionId, startupToken)) {
+            session.awaitsFirstMessage = { token: startupToken, source };
           }
-          autoContext = autonomousSessionStartContext(session, unattendedGuide(store));
           return session;
         }, SESSION_LOCK);
-      }, { waitMs: 1000 });
-      if (autoContext && !await docReviewStartupIsCurrent(store, sessionId, startupToken)) autoContext = '';
-      const baseContext = 'AI SDLC lifecycle stages are advisory: classify the request and honor an explicit user stage override after at most one warning. For managed assurance on existing development, run sdlc resume, read relevant artifacts and acknowledge the orientation token. Other framework findings make actions unmanaged/uncredited but never block the tool; actual enforcement remains with Copilot and host/external controls. Reported pipeline monitoring alone needs no development work item.';
-      return { additionalContext: `${baseContext}${autoContext}` };
+      } else {
+        const settings = options.startup ?? typedMode(store, payload?.initialPrompt);
+        autoContext = await decideSessionMode(store, sessionId, reviewerSettings(store, settings), { startupToken, source });
+      }
+      return { additionalContext: `${BASE_CONTEXT(store.host)}${autoContext}` };
     }
     return {};
   }
   if (event === 'userPromptSubmitted') {
     const prompt = normalized.prompt;
     requireThat(typeof prompt === 'string', 'HOOK', 'userPromptSubmitted requires the actual user prompt');
-    if (isHostContinuation(prompt)) return {};
+    if (store.host.isOwnMessage(prompt)) return {};
     const timestamp = typeof normalized.timestamp === 'number' ?
       new Date(normalized.timestamp).toISOString() :
       normalized.timestamp ?? now(store.clock);
-    await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: typedMessage(prompt), timestamp },
+    await persistReceipt(store, { sessionId, source: 'userPromptSubmitted', input: store.host.typedMessage(prompt), timestamp },
       'supported-input-hook');
-    return {};
+    const { awaitsFirstMessage: awaited } = await readJson(store.sessionPath(sessionId));
+    const context = awaited && await decideSessionMode(store, sessionId, reviewerSettings(store, typedMode(store, prompt)),
+      { startupToken: awaited.token, source: awaited.source, firstMessage: true });
+    return context ? { additionalContext: context.trim() } : {};
   }
   if (event === 'postToolUse' && normalized.toolName === 'ask_user') {
     const result = normalized.toolResult?.textResultForLlm ?? normalized.toolResult?.text_result_for_llm;
     requireThat(typeof result === 'string', 'HOOK', 'Unsupported ask_user response payload; use a plain user prompt instead');
-    // Without a person, Copilot answers the question itself. That is not user input.
-    if (HOST_ANSWER.test(result) || isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId))) return {};
-    await persistReceipt(store, { sessionId, source: 'ask_user', input: result },
-      'supported-input-hook');
+    if (store.host.isOwnAnswer(result) || isAutonomousDocReviewActive(await readDocReviewSession(store, sessionId))) return {};
+    const answer = store.host.typedAnswer(result);
+    if (answer) await persistReceipt(store, { sessionId, source: 'ask_user', input: answer }, 'supported-input-hook');
     return {};
   }
   if (!['postToolUse', 'postToolUseFailure', 'agentStop'].includes(event)) return {};
+  if (options.turnEnded) await forgetInputHookRequests(store, sessionId);
   const session = preloadedSession ??
     await readJson(store.sessionPath(sessionId), { optional: true });
   if (!session?.workItemId) return {};
@@ -182,6 +350,8 @@ export async function handleHook(store, event, payload, options = {}) {
       { forceNewCycle: true });
     throw error;
   }
+  const { hook: delivered, undelivered } = await withDeliveredTask(store, state.records, normalized);
+  normalized = delivered;
   const requestFingerprint = fingerprint(rawNormalized.toolName, rawNormalized.toolArgs,
     await canonicalPath(rawNormalized.cwd));
   const matchingOperations = state.records.filter(r => r.type === 'operation' &&
@@ -297,9 +467,11 @@ export async function handleHook(store, event, payload, options = {}) {
       executionStates: ['running'], invalid: false, diagnostics: [],
     };
     const ack = /^Agent moved to background \(([^()\r\n]*)\)\. The agent is actively working \(([^()\r\n]*)\)/u.exec(text);
-    const collection = !ack && /^Agent (is [^\r\n.]+|completed|failed)\. ((?=[\w ]+:)[^\r\n]+)(?:\r?\n([\s\S]*))?$/u.exec(text);
+    // An agent CLI can end a sub-agent after its answer to free memory. The answer stays readable.
+    const collection = !ack && /^Agent (is [^\r\n.]+|completed|failed|was retired after completing its turn[^\r\n.]*)\. ((?=[\w ]+:)[^\r\n]+)(?:\r?\n([\s\S]*))?$/u.exec(text);
     if (!ack && !collection) return null;
-    const prefix = collection?.[1]?.replace(/^is /u, '');
+    const retired = collection?.[1]?.startsWith('was retired') === true;
+    const prefix = retired ? 'completed' : collection?.[1]?.replace(/^is /u, '');
     const prefixStatus = ack || /^(?:(?:currently|actively) )?working\b/u.test(prefix ?? '') ?
       'running' : prefix?.split(/[\s(]/u, 1)[0];
     const executionStates = [reviewExecutionState(prefixStatus)];
@@ -325,7 +497,7 @@ export async function handleHook(store, event, payload, options = {}) {
     if (!fields.agentId || (collection && (!fields.agentType || !reviewExecutionState(fields.status)))) invalid = true;
     if (ack && Object.hasOwn(fields, 'status') && !reviewExecutionState(fields.status)) invalid = true;
     const turn = nativeTurnFrame.exec(collection?.[3] ?? '');
-    const terminalCollection = (collection?.[1] === 'completed' && COMPLETED_REVIEW_STATUSES.has(fields.status)) ||
+    const terminalCollection = ((collection?.[1] === 'completed' || retired) && COMPLETED_REVIEW_STATUSES.has(fields.status)) ||
       (/^is idle(?: \([^\r\n]+\))?$/u.test(collection?.[1] ?? '') && fields.status === 'idle');
     return {
       fields, ack: Boolean(ack), status: ack ? 'running' : fields.status, executionStates, invalid,
@@ -463,7 +635,7 @@ export async function handleHook(store, event, payload, options = {}) {
     await store.clearAssurancePending(session.workItemId, assuranceToken);
     const model = failed.fallbackModel ? `model=${failed.fallbackModel}` : 'no model override';
     return {
-      additionalContext: `Automatic document review ${failed.attemptId} encountered ${failed.fallbackCategory}. Retry this attempt once with ${model}, no reasoning_effort override, and the same complete prompt. Finalize with fallbackUsed=true, fallbackCategory=${failed.fallbackCategory}, and fallbackReason. A failed retry is Blocked.`,
+      additionalContext: `Automatic document review ${failed.attemptId} encountered ${failed.fallbackCategory}. Start the same review once more in the same way. The framework then starts it with ${model}, no reasoning_effort override. A failed retry is Blocked.`,
     };
   };
   const settleReviewRuntimeFailure = async (error, correlation) => {
@@ -679,6 +851,7 @@ export async function handleHook(store, event, payload, options = {}) {
       [primaryFailure.text, errors.text].filter(Boolean).join(': ') : '';
     return {
       verdict,
+      undelivered: saysUndelivered(native ? native.body ?? '' : primaryText),
       terminalModel,
       effectiveAgentId,
       backgroundDispatch: identityMatches && backgroundDispatch && allowsExecutionState('running'),
@@ -699,7 +872,13 @@ export async function handleHook(store, event, payload, options = {}) {
     return attempt?.sessionId === sessionId && attempt.workItemId === session.workItemId &&
       matchesPreparedReviewDispatch(attempt, correlation.dispatch) ? attempt : null;
   };
+  const actualModelOf = async ({ collectionAgentId, ranModel }) => ranModel ?? options.ranModel ??
+    store.host.ranModel?.({ home: store.home, sessionId, toolCallId: payload.toolCallId, agentId: collectionAgentId });
+  // If the framework passed on the session's own model, the CLI's report may name another one.
+  const readEnvelope = (correlation, attempt) => normalizeReviewEnvelope(normalized.toolResult,
+    attempt && passesSessionModel(attempt) ? { ...correlation, dispatch: { ...correlation.dispatch, model: null } } : correlation);
   const settleCompletedReviewResult = async (envelope, correlation) => {
+    let conflict;
     const {
       verdict,
       terminalModel,
@@ -723,12 +902,13 @@ export async function handleHook(store, event, payload, options = {}) {
           const map = current.backgroundDocReviewAgents && typeof current.backgroundDocReviewAgents === 'object' ?
             { ...current.backgroundDocReviewAgents } : {};
           if (Object.hasOwn(map, bgAgentId)) return current;
-          map[bgAgentId] = { attemptId, dispatch: correlation.dispatch };
+          map[bgAgentId] = { attemptId, dispatch: correlation.dispatch,
+            ...(options.ranModel ? { ranModel: options.ranModel } : {}) };
           const keys = Object.keys(map);
           while (keys.length > 32) delete map[keys.shift()];
           current.backgroundDocReviewAgents = map;
           return current;
-        });
+        }, SESSION_LOCK);
         return null;
       } catch (error) {
         if (error.code !== 'LOCK_BUSY') throw error;
@@ -749,18 +929,34 @@ export async function handleHook(store, event, payload, options = {}) {
           entry?.attemptId === attemptId && matchesPreparedReviewDispatch(currentAttempt, entry.dispatch))) return null;
       }
       try {
-        const observed = await recordObservedReviewVerdict(
-          store, session.workItemId, sessionId, attemptId, verdict, correlation.dispatch, terminalModel);
+        const observed = await recordObservedReviewVerdict(store, session.workItemId, sessionId, attemptId, verdict,
+          correlation.dispatch, terminalModel, await actualModelOf(correlation));
+        const planned = observed?.modelConfirmedByHost && plannedReviewModel(preparedReviewAttempt(correlation));
+        const otherModel = planned ? `The reviewer of ${attemptId} ran on ${observed.actualModel} instead of ${planned}. The record says so. ` : '';
+        if (observed?.waitingFor) {
+          await store.clearAssurancePending(session.workItemId, assuranceToken);
+          return { additionalContext: `The result of ${correlation.dispatch.agentType} is recorded. This review also needs that of ${
+            observed.waitingFor.join(' and ')}. Record the verdict and fix findings only after all of them have answered.` };
+        }
+        if (otherModel && !observed.findingsPartial) {
+          await store.clearAssurancePending(session.workItemId, assuranceToken);
+          return { additionalContext: otherModel.trim() };
+        }
         if (observed?.findingsPartial) {
           await store.clearAssurancePending(session.workItemId, assuranceToken);
           return {
-            additionalContext: `Review ${attemptId} reported ${observed.findingsCount} blocking findings, but some details could not be retained (${observed.findingsOmitted} omitted; others may be redacted or shortened). Fix every finding from the reviewer's reply now. The next review covers the complete scope.`,
+            additionalContext: `${otherModel}Review ${attemptId} reported ${observed.findingsCount} blocking findings, but some details could not be retained (${observed.findingsOmitted} omitted; others may be redacted or shortened). Fix every finding from the reviewer's reply now. The next review covers the complete scope.`,
           };
         }
         return null;
       } catch (error) {
         if (!['ID_CONFLICT', 'PROVENANCE'].includes(error.code)) throw error;
+        conflict = error.message;
       }
+    }
+    if (!isBackgroundDispatch && !verdict && identityMatches && envelope.undelivered) {
+      await store.clearAssurancePending(session.workItemId, assuranceToken);
+      return { additionalContext: undeliveredNote(preparedReviewAttempt(correlation)?.sequence) };
     }
     if (attemptId) {
       const failed = await failOpenDocReviewAttempt(
@@ -769,14 +965,14 @@ export async function handleHook(store, event, payload, options = {}) {
         sessionId,
         !identityMatches ? 'Review subagent identity conflicted with the correlated review' :
           isBackgroundDispatch ? 'Review subagent returned no collectable background handle' :
-          verdict ? 'Reviewer dispatch or verdict conflicted with the prepared attempt' :
+          verdict ? conflict ?? 'Reviewer dispatch or verdict conflicted with the prepared attempt' :
           'Review subagent completed without a valid verdict (Passed|ChangesRequired|Blocked)',
         correlation,
       );
       if (failed?.blocked) {
         await store.clearAssurancePending(session.workItemId, assuranceToken);
         return {
-          additionalContext: `Automatic document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch and was recorded as Blocked; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
+          additionalContext: `Automatic document review attempt ${failed.attemptId} completed without a valid verdict or matching dispatch and was recorded as Blocked${conflict ? ` (${conflict})` : ''}; prior passing reviews and dependent delegated approvals for this scope were invalidated.`,
         };
       }
       if (failed?.queuedForRecovery) {
@@ -805,8 +1001,18 @@ export async function handleHook(store, event, payload, options = {}) {
   } : null;
   const taskAttempt = taskCorrelation && preparedReviewAttempt(taskCorrelation);
   const delayedTask = Boolean(taskAttempt && !isCurrentReviewAttempt(taskAttempt));
+  let mismatchNote = undelivered ? undeliveredNote(undelivered) : '';
+  if (event === 'postToolUse' && taskCorrelation && !taskAttempt) {
+    const attemptId = extractDocReviewAttemptId(taskCorrelation.attemptId, taskCorrelation.prompt);
+    const attempt = state.records.find(record => record.id === attemptId && record.sessionId === sessionId);
+    const reason = attempt && reviewDispatchMismatch(attempt, taskCorrelation.dispatch);
+    if (reason) {
+      mismatchNote = `The result of this reviewer does not count for review ${attemptId}: ${reason}. Start the reviewer again with the line and the agent type that \`prepare\` returned.`;
+      await noteInSession(store, sessionId, { reviewMismatch: { attemptId, reason } });
+    }
+  }
   if (reviewTask || (delayedTask && taskAttempt.reviewer)) {
-    const envelope = normalizeReviewEnvelope(normalized.toolResult, taskCorrelation);
+    const envelope = readEnvelope(taskCorrelation, taskAttempt);
     if (event === 'postToolUse') {
       const settled = await settleCompletedReviewResult(envelope, { ...taskCorrelation, failureOnly: delayedTask });
       if (settled) return settled;
@@ -829,7 +1035,7 @@ export async function handleHook(store, event, payload, options = {}) {
     if (attempt) {
       const failureOnly = !isCurrentReviewAttempt(attempt);
       const correlation = { ...bgEntry, collectionAgentId: readAgentId, failureOnly };
-      const envelope = normalizeReviewEnvelope(normalized.toolResult, correlation);
+      const envelope = readEnvelope(correlation, attempt);
       // A failed collection call does not prove an old-generation agent itself failed.
       const admissible = failureOnly ? envelope.identityMatches && envelope.correlatedHostFailure :
         envelope.identityMatches || (event === 'postToolUse' && !envelope.reportedFailure);
@@ -844,7 +1050,7 @@ export async function handleHook(store, event, payload, options = {}) {
             const entry = current.backgroundDocReviewAgents?.[readAgentId];
             if (entry && digest(entry) === digest(bgEntry)) delete current.backgroundDocReviewAgents[readAgentId];
             return current;
-          });
+          }, SESSION_LOCK);
         }
         if (settled) return settled;
       }
@@ -855,6 +1061,9 @@ export async function handleHook(store, event, payload, options = {}) {
     if (cycle) {
       const member = state.metadata.members.find(item => item.repositoryId === session.repositoryId);
       if (member) {
+        // The recheck stays open, and `sdlc resume` compares the files. Nothing says that they changed.
+        const stillOpen = error => ({ additionalContext: `${mismatchNote && `${mismatchNote} `}AI SDLC could not check the candidate after the tool action, because the work item is ${
+          error.code === 'RECOVERY' ? 'not restored yet' : 'in use'}. Previous results are kept. Run sdlc resume next; it checks the files.` });
         let cause = 'Observed tool completion; rechecked candidate and Test Plan identity';
         let actions = [];
         let unknownEnvironmentRisk = false;
@@ -889,10 +1098,12 @@ export async function handleHook(store, event, payload, options = {}) {
             (!operation?.environmentBoundaryApplied ||
               unknownEnvironmentRisk)) {
           try {
-            await invalidateEnvironmentAssurance(store, session.workItemId,
+            await whenRecovered(store, session.workItemId, () => invalidateEnvironmentAssurance(store, session.workItemId,
               environmentUncertainty,
-              'Observed deployment-capable tool action without attempt-specific result identity');
+              'Observed deployment-capable tool action without attempt-specific result identity'));
           } catch (error) {
+            // With the recheck still open, `sdlc resume` resets the environments.
+            if (isHeld(error)) return stillOpen(error);
             await store.markAssurancePending(session.workItemId,
               `Environment invalidation failed (${error.code ?? 'ERROR'})`,
               { forceNewCycle: true });
@@ -901,20 +1112,23 @@ export async function handleHook(store, event, payload, options = {}) {
         }
         let result;
         try {
-          result = await startCycle(store, { workItemId: session.workItemId, sessionId,
-            configDigest: cycle.configDigest, cause, assuranceToken });
+          result = await whenRecovered(store, session.workItemId, () => startCycle(store, {
+            workItemId: session.workItemId, sessionId, configDigest: cycle.configDigest, cause, assuranceToken }));
         } catch (error) {
+          if (isHeld(error)) return stillOpen(error);
           await invalidateCycleAssurance(store, session.workItemId,
             `Candidate verification failed after tool execution (${error.code ?? 'ERROR'})`);
-          return { additionalContext: 'AI SDLC could not re-derive the candidate or Test Plan after the tool action. Previous tests, artifacts, deployments and /review are now historical/unverified. Repair the artifacts and start a new validation cycle; the completed tool action was not blocked.' };
+          return { additionalContext: `${mismatchNote && `${mismatchNote} `}AI SDLC could not re-derive the candidate or Test Plan after the tool action. Previous tests, artifacts, deployments and ${reviewCommand} are now historical/unverified. Repair the artifacts and start a new validation cycle; the completed tool action was not blocked.` };
         }
         if (result.reset) return { additionalContext: result.cycle.automaticReview ?
           'Validation inputs changed: run the unit-first local checkpoint and independently review the new candidate. Previous results are historical; no remote pipelines were queued.' :
-          'Candidate or Test Plan changed: current tests reset to NotRun and prior /review evidence is stale. Run the full local unit suite first, then remaining local tests and /review. No remote pipelines were queued.' };
+          `Candidate or Test Plan changed: current tests reset to NotRun and prior ${reviewCommand} evidence is stale. Run the full local unit suite first, then remaining local tests and ${reviewCommand}. No remote pipelines were queued.` };
+        const reminder = event === 'postToolUse' && await remindOfReview(store, session, normalized);
+        if (reminder) return { additionalContext: `${mismatchNote && `${mismatchNote} `}${reminder}` };
       }
     } else {
       await store.clearAssurancePending(session.workItemId, assuranceToken);
     }
   }
-  return {};
+  return mismatchNote ? { additionalContext: mismatchNote } : {};
 }

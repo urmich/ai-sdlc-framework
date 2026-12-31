@@ -1,16 +1,16 @@
-import { LIMITS, budget, choice, digest, id, newId, now, object, requireThat, text } from './core.mjs';
+import { LIMITS, SdlcError, budget, choice, digest, id, isHeld, newId, now, object, requireThat, text } from './core.mjs';
 import { readBytes, readJson, safePath } from './files.mjs';
 import { git, validateBinding } from './git.mjs';
-import { currentTestSpecification, loadConfig, resolveTestSpecification,
+import { currentTestSpecification, loadConfig, planWithoutResults, resolveTestSpecification,
   synchronizeTestPlan } from './artifacts.mjs';
 import { applicableOverride, assurancePending, boundToCycle, currentCycle, currentTestEvidence, hasEnvironmentGrant, latestStagingResultEvent, phaseAuthority, stagePassed, testCheckpoint } from './authority.mjs';
 import { automaticReviewMode, candidateReviewSpecDigests, computeDelegatedProvenanceMap,
   readDocReviewSession } from './doc-review.mjs';
-import { cycleTests, OUTCOME_PAGE_SIZE, requireCatalogSpecification, stageValidationObject,
-  validateTestDefinitions } from './validation-catalog.mjs';
+import { UNDECIDED, cycleTests, OUTCOME_PAGE_SIZE, plannedTests, requireCatalogSpecification, stageValidationObject,
+  testKind, validateTestDefinitions, withTestKind } from './validation-catalog.mjs';
 import { appendTestObservation, bindExecutionEvidence, initializeReferencedCycle,
   lookupOperation, lookupTestEvidence, observationAfterReset, resetCycleResults, retainedPayloadReference,
-  sameExecutionSources, selectTestObservation, testResetBarrier,
+  sameExecutionSources, sanitizeExecutionPayload, selectTestObservation, testResetBarrier,
   verifiedOperationCompletedAt } from './validation-evidence.mjs';
 import { createEvidenceBundle, readinessCaseProofs, refreshReadinessEvaluation,
   requireReadinessEvaluation } from './validation-readiness.mjs';
@@ -122,6 +122,47 @@ export async function committedSourceSnapshot(member, manifest, revision) {
     .sort(([left], [right]) => left.localeCompare(right));
   return { repositoryId: member.repositoryId, revision, contentDigest: digest(files) };
 }
+const EARLIER_REVISIONS = 20;
+const documentText = bytes => bytes.toString('utf8').replaceAll('\r\n', '\n');
+// `test run` writes the results into the Test Plan. A commit that adds these results, other
+// committed records or the reviewed documents still holds the same candidate as the one before.
+async function addsOnlyRecords(member, manifest, before, after) {
+  const blob = (revision, name) => git(member.root, ['rev-parse', '--verify', '-q', `${revision}:${name}`], { optional: true });
+  try {
+    if ((await committedSourceSnapshot(member, manifest, before)).contentDigest !==
+        (await committedSourceSnapshot(member, manifest, after)).contentDigest) return false;
+    for (const { role, path: name } of manifest.artifacts.filter(artifact =>
+      artifact.kind === 'git' && artifact.repositoryId === member.repositoryId)) {
+      const [earlier, current] = await Promise.all([blob(before, name), blob(after, name)]);
+      if (earlier === current) continue;
+      if (!current) return false;
+      const definition = contents => role === 'test-plan' ? planWithoutResults(contents) : contents;
+      const reviewed = definition(documentText(await readBytes(await safePath(member.root, name), LIMITS.artifact)));
+      for (const committed of [earlier, current].filter(Boolean)) {
+        const contents = await git(member.root, ['cat-file', 'blob', committed], { trim: false });
+        if (definition(documentText(contents)) !== reviewed) return false;
+      }
+    }
+    return true;
+  } catch (error) {
+    // Without this proof the review has to be repeated, as after any other commit.
+    if (!(error instanceof SdlcError) && !(error instanceof SyntaxError)) throw error;
+    return false;
+  }
+}
+/** The earlier revisions of this candidate, oldest first, or null if a commit changed more than records. */
+async function earlierRevisions(tx, cycle, sources) {
+  const earlier = structuredClone(cycle.earlierRevisions ?? {});
+  for (const { repositoryId, revision } of cycle.sources) {
+    const current = sources.find(source => source.repositoryId === repositoryId)?.revision;
+    if (current === revision) continue;
+    const member = tx.metadata.members.find(item => item.repositoryId === repositoryId);
+    if (!member || !await addsOnlyRecords(member, tx.manifest, revision, current)) return null;
+    const [first, ...others] = [...earlier[repositoryId] ?? [], revision];
+    earlier[repositoryId] = [first, ...others.slice(1 - EARLIER_REVISIONS)];
+  }
+  return earlier;
+}
 export async function candidateStamp(metadata, manifest) {
   const members = [];
   for (const member of metadata.members) {
@@ -172,8 +213,9 @@ export async function startCycle(store, input, transactionOptions = {}) {
     const specification = await resolveTestSpecification(store, input.workItemId, input.tests);
     validateTestDefinitions(specification.tests, { inline: specification.tests.length <= 100 });
     const marker = tx.all().find(record => record.type === 'assurance-marker');
-    assuranceTokens = input.assuranceToken ? [input.assuranceToken] :
-      (marker?.obligations ?? []).map(obligation => obligation.token);
+    // A hook that still runs settles its own recheck.
+    assuranceTokens = input.assuranceToken ? [input.assuranceToken] : (marker?.obligations ?? [])
+      .filter(obligation => !store.isRecheckRunning(obligation)).map(obligation => obligation.token);
     requireThat(tx.checkpoint.phase === 'coding', 'PHASE', 'Validation cycles require Coding authority');
     const sources = await candidateSnapshot(tx.metadata, tx.manifest);
     const candidateDigest = candidateContentDigest(sources);
@@ -188,8 +230,9 @@ export async function startCycle(store, input, transactionOptions = {}) {
       await candidateReviewSpecDigests(store, input.workItemId, testSpecDigest) ?? {} : {};
     const assuranceMarker = tx.all().find(record => record.type === 'assurance-marker');
     const assuranceMarkerPending = Boolean(assuranceMarker);
-    const assuranceForceNewCycle = assuranceMarker?.forceNewCycle === true ||
-      (assuranceMarkerPending && !input.assuranceToken);
+    const assuranceForceNewCycle = assuranceMarker?.forceNewCycle === true;
+    // Nobody checked what this tool did. The files show the candidate, but not an environment.
+    const uncheckedTool = !input.assuranceToken && assuranceTokens.length > 0;
     const unchangedCycle = Boolean(previous && !previous.assuranceInvalidated &&
         !assuranceForceNewCycle &&
         previous.candidateDigest === candidateDigest &&
@@ -202,14 +245,21 @@ export async function startCycle(store, input, transactionOptions = {}) {
       clock: store.clock,
       delegatedProvenance,
     }).active, 'AUTHORITY',
-    'Current Coding phase authority is unverified, revoked, or expired; locally confirm or re-establish phase authority before starting a validation cycle');
+    'Current Coding phase authority is unverified, revoked, or expired; locally confirm or re-establish phase authority before starting a validation cycle. ' +
+    'If the user decided to leave out a stage, record that as an override of the rule "phase" with the transition from coding to coding');
     await store.assertAutomaticWorktrees(tx.metadata, tx.all(), { automatic: automaticReview });
     if (unchangedCycle) {
       requireCatalogSpecification(previous, specification);
-      if (digest(previous.sources) !== digest(sources)) {
+      const sourcesChanged = digest(previous.sources) !== digest(sources);
+      if (sourcesChanged || uncheckedTool) {
         const revisionChanged = previous.sources.some(source =>
           sources.find(current => current.repositoryId === source.repositoryId)?.revision !== source.revision);
         if (revisionChanged) {
+          const earlier = automaticReview ? await earlierRevisions(tx, previous, sources) : null;
+          if (earlier) previous.earlierRevisions = earlier;
+          else delete previous.earlierRevisions;
+        }
+        if (revisionChanged || uncheckedTool) {
           previous.artifacts = {};
           previous.deployments = {};
           resetCycleResults(tx, previous, test => test.environment !== 'local');
@@ -238,10 +288,21 @@ export async function startCycle(store, input, transactionOptions = {}) {
     cycle.automaticReview = automaticReview;
     if (automaticReview) cycle.reviewSpecDigest = reviewSpecDigest;
     if (specContentDigest) cycle.specContentDigest = specContentDigest;
+    // How each test runs was decided when it was implemented, and that still holds for the next candidate.
+    const undecided = new Set(specification.tests.filter(test => test.level === UNDECIDED).map(test => test.id));
+    const kinds = Object.entries(previous?.testKinds ?? {})
+      .map(([kind, testIds]) => [kind, testIds.filter(testId => undecided.has(testId))]).filter(([, testIds]) => testIds.length);
+    if (kinds.length) cycle.testKinds = Object.fromEntries(kinds);
+    if (cycle.testKinds?.STAGING) {
+      const execution = await stagingContract(tx, cycle);
+      cycle.stagingExecution = execution.resolved ? firstExecution(execution) : previous.stagingExecution;
+    }
     if (specification.tests.length > 100) initializeReferencedCycle(tx, cycle, specification);
     tx.put(cycle);
     tx.checkpoint.artifactGeneration++;
-    return { cycle, reset: true, nextAction: 'Run the full local unit suite, then all remaining required local tests: `sdlc test run` does both and records the results. No DEV action is authorized.' };
+    return { cycle, reset: true, nextAction: undecided.size ?
+      'Run the unit tests with `sdlc test run --kind unit --command "COMMAND"`, then the other local tests without `--kind`. The results are recorded by the names of the tests. No DEV action is authorized.' :
+      'Run the full local unit suite, then all remaining required local tests: `sdlc test run` does both and records the results. No DEV action is authorized.' };
   }, transactionOptions);
   for (const assuranceToken of assuranceTokens) {
     requireThat(await store.clearAssurancePending(input.workItemId, assuranceToken),
@@ -250,12 +311,24 @@ export async function startCycle(store, input, transactionOptions = {}) {
   try {
     await synchronizeTestPlan(store, input.workItemId, transactionOptions);
   } catch (error) {
+    // Another command holds the work item. The cycle remembers that the Test Plan is not written yet,
+    // and the next recheck or `sdlc resume` writes it. The results stay valid.
+    if (isHeld(error)) return result;
     await store.markAssurancePending(input.workItemId,
       `Test Plan synchronization failed (${error.code ?? 'ERROR'})`,
       { forceNewCycle: true });
     throw error;
   }
   return result;
+}
+/** What a hook does after a commit, for a command that follows the commit in the same tool call. Unchanged contents keep their results. */
+export async function recheckCandidate(store, { workItemId, sessionId }) {
+  const state = await store.load(workItemId);
+  const cycle = currentCycle(state.records, state.checkpoint);
+  if (state.checkpoint.phase !== 'coding' || !cycle?.automaticReview || cycle.assuranceInvalidated ||
+    digest(await candidateSnapshot(state.metadata, state.manifest)) === digest(cycle.sources)) return;
+  await startCycle(store, { workItemId, configDigest: cycle.configDigest,
+    cause: 'The candidate changed in the same tool call; rechecked its identity', ...(sessionId ? { sessionId } : {}) });
 }
 export async function invalidateCycleAssurance(store, workItemId, cause) {
   text(cause, 'cycle invalidation cause', 300);
@@ -360,7 +433,7 @@ async function recordTestInTransaction(store, input, tx) {
       const sources = await candidateSnapshot(tx.metadata, tx.manifest);
       requireThat(candidateContentDigest(sources) === cycle.candidateDigest &&
         digest(sources) === digest(cycle.sources), 'STALE', 'Candidate source changed; restart or reselect the validation cycle');
-      const specification = await resolveTestSpecification(store, input.workItemId, cycleTests(cycle));
+      const specification = await resolveTestSpecification(store, input.workItemId, plannedTests(cycle));
       requireThat(specification.digest === cycle.testSpecDigest, 'STALE', 'Test specification changed; restart validation');
       requireCatalogSpecification(cycle, specification);
       tx.testAdmissionSnapshot = { sources, specification };
@@ -626,6 +699,82 @@ export async function recordTests(store, input) {
   await synchronizeTestPlan(store, input.workItemId);
   return result;
 }
+const stagingContract = async (tx, cycle) =>
+  effectiveStagingExecution(tx.all(), cycle, await loadConfig(tx.metadata, tx.metadata.coordinatorId),
+    { action: { class: 'test', environment: 'STAGING', repositoryId: tx.metadata.coordinatorId } });
+const firstExecution = ({ owner, locations: [location] }) => ({ owner, location });
+async function decideInTransaction(tx, cycle, { kind, testIds, reset }) {
+  const planned = plannedTests(cycle);
+  for (const testId of testIds) {
+    const test = planned.find(item => item.id === testId);
+    requireThat(test, 'INPUT', `${testId} is not in the current Test Plan`);
+    requireThat(test.level === UNDECIDED, 'INPUT', `The Test Plan itself says how ${testId} runs`);
+  }
+  const moved = testIds.filter(testId => testKind(cycle, testId) !== kind);
+  let execution = cycle.stagingExecution;
+  if (kind === 'STAGING') {
+    const contract = await stagingContract(tx, cycle);
+    requireThat(contract.resolved, 'CONFIG', contract.reason);
+    execution = firstExecution(contract);
+  }
+  if (!moved.length && digest(execution ?? null) === digest(cycle.stagingExecution ?? null)) return [];
+  if (execution) cycle.stagingExecution = execution;
+  if (reset) resetCycleResults(tx, cycle, test => moved.includes(test.id));
+  cycle.testKinds = withTestKind(cycle.testKinds, kind, moved);
+  tx.put(cycle);
+  return moved;
+}
+function requireOpenCycle(tx, cycleId) {
+  const cycle = currentCycle(tx.all(), tx.checkpoint);
+  requireThat(cycle && (cycleId === undefined || cycle.id === cycleId) && tx.checkpoint.phase === 'coding' &&
+    !assurancePending(cycle, tx.all()), 'STALE', 'This needs a current validation cycle: start one with `sdlc cycle start`');
+  return cycle;
+}
+/** The agent that implements the tests decides how each one runs. The Test Plan and its reviews stay as they are. */
+export async function decideTestKind(store, input) {
+  object(input, ['workItemId', 'cycleId', 'kind', 'testIds'], ['workItemId', 'cycleId', 'kind', 'testIds']);
+  choice(input.kind, ['unit', 'local', 'runtime'], 'kind of test');
+  return store.transaction(input.workItemId, tx =>
+    decideInTransaction(tx, requireOpenCycle(tx, input.cycleId), { kind: input.kind, testIds: input.testIds }));
+}
+/** These tests need the reviewed application while it runs, so they run after the code review. */
+export async function moveTestsAfterReview(store, input) {
+  object(input, ['workItemId', 'kind', 'testIds'], ['workItemId', 'kind', 'testIds']);
+  choice(input.kind, ['runtime', 'DEV', 'STAGING'], 'kind of test');
+  requireThat(Array.isArray(input.testIds) && input.testIds.length > 0, 'INPUT', 'Name each test with --test ID');
+  const result = await store.transaction(input.workItemId, async tx => {
+    const cycle = requireOpenCycle(tx);
+    const failed = cycleTests(cycle).filter(test => input.testIds.includes(test.id) &&
+      currentTestEvidence(cycle, tx.all(), test, store.clock)?.status === 'Failed').map(test => test.id);
+    requireThat(!failed.length, 'EVIDENCE',
+      `${failed.join(', ')} failed on this candidate, so it cannot move to after the code review. Fix the cause first`);
+    await decideInTransaction(tx, cycle, { ...input, reset: true });
+    return { cycleId: cycle.id, kind: input.kind, testIds: cycle.testKinds[input.kind] };
+  });
+  await synchronizeTestPlan(store, input.workItemId);
+  return result;
+}
+/** For the rare test that cannot be automated: whoever ran it says what they did and what they saw. */
+export async function recordObservedTest(store, input) {
+  object(input, ['workItemId', 'testId', 'status', 'did', 'saw'], ['workItemId', 'testId', 'status', 'did', 'saw']);
+  choice(input.status, ['Passed', 'Failed'], 'test status');
+  const observed = { did: text(input.did, 'did', 1000), saw: text(input.saw, 'saw', 1000) };
+  const result = await store.transaction(input.workItemId, async tx => {
+    const cycle = requireOpenCycle(tx);
+    const known = cycleTests(cycle).find(test => test.id === input.testId);
+    requireThat(!known || testKind(cycle, input.testId) === 'observed' || !currentTestEvidence(cycle, tx.all(), known, store.clock),
+      'EVIDENCE', `A command already gave a result for ${input.testId} on this candidate, so it is automated. Run it again`);
+    await decideInTransaction(tx, cycle, { kind: 'observed', testIds: [input.testId] });
+    const { owner, location } = cycleTests(cycle).find(test => test.id === input.testId);
+    const reference = retainReadinessObject(tx, input.workItemId, sanitizeExecutionPayload(
+      Buffer.from(JSON.stringify({ kind: 'observed-test', testId: input.testId, ...observed }))));
+    return recordTestInTransaction(store, { workItemId: input.workItemId, cycleId: cycle.id, testId: input.testId,
+      status: input.status, expectedMet: input.status === 'Passed', owner, host: location,
+      evidenceRef: retainedPayloadReference(reference) }, tx);
+  });
+  await synchronizeTestPlan(store, input.workItemId);
+  return result;
+}
 function retainReadinessObject(tx, workItemId, content) {
   return stageValidationObject(tx, {
     schemaVersion: 1, kind: 'execution-payload', workItemId, content,
@@ -669,7 +818,7 @@ export async function recordReadiness(store, input) {
       !assurancePending(cycle, tx.all()), 'STALE',
     'Normalized admission requires the legitimate current Coding validation cycle');
     const sources = await candidateSnapshot(tx.metadata, tx.manifest);
-    const specification = await resolveTestSpecification(store, input.workItemId, cycleTests(cycle));
+    const specification = await resolveTestSpecification(store, input.workItemId, plannedTests(cycle));
     requireThat(candidateContentDigest(sources) === cycle.candidateDigest &&
       digest(sources) === digest(cycle.sources) && specification.digest === cycle.testSpecDigest,
     'STALE', 'Candidate or Test Plan changed before normalized admission');

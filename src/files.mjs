@@ -8,10 +8,6 @@ import { canonical, digest, newId, parseJson, LIMITS, requireThat } from './core
 import { isWindowsDevicePath, sameNativePath, withinNativePath } from './platform.mjs';
 import { beginInstallActivity, finishInstallActivity } from './install-progress.mjs';
 
-export function resolveCopilotHome(home = process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot')) {
-  return path.resolve(home);
-}
-
 export async function exists(file) {
   try { await fs.lstat(file); return true; }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
@@ -130,8 +126,15 @@ export async function readBytes(file, limit = LIMITS.input) {
   } finally { await handle.close(); }
 }
 export async function readJson(file, { optional = false, limit = LIMITS.input } = {}) {
-  try { return parseJson((await readBytes(file, limit)).toString('utf8'), limit); }
-  catch (error) { if (optional && error.code === 'ENOENT') return null; throw error; }
+  for (let attempt = 1; ; attempt++) {
+    try { return parseJson((await readBytes(file, limit)).toString('utf8'), limit); }
+    catch (error) {
+      if (optional && error.code === 'ENOENT') return null;
+      // Another process always replaces a whole file, so the next read finds a complete one.
+      if (error.code !== 'STALE' || attempt === 5) throw error;
+      await delay(10 * attempt);
+    }
+  }
 }
 async function syncDirectory(directory) {
   const activity = beginInstallActivity('directory-flush');
@@ -195,6 +198,11 @@ function confirmedDead(owner) {
   try { process.kill(owner.pid, 0); return false; }
   catch (error) { if (error.code === 'ESRCH') return true; if (error.code === 'EPERM') return false; throw error; }
 }
+export const processOwner = clock => ({ token: newId('owner'), host: os.hostname(), pid: process.pid,
+  acquiredAt: new Date(clock.now()).toISOString() });
+/** Whether another process of this computer took this on at most `forMs` ago and still runs. */
+export const isRunningElsewhere = (owner, { forMs, clock = Date }) => Boolean(owner?.host === os.hostname() &&
+  owner.pid !== process.pid && clock.now() - Date.parse(owner.acquiredAt) < forMs && !confirmedDead(owner));
 function competingWindowsLockRead(error) {
   return process.platform === 'win32' &&
     ['EACCES', 'EBADF', 'EBUSY', 'EPERM', 'PATH'].includes(error.code);
@@ -305,7 +313,7 @@ export async function withLock(file, action, {
 } = {}) {
   await privateDirectory(path.dirname(file));
   requireThat(sameNativePath(await canonicalPath(file), path.resolve(file)), 'PATH', 'Lock path is a symlink');
-  const owner = { token: newId('owner'), host: os.hostname(), pid: process.pid, acquiredAt: new Date(clock.now()).toISOString() };
+  const owner = processOwner(clock);
   const deadline = clock.now() + waitMs;
   const candidate = `${file}.${owner.token}.candidate`;
   let published = false;

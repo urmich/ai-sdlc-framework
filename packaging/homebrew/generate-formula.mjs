@@ -92,7 +92,7 @@ ${sourceLines(arch, '      ')}    end
 
 `;
   const contents = `${mode === 'candidate' ? '# Test-only local candidate; never publish to the stable tap.\n' : ''}class AiSdlcFramework < Formula
-  desc "Offline, receipt-bound SDLC workflow for GitHub Copilot CLI"
+  desc "Spec-driven development workflow for GitHub Copilot CLI"
   homepage "${REPOSITORY}"
 ${single || shared ? sourceLines(selected[0], '  ') : ''}  license "MIT"
 

@@ -6,8 +6,9 @@ building, debugging, or review.
 ## 1. Establish the instruction hierarchy
 
 1. Read the nearest applicable repository instruction files before changing
-   anything. Look for `AGENTS.md`, `.github/copilot-instructions.md`,
-   `CLAUDE.md`, contributor guides, and instructions linked from those files.
+   anything. Look for `AGENTS.md`, `{{PROJECT_INSTRUCTIONS}}`, other
+   files with instructions for agents, contributor guides, and instructions
+   linked from those files.
 2. Follow more specific directory instructions for files below that directory.
 3. Apply compatible repository rules before these generic practices.
 4. Stop and surface a conflict when a repository rule would violate security,

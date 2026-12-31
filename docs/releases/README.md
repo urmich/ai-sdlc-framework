@@ -12,6 +12,11 @@ version in the [change history](../../CHANGELOG.md).
 | GitHub Release | The npm package, a macOS archive for Apple silicon and Intel, a Windows x64 archive, checksums, and evidence |
 | Homebrew and WinGet | Metadata that points to the files of the GitHub Release |
 
+<!-- for repository -->
+The npm package installs the framework for GitHub Copilot CLI and for the Claude Code CLI. The
+archives, Homebrew and WinGet install it for GitHub Copilot CLI only.
+<!-- end -->
+
 All channels get the same bytes, built once. No archive contains Node. A published version is
 never changed. A mistake is fixed with a new version.
 
@@ -41,6 +46,23 @@ failure.
 - Do not work around a failed login, a blocked registry or a missing permission.
 
 See also the [release policy](../../RELEASING.md).
+
+## Package facts
+
+A check compares this table with the package.
+
+| Contract | Value |
+| --- | --- |
+| Node minimum | >=22 |
+| Standalone archives | macos, windows-x64 |
+| macOS archive | ai-sdlc-framework-<version>-macos.tar.gz |
+| macOS architectures | arm64, x64 |
+| macOS payload | portable JavaScript and shell; no native binary, embedded tgz or bundled Node |
+| Required validation hosts | linux-x64, windows-x64, macos-arm64, macos-x64 |
+| Candidate readiness | Unverified |
+
+The last row applies to this source tree. Whether a release passed its checks is
+recorded with the release.
 
 ## Known limitations
 

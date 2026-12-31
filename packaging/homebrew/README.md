@@ -2,7 +2,7 @@
 
 For maintainers. The formula installs the same macOS archive as the
 [standalone installer](../standalone/README.md). The simplest way to install is still
-[npm](../../docs/installation/README.md).
+[npm](../../docs/installation/README.md). The formula is for GitHub Copilot CLI only.
 
 The formula refers to one file for Apple silicon and Intel:
 

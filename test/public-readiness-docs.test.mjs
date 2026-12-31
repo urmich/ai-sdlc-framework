@@ -11,6 +11,7 @@ export const validationDeclarations = {
   }],
   "groups": [
     {"root": "T-PRD088 RC66 DOC01 rendered Windows workspace preserves existing content and refuses collisions", "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-PRD090 the guides name every way to start, every skill and every setting", "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-PRD088 RC66 DOC02 current runtime guidance matches actual validation and publishing inputs", "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-PRD088 RC66 DOC03 integration readers use the finite unit-first local gate", "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-PRD088 RC66 DOC04 canonical core definitions pass catalog and cycle definition admission", "minimumSlots": 1, "exclusiveResources": []},
@@ -34,6 +35,7 @@ import { runCli } from '../src/cli.mjs';
 import { checkDocumentationLinks, checkPackagedDocumentation, rebaseDocumentationLinks } from '../src/documentation-links.mjs';
 import { inspectGovernanceDispositions, inspectReaderContracts,
   inspectRepositoryGuidanceBoundary, documentedRecipe } from '../scripts/check-docs.mjs';
+import { guideFor, HOSTS } from '../src/hosts.mjs';
 import { Store } from '../src/store.mjs';
 import { fixture as frameworkFixture } from './helpers.mjs';
 import { retainTestEvidence } from '../src/validation-evidence.mjs';
@@ -68,6 +70,8 @@ async function fixture(t) {
   for (const name of [...publicGuides, 'AGENTS.md', 'package.json', 'LICENSE']) {
     await fs.copyFile(path.join(source, name), path.join(root, name));
   }
+  // The installation guide links to the version that the tests use.
+  await write(root, 'test/copilot-cli/package.json', await fs.readFile(path.join(source, 'test/copilot-cli/package.json')));
   return root;
 }
 async function packageSource(root) {
@@ -134,7 +138,7 @@ test('T-PRD046 migrated package sources preserve installed compatibility and usa
   assert.equal(help.exitCode, 0);
   assert.equal(help.result.help.split('\n')[0], `AI SDLC Framework ${pkg.version}`);
   assert.match(help.result.help, /docs\/reference\/cli\.md/u);
-  assert.match(help.result.help, /<COPILOT_HOME>\/sdlc\/cli\.md/u);
+  assert.match(help.result.help, /sdlc\/cli\.md in the framework home/u);
   assert.doesNotMatch(help.result.help, /See docs\/cli\.md/u);
   for (const [old, current] of documentationMigrations) {
     await assert.rejects(fs.stat(path.join(source, old)), { code: 'ENOENT' });
@@ -456,13 +460,13 @@ test('T-PRD049 public version, platform and latest-readiness examples reject sta
     ['README.md', text => `${text}\nai-sdlc-framework@${pkg.version}\n`, /pinned framework release/u],
     ['README.md', text => text.replaceAll('https://github.com/urmich/ai-sdlc-framework/releases',
       'https://github.com/urmich/ai-sdlc-framework/versions'), /missing repository Releases link/u],
-    ['docs/installation/README.md', text => text.replace('| Node minimum | >=22 |', '| Node minimum | >=20 |'), /distribution contract Node minimum/u],
-    ['docs/installation/README.md', text => text.replace('| Standalone archives | macos, windows-x64 |', '| Standalone archives | macos, windows-x64, linux-x64 |'), /distribution contract Standalone archives/u],
+    ['docs/releases/README.md', text => text.replace('| Node minimum | >=22 |', '| Node minimum | >=20 |'), /distribution contract Node minimum/u],
+    ['docs/releases/README.md', text => text.replace('| Standalone archives | macos, windows-x64 |', '| Standalone archives | macos, windows-x64, linux-x64 |'), /distribution contract Standalone archives/u],
     ['README.md', text => `${text}\nThe macOS package contains two native Mac launchers.\n`, /Mac payload claim/u],
-    ['docs/installation/README.md', text => text.replace('| macOS archive | ai-sdlc-framework-<version>-macos.tar.gz |', '| macOS archive | ai-sdlc-framework-<version>-macos-arm64.tar.gz |'), /distribution contract macOS archive/u],
-    ['docs/installation/README.md', text => text.replace('linux-x64, windows-x64, macos-arm64, macos-x64 |', 'linux-x64, windows-x64, macos-arm64 |'), /distribution contract Required validation hosts/u],
-    ['docs/installation/README.md', text => text.replace('| Candidate readiness | Unverified |', '| Candidate readiness | Passed |'), /distribution contract Candidate readiness/u],
-    ['docs/installation/README.md', text => `${text}\n| Node minimum | >=22 |\n`, /distribution contract Node minimum is missing or duplicated/u],
+    ['docs/releases/README.md', text => text.replace('| macOS archive | ai-sdlc-framework-<version>-macos.tar.gz |', '| macOS archive | ai-sdlc-framework-<version>-macos-arm64.tar.gz |'), /distribution contract macOS archive/u],
+    ['docs/releases/README.md', text => text.replace('linux-x64, windows-x64, macos-arm64, macos-x64 |', 'linux-x64, windows-x64, macos-arm64 |'), /distribution contract Required validation hosts/u],
+    ['docs/releases/README.md', text => text.replace('| Candidate readiness | Unverified |', '| Candidate readiness | Passed |'), /distribution contract Candidate readiness/u],
+    ['docs/releases/README.md', text => `${text}\n| Node minimum | >=22 |\n`, /distribution contract Node minimum is missing or duplicated/u],
     ['README.md', text => `${text}\nThe latest candidate is validated.\n`, /current readiness claim/u],
   ];
   for (const [relative, mutate, expected] of corruptions) {
@@ -703,6 +707,52 @@ test('T-PRD088 RC66 DOC01 rendered Windows workspace preserves existing content 
     assert.equal(await fs.readFile(path.join(collision, 'sentinel.txt'), 'utf8'), 'collision evidence');
   });
 
+test('T-PRD090 the guides name every way to start, every skill and every setting', async () => {
+  const read = async file => (await fs.readFile(path.join(source, file), 'utf8')).replaceAll('\r', '');
+  const [readme, usage, unattended, reference, code] = await Promise.all(['README.md', 'docs/usage/README.md',
+    'docs/usage/unattended.md', 'docs/reference/cli.md', 'src/artifacts.mjs'].map(read));
+  const names = (text, wanted, where) => {
+    for (const words of wanted) assert.ok(text.includes(words), `${where} does not name: ${words}`);
+  };
+  const commands = {
+    copilot: { cli: 'GitHub Copilot CLI', install: 'npx ai-sdlc-framework@latest install`', attended: 'copilot -i "<task>"',
+      unattended: 'copilot --autopilot --yolo -i "/sdlc-unattended"', window: ['`/new`', '`/allow-all`', 'Shift+Tab', '`/sdlc-unattended`'],
+      afterwards: ['`/reset-allowed-tools`'] },
+    claude: { cli: 'Claude Code CLI', install: 'npx ai-sdlc-framework@latest install --host claude`', attended: 'claude "<task>"',
+      unattended: 'claude --dangerously-skip-permissions "/sdlc-unattended"', window: ['`/clear`', 'Shift+Tab', '`/sdlc-unattended`'],
+      afterwards: ['`manual mode on`'] },
+  };
+  assert.deepEqual(Object.keys(commands), Object.keys(HOSTS), 'An agent CLI has no commands to start it');
+  const top = readme.slice(0, readme.indexOf('\n## '));
+  for (const [id, { cli, install, attended, unattended: command, window, afterwards }] of Object.entries(commands)) {
+    names(top, [cli, install, `\`${attended}\``, `\`${command}\``], 'The top of the README');
+    for (const [where, text] of [['README', readme], ['usage guide', usage]]) {
+      const own = guideFor(HOSTS[id], text);
+      const section = /^## Start a session\n([\s\S]*?)(?=^## )/mu.exec(own)?.[1] ?? '';
+      names(section, [`| Attended | \`${attended}\` | Type the task, or \`/sdlc <task>\` |`,
+        `| Unattended | \`${command}\` |`, ...window], `The ${where} for ${id}`);
+    }
+    const own = guideFor(HOSTS[id], unattended);
+    const section = /^### Start in an open window\n([\s\S]*?)(?=^##+ )/mu.exec(own)?.[1] ?? '';
+    names(section, [...window, ...afterwards], `"Start in an open window" for ${id}`);
+  }
+  names(usage, (await fs.readdir(path.join(source, 'assets/skills'))).map(skill => `| \`/${skill}\` |`), 'The usage guide');
+
+  // The settings that `loadConfig` accepts, for the file, a command and an environment.
+  const loader = code.slice(code.indexOf('export async function loadConfig('));
+  const accepted = ['config', 'command', 'policy'].map(name => {
+    const list = new RegExp(`object\\(${name}, \\[([^\\]]+)\\]`, 'u').exec(loader)?.[1];
+    assert.ok(list, `loadConfig no longer lists the settings of ${name}`);
+    return [...list.matchAll(/'([^']+)'/gu)].map(match => match[1]);
+  });
+  assert.deepEqual(accepted.map(list => list.length), [8, 4, 9], 'A setting is new or gone, so check its description');
+  const configuration = /^## Configuration\n([\s\S]*?)(?=^## )/mu.exec(reference)[1];
+  for (const setting of accepted.flat()) {
+    assert.ok(configuration.includes(`\`${setting}\``) || configuration.includes(`"${setting}":`),
+      `The CLI reference does not name the setting ${setting}`);
+  }
+});
+
 test('T-PRD088 RC66 DOC02 current runtime guidance matches actual validation and publishing inputs', async () => {
   const read = relative => fs.readFile(path.join(source, relative), 'utf8');
   const [homebrew, release, ci, publisher, pkg] = await Promise.all([
@@ -745,8 +795,8 @@ test('T-PRD088 RC66 DOC03 integration readers use the finite unit-first local ga
 test('T-PRD088 RC66 DOC04 canonical core definitions pass catalog and cycle definition admission', async t => {
   const contents = await fs.readFile(path.join(source, 'docs/sdlc/core-framework/test-plan.md'), 'utf8');
   const parsed = parseTestPlan(contents);
-  assert.equal(parsed.length, 60);
-  assert.equal(new Set(parsed.map(item => item.id)).size, 60);
+  assert.equal(parsed.length, 68);
+  assert.equal(new Set(parsed.map(item => item.id)).size, 68);
   const f = await frameworkFixture(t);
   const relative = 'docs/sdlc/core-framework/test-plan.md';
   await write(f.repo, relative, contents);
@@ -886,7 +936,7 @@ test('T-PRD088 RC66 followup T52 separates automated provider work from manual u
   assert.match(requirements, /Semi-automated means that the agent drives an instruction-defined flow, not that\s+the user performs part of the scenario/u);
   const contents = await fs.readFile(path.join(source, 'docs/sdlc/core-framework/test-plan.md'), 'utf8');
   const parsed = parseTestPlan(contents);
-  assert.equal(parsed.length, 60, 'Keep the existing canonical case identities without duplicate component cases');
+  assert.equal(parsed.length, 68, 'Keep the existing canonical case identities without duplicate component cases');
   assert.equal(parsed.filter(item => item.id === 'T-52').length, 1);
   const tests = parsed.map(normalizeTestDefinition);
   assert.doesNotThrow(() => validateTestDefinitions(tests));

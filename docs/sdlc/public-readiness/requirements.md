@@ -150,8 +150,9 @@ counts.
   this target. Report provider queueing separately without hiding a queued part
   inside an otherwise running lane.
   Windows runtime-observer preparation may use a longer finite allowance for
-  cold shell startup; five seconds is not a product requirement. Keep
-  compilation/readiness separately bounded, retain the actual target
+  cold shell startup, and so may its compilation on a busy runner; five seconds
+  is not a product requirement for either. Keep compilation/readiness
+  separately bounded, retain the actual target
   observation/capture/termination deadlines and affirmative compiler cleanup,
   and include all preparation in the complete lane measurement. A longer setup
   allowance does not authorize retries, unknown-cleanup success or omitted
@@ -392,7 +393,9 @@ instead of relying on the developer's Windows machine.
 
 ### FR-209: Organize documentation by audience and topic
 
-Separate product documentation from internal development records.
+Separate product documentation from internal development records. Text that only the users
+of one agent CLI need is marked, so that an installation contains no text for another one
+([FR-237](../claude-code-support/requirements.md#fr-237-each-host-works-on-its-own)).
 
 **Definition of Done**
 
@@ -413,6 +416,11 @@ Separate product documentation from internal development records.
   documentation. Explain historical implementation records as such.
 - AC-209.6: Automated checks reject broken local links/anchors and invalid
   canonical layout. Documentation-only PRs still execute relevant checks.
+- AC-209.7: The README names every supported agent CLI at its top, with the commands
+  to install the framework and to start a session. The README and the usage guide say for each
+  CLI how to start an attended and an unattended session, from the terminal and in an
+  open window. The guides name every installed skill and every setting of
+  `.sdlc/config.json`, and say so if a setting has no effect.
 
 ### FR-210: Present a professional contributor and maintainer experience
 

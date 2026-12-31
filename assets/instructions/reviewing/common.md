@@ -9,6 +9,9 @@ of fixes before publication.
 - Read its requirements, Test Plan, Technical Design, repository instructions,
   and relevant diff/history.
 - Confirm generated/status-only files are distinguished from behavior changes.
+- The digest of the Test Plan in `.sdlc/work-items` is that of its registered
+  version. The framework writes test results into the plan afterwards, so a
+  difference that comes only from the Status column is no finding.
 - Do not treat build success, CI, provider approval, or a prior candidate Review
   as review of changed content.
 
@@ -43,9 +46,11 @@ of fixes before publication.
   over-mocking, hidden network/user-state access, and unverified cleanup.
 - Mutate or reason about alternate paths when a test could pass without the
   behavior it claims to prove.
-- Check that each planned `Command` runs the test it is planned for and exits
-  with a failure when that test fails. `sdlc test run` takes its exit code as the
-  result.
+- Review a Test Plan for what is tested: every requirement and acceptance criterion, the
+  edge cases and boundaries, and clear, correct expected outcomes. How a test is run is
+  decided when it is implemented, so do not ask for it there.
+- Compare each implemented test with its planned test. It must have the ID at the beginning
+  of its name, prove the expected outcome and fail when the behavior is wrong.
 - Ensure new bugs receive focused regression coverage and every fix restarts the
   required local validation sequence.
 
@@ -65,6 +70,5 @@ of fixes before publication.
   candidate again.
 - A clean framework Review remains separate from provider reviewer approval,
   PR validation, merge authority, artifact production, and deployment consent.
-- Record Review completion only through current candidate-bound evidence and
-  explicit user confirmation, or in unattended mode through the observed result
-  that its guide describes.
+- Record Review completion only through current candidate-bound evidence, as the
+  guide of your mode describes.

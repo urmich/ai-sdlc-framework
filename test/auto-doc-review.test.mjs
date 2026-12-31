@@ -187,7 +187,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   activeStartupGeneration,
-  prepareDocReview,
   candidateReviewStatus,
   finalizeDocReview,
   docReviewStatus,
@@ -196,6 +195,8 @@ import {
   matchesSelectedReviewDispatch,
   readObservedReviewVerdict,
 } from '../src/doc-review.mjs';
+import { commitDocuments, prepareDocReview } from './commit-documents.mjs';
+import { readReviewTask } from '../src/review-task.mjs';
 import { loadConfig, registerArtifact, parseRequirements, parseTestPlan } from '../src/artifacts.mjs';
 import { prepareDecision, applyDecision } from '../src/decisions.mjs';
 import { handleHook } from '../src/hooks.mjs';
@@ -283,13 +284,11 @@ async function passPerDocReview(f, role, { sessionId = f.sessionId, model = 'gpt
       fallbackUsed: false,
     });
   };
-  const prep = await prepare();
-  const result = await settle(prep);
-  return prep.passKind === 'focused' ? settle(await prepare()) : result;
+  return settle(await prepare());
 }
 
 async function observeFixtureReview(f, prep, findings, { sessionId = f.sessionId, agentType = 'code-review' } = {}) {
-  const { prompt, dispatchModel, dispatchReasoningEffort } = prep.dispatchPlan;
+  const { task: prompt, dispatchPlan: { dispatchModel, dispatchReasoningEffort } } = prep;
   return handleHook(f.store, 'postToolUse', {
     sessionId,
     cwd: f.repo,
@@ -453,6 +452,8 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
 
   const membershipAttempt = await prepareRequirements();
   assert.deepEqual(membershipAttempt.memberRepositoryIds, ['primary']);
+  await observeFixtureReview(f, membershipAttempt, []);
+  assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, membershipAttempt.attemptId))?.status, 'Passed');
   const { manifest: beforeBinding } = await f.store.manifest(f.workItemId);
   const secondary = await fixture(t, { initialize: false, linkedWorktree: true });
   await f.store.bindMember({
@@ -463,8 +464,6 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
   for (const { path: rel, digest: registeredDigest } of afterBinding.artifacts) {
     assert.equal(digest(await fs.readFile(path.join(f.repo, rel))), registeredDigest, rel);
   }
-  await observeFixtureReview(f, membershipAttempt, []);
-  assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, membershipAttempt.attemptId))?.status, 'Passed');
   await assert.rejects(() => settleFixtureReview(f, membershipAttempt),
     { code: 'STALE', message: /bound members changed during review/u });
 
@@ -488,7 +487,7 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
   // A compatibility record is not dispatch evidence for a new delegated approval.
   await settleFixtureReview(f, prepNew);
   await assert.rejects(() => delegatedAdvance(f, 'requirements', 'test-design'),
-    { code: 'PROVENANCE', message: /observed full dispatch and verdict/u });
+    { code: 'PROVENANCE', message: /whose dispatch and verdict were observed/u });
   assert.match((await resume(f.store, {
     workItemId: f.workItemId, sessionId: f.sessionId, cwd: f.repo,
   })).nextAction, /prepare --scope per-doc --role requirements/u);
@@ -691,7 +690,7 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
   const fReg = await fixture(t, { linkedWorktree: true });
   await claimAutomaticFixture(fReg);
   const taskArgs = prep => ({
-    agent_type: 'code-review', prompt: prep.dispatchPlan.prompt,
+    agent_type: 'code-review', prompt: prep.task,
     model: prep.dispatchPlan.dispatchModel, reasoning_effort: prep.dispatchPlan.dispatchReasoningEffort,
   });
   const reqReg = await artifact(fReg, 'requirements', REQ_DOC);
@@ -950,10 +949,10 @@ test('T-222 per-document review loop, negative guards and unbounded iterations',
     drainPendingDocReviewFailuresInTx(fReg.store, tx, fReg.workItemId, new Map()), { allowRecoveryRequired: true });
   assert.deepEqual(settledIds, [queuedModel.failures[0].id]);
   // Resume after the first recovery committed fallback state but before it removed the queue entry.
-  assert.match((await resumeFixture()).nextAction, /Retry the prepared automatic review once \(model-unavailable\); use model=gemini-4-neon/u);
+  assert.match((await resumeFixture()).nextAction, /once more in the same way \(model-unavailable\)\. The framework then starts it with model=gemini-4-neon/u);
   await handleHook(fReg.store, 'postToolUse', {
     sessionId: fReg.sessionId, cwd: fReg.repo, toolName: 'task',
-    toolArgs: { agent_type: 'code-review', prompt: rejectedModel.dispatchPlan.prompt, model: 'gemini-4-neon' },
+    toolArgs: { agent_type: 'code-review', prompt: rejectedModel.task, model: 'gemini-4-neon' },
     toolResult: { status: 'completed', verdict: 'Passed', findingsCount: 0 },
   });
   const fallbackPass = await finalizeViaCli({
@@ -1076,7 +1075,7 @@ test('T-223 final 3-document cross-review loop and transition to coding', async 
   await settleFixtureReview(f, unobservedTd);
   await assert.rejects(() => prepareDocReview(f.store, {
     workItemId: f.workItemId, sessionId: f.sessionId, scope: 'final-3doc',
-  }), { code: 'PHASE', message: /observed full dispatch and verdict/u });
+  }), { code: 'PHASE', message: /whose dispatch and verdict were observed/u });
   assert.match((await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction,
     /prepare --scope per-doc --role technical-design/u);
 
@@ -1109,7 +1108,7 @@ test('T-223 final 3-document cross-review loop and transition to coding', async 
   });
   const staleFinal = await prepareFinal();
   assert.deepEqual(staleFinal.roles, ['requirements', 'test-plan', 'technical-design']);
-  const holisticPrompt = staleFinal.dispatchPlan.prompt;
+  const holisticPrompt = staleFinal.task;
   assert.match(holisticPrompt, /Trace every requirement and acceptance criterion to a Test Plan case that verifies it and a Technical Design decision that satisfies it/u);
   assert.match(holisticPrompt, /Check Test Plan and Technical Design alignment, missing coverage, and contradictions/u);
   const { artifactLocators: reviewInputs } = JSON.parse(holisticPrompt.split('\n').find(line => line.startsWith('{')));
@@ -1118,14 +1117,14 @@ test('T-223 final 3-document cross-review loop and transition to coding', async 
     input.artifactId === 'default');
   const reqFile = path.join(f.repo, reqPath);
   const originalReq = await fs.readFile(reqFile);
-  const interveningReq = '# Edited after review preparation\n';
+  await observeFixtureReview(f, staleFinal, []);
+  assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, staleFinal.attemptId))?.status, 'Passed');
+  const interveningReq = '# Edited after the review, before its result is recorded\n';
   await fs.writeFile(reqFile, interveningReq);
   try {
     const frozenReq = await fs.readFile(reviewReq.snapshot.path);
     assert.equal(reviewReq.snapshot.sha256, digest(originalReq));
     assert.deepEqual(frozenReq, originalReq, 'A working-copy edit cannot change the dispatched specification');
-    await observeFixtureReview(f, staleFinal, []);
-    assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, staleFinal.attemptId))?.status, 'Passed');
     await assert.rejects(() => settleFixtureReview(f, staleFinal),
       { code: 'STALE', message: /Registered requirements artifact primary:default differs from on-disk bytes/u });
     assert.equal(await fs.readFile(reqFile, 'utf8'), interveningReq);
@@ -1165,7 +1164,7 @@ test('T-223 final 3-document cross-review loop and transition to coding', async 
     sessionId: f.sessionId,
     cwd: f.repo,
     toolName: 'task',
-    toolArgs: { agent_type: 'code-review', prompt: malformed.dispatchPlan.prompt,
+    toolArgs: { agent_type: 'code-review', prompt: malformed.task,
       model: malformed.dispatchPlan.dispatchModel, reasoning_effort: malformed.dispatchPlan.dispatchReasoningEffort },
     toolResult: { status: 'completed', textResultForLlm: '{"verdict":"Passed","findingsCount":' },
   });
@@ -1215,7 +1214,7 @@ test('T-223 final 3-document cross-review loop and transition to coding', async 
     sessionId: f.sessionId,
     cwd: f.repo,
     toolName: 'task',
-    toolArgs: { agent_type: 'code-review', prompt: final2.dispatchPlan.prompt,
+    toolArgs: { agent_type: 'code-review', prompt: final2.task,
       model: final2.dispatchPlan.dispatchModel, reasoning_effort: final2.dispatchPlan.dispatchReasoningEffort },
     error: 'Reviewer subagent runtime error',
   });
@@ -1223,27 +1222,20 @@ test('T-223 final 3-document cross-review loop and transition to coding', async 
   const blockedFinal2 = afterHookFailure.records.find(r => r.id === final2.attemptId);
   assert.equal(blockedFinal2?.status, 'Blocked');
 
-  // Round 3 passes focused review, then a full confirmation passes the same inputs.
+  // The three full reviews of the work item are used up. A clean focused review of the fixes opens Coding.
   const final3 = await prepareDocReview(f.store, {
     workItemId: f.workItemId,
     sessionId: f.sessionId,
     scope: 'final-3doc',
   });
   assert.equal(final3.passKind, 'focused');
-  assert.doesNotMatch(final3.dispatchPlan.prompt, /Trace every requirement and acceptance criterion/u);
+  assert.doesNotMatch(final3.task, /Trace every requirement and acceptance criterion/u);
   await observeFixtureReview(f, final3, []);
   await settleFixtureReview(f, final3);
-  const confirmed = await prepareDocReview(f.store, {
-    workItemId: f.workItemId, sessionId: f.sessionId, scope: 'final-3doc',
-  });
-  assert.equal(confirmed.passKind, 'full');
-  assert.equal(confirmed.snapshotSetDigest, final3.snapshotSetDigest);
-  await observeFixtureReview(f, confirmed, []);
-  await settleFixtureReview(f, confirmed);
 
   // Transition to coding succeeds durably with active coding phase authority
   const codingEvent = await delegatedAdvance(f, 'technical-design', 'coding');
-  assert.equal(codingEvent.event.delegatedDocReview.authoritativeReviewId, confirmed.attemptId);
+  assert.equal(codingEvent.event.delegatedDocReview.authoritativeReviewId, final3.attemptId);
   assert.ok(codingEvent.event.delegatedDocReview.entryPerDocReviewId);
   const state = await f.store.load(f.workItemId);
   assert.equal(state.checkpoint.phase, 'coding');
@@ -1345,7 +1337,7 @@ test('T-223 final 3-document cross-review loop and transition to coding', async 
     workItemId: fMulti.workItemId, sessionId: fMulti.sessionId, scope: 'final-3doc',
   });
   const { artifactLocators: freshInputs, repositories } = JSON.parse(
-    freshFinal.dispatchPlan.prompt.split('\n').find(line => line.startsWith('{')));
+    freshFinal.task.split('\n').find(line => line.startsWith('{')));
   assert.deepEqual(repositories.map(repo => repo.repositoryId).sort(), ['primary', 'secondary', 'tertiary']);
   assert.ok(freshFinal.artifactCount > 20);
   assert.equal(freshInputs.length, freshFinal.artifactCount);
@@ -1422,7 +1414,7 @@ test('T-224 delegated-review provenance, audit checks, stale-snapshot and isolat
   });
   await settleFixtureReview(f, finalPrep);
   await assert.rejects(() => delegatedAdvance(f, 'technical-design', 'coding'),
-    { code: 'PROVENANCE', message: /observed full dispatch and verdict/u });
+    { code: 'PROVENANCE', message: /whose dispatch and verdict were observed/u });
   assert.match((await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction,
     /run holistic final-3doc review/u);
   const observedFinal = await prepareDocReview(f.store, {
@@ -1782,7 +1774,7 @@ test('T-224 delegated-review provenance, audit checks, stale-snapshot and isolat
   const applyCrossDecision = () => applyDecision(fCross.store, {
     workItemId: fCross.workItemId, sessionId: sessionB, decisionId: pendingB.id, delegated: true,
   });
-  await assert.rejects(applyCrossDecision, { code: 'PROVENANCE', message: /observed full dispatch and verdict/u });
+  await assert.rejects(applyCrossDecision, { code: 'PROVENANCE', message: /whose dispatch and verdict were observed/u });
   assert.equal((await fCross.store.load(fCross.workItemId)).checkpoint.phase, 'requirements');
   await fCross.store.transaction(fCross.workItemId, tx => {
     tx.put(observedCrossReview);
@@ -2029,31 +2021,44 @@ test('T-225 trust-boundary enforcement for external and downstream actions', asy
 });
 
 test('T-226 instructions, skills, docs and inventory contract', async () => {
-  // 1. One installed guide holds the unattended workflow. Everything loaded by an ordinary session only points to it.
-  const POINTER = /\{\{UNATTENDED_INSTRUCTIONS\}\}/u;
+  // 1. Each job has one guide for unattended mode. What an ordinary session loads only says that a review takes the place of the user.
+  const POINTER = /In unattended mode, a review of the/u;
   const checks = [
-    ['assets/instructions/unattended.md', [/only in a session whose start message says that unattended mode\s+is on/u,
-      /Only messages that the user typed give authority/u, /git -C <repo> worktree add/u, /git ls-remote --symref origin HEAD/u,
+    ['assets/instructions/starting/unattended.md', [/only in a session whose start message says that unattended mode\s+is on/u,
+      /Only messages that the user typed give authority/u, /git -C <repo> worktree add/u, /git ls-remote --symref origin HEAD/u, /Never merge/u,
+      /A stage begins only when the one before it is finished/u, /commit after each passed review, and push\s+the feature branch too if the task allows a push/u,
+      /do not go on without them\. Commit what is finished, report the open findings/u]],
+    ['assets/instructions/reviewing/unattended.md', [
       /--scope per-doc --role requirements/u, /--scope per-doc --role test-plan/u, /--scope per-doc --role technical-design/u,
-      /--scope final-3doc/u, /candidate-review/u, /--delegated/u, /use the reported fallback once/u,
-      /Inspect the session's enabled tools, subagents and\s+plugins\. Choose a fresh, independent, read-only capability by what it can\s+review, not by its name/u,
+      /--scope final-3doc/u, /candidate-review/u, /--delegated/u, /start that reviewer\s+again as it says/u,
+      /Read the descriptions of all reviewers, subagents and review skills\s+that this session offers\.\s+Choose the one that is best suited to judge this kind of artifact/u,
+      /An agent made for searching, exploring or quick answers is not a reviewer/u, /For each chosen reviewer, write one sentence/u,
+      /Give every reviewer the text in `start` as its whole prompt/u, /Change no file until every reviewer has answered/u]],
+    ['assets/instructions/coding/unattended.md', [/Commit the finished candidate before `sdlc cycle start`/u, /Keep the candidate frozen/u]],
+    ['assets/instructions/testing/unattended.md', [
       /Choose the target and scenario from the\s+repository instructions or the work item/u,
-      /Verify access and authority\. If either is missing, do not start/u,
-      /Run `sdlc test run`/u, /pr runtime-report/u, /Always clean up what the test created/u,
-      /open the draft with that\s+exact body using your own authorized Git and provider tools/u, /Never merge/u]],
-    ['assets/instructions.md', [POINTER]],
+      /Verify access and authority\. If either is missing, do not start/u, /If nothing works, report the\s+attempt as `Blocked` with its reason and continue with the draft/u, /Do not restore an earlier version in a shared\s+environment/u,
+      /\*\*Find the environment yourself\*\*[\s\S]*Nobody has to name\s+one in the launch prompt/u,
+      /A local test replaces a remote one only if\s+both use the same middleware[\s\S]*1\. \*\*Local\.\*\*[\s\S]*Then do not test remotely\.\s+2\. \*\*Hybrid\.\*\*[\s\S]*Nothing is deployed\s+there\.[\s\S]*\s3\. \*\*Remote\.\*\*/u,
+      /Reading its data over the network for the test is allowed even if the data must not be\s+copied/u, /temporary folder there is a deployment too/u,
+      /The reason always\s+names the way: local, hybrid or remote/u, /This test never stops the run/u,
+      /Staging qualifies too if you can reach it/u, /Never\s+deploy through a pipeline, a workflow, or a push or script that starts one/u, /Never use production, or an environment whose purpose is not clear/u,
+      /sdlc test run --kind unit/u, /pr runtime-report/u, /Always clean up what the test created/u]],
+    ['assets/instructions/publishing/unattended.md', [
+      /open the draft with that\s+exact body using your own authorized Git and provider tools/u, /A draft is not a merge-readiness claim/u]],
+    ['assets/instructions.md', [/\*\*`unattended\.md`\*\* if the start message of the session or `sdlc resume`/u, /Never decide the mode yourself/u]],
     ['assets/lifecycle-intent.md', [/unattended mode/iu]],
     ['assets/templates/technical-design.md', [/unattended/iu]],
-    ['assets/skills/sdlc-unattended/SKILL.md', [POINTER, /^disable-model-invocation: true$/mu]],
-    ['assets/skills/sdlc/SKILL.md', [POINTER]],
+    ['assets/skills/sdlc-unattended/SKILL.md', [/\{\{UNATTENDED_INSTRUCTIONS\}\}/u, /^disable-model-invocation: true$/mu]],
+    ['assets/skills/sdlc/SKILL.md', [/\{\{STARTING_INSTRUCTIONS\}\}` and the file of your mode/u]],
     ['assets/skills/sdlc-requirements/SKILL.md', [POINTER]],
     ['assets/skills/sdlc-test-design/SKILL.md', [POINTER,
-      /`Command`: the exact shell command\s+that runs it from the repository root and exits with 0 only if it passes/u]],
+      /Do not write how a test is run: no command, tool, file,\s+level, environment or owner/u, /\*\*Boundaries:\*\* 0, 1, 19, 20 and 21/u, /Not like this/u]],
     ['assets/skills/sdlc-technical-design/SKILL.md', [POINTER]],
-    ['assets/skills/sdlc-coding/SKILL.md', [POINTER,
+    ['assets/skills/sdlc-coding/SKILL.md', [/with the file of your mode in the same folder/u,
       /`sdlc test run`/u]],
-    ['assets/instructions/reviewing.md', [
-      /Check that each planned `Command` runs the test it is planned for and exits\s+with a failure when that test fails/u]],
+    ['assets/instructions/reviewing/common.md', [
+      /Review a Test Plan for what is tested/u, /prove the expected outcome and fail when the behavior is wrong/u]],
     ['docs/reference/cli.md', [/\/sdlc-unattended/u, /--reviewer-effort/u, /doc-review prepare/u, /doc-review finalize/u, /--delegated/u]],
     ['docs/usage/README.md', [/\]\(unattended\.md\)/u]],
     ['docs/usage/unattended.md', [/copilot --autopilot --yolo -i "\/sdlc-unattended"/u,
@@ -2100,7 +2105,7 @@ test('T-226 instructions, skills, docs and inventory contract', async () => {
       `The installed guidance contract must cover ${condition}`);
   }
   const allConditions = new Set(parsedReq.flatMap(item => item.conditions));
-  assert.equal(allConditions.size, 55);
+  assert.equal(allConditions.size, 76);
   const coveredWithoutReview = new Set(
     parsedTp
       .filter(row => row.id !== 'T-228' && row.id !== 'T-229')
@@ -2421,10 +2426,10 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
     findingsCount: findings.length, summary: findings.join('; ') || 'No blocking findings', ...reviewMetadata });
   const observe = async (attempt, findings = [], agentType = 'configured-specialist') => {
     const hook = { cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
-      toolArgs: { agent_type: agentType, prompt: attempt.dispatchPlan.prompt,
+      toolArgs: { agent_type: agentType, prompt: attempt.task,
         model: 'gpt-6.3-astra', reasoning_effort: 'max' } };
     const pass = await gate(f.store, hook);
-    assert.equal(Boolean(pass.unmanaged), agentType !== 'configured-specialist');
+    assert.equal(pass.permissionDecision, agentType === 'configured-specialist' ? undefined : 'deny');
     await handleHook(f.store, 'postToolUse', { ...hook,
       toolResult: { verdict: findings.length ? 'ChangesRequired' : 'Passed',
         findingsCount: findings.length, findings, model: 'reviewer-authored-claim',
@@ -2458,7 +2463,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   const attempt = await prepare();
   assert.deepEqual(attempt.roles.sort(), ['requirements', 'technical-design', 'test-plan']);
   assert.equal(attempt.dispatchPlan.reviewerObjective, 'independent-code-and-test-review');
-  const reviewData = JSON.parse(attempt.dispatchPlan.prompt.split('\n').find(line => line.startsWith('{')));
+  const reviewData = JSON.parse(attempt.task.split('\n').find(line => line.startsWith('{')));
   assert.deepEqual(reviewData.comparisonBases, [{ repositoryId: 'primary',
     targetRef: 'refs/heads/main', targetRevision: baseRevision, baseRevision,
     targetRepositoryURL: remoteRepositoryURL, targetRepositoryIdentity: hostedIdentity(defaultHosted),
@@ -2466,12 +2471,12 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   const { revision } = reviewData.sources[0];
   assert.equal(revision, first.sources[0].revision);
   assert.deepEqual((await f.runGit('diff', '--name-only', baseRevision, revision, '--')).split(/\r?\n/u),
-    ['first-feature.txt', 'second-feature.txt']);
+    ['docs/requirements.md', 'docs/technical-design.md', 'docs/test-plan.md', 'first-feature.txt', 'second-feature.txt']);
   assert.equal(await f.runGit('diff', '--name-only', firstCommit, revision, '--'), 'second-feature.txt');
-  assert.match(attempt.dispatchPlan.prompt, /staged changes relative to that revision, unstaged changes, and untracked files/u);
-  assert.match(attempt.dispatchPlan.reviewInstructions, /impacted-scope review/u);
-  assert.match(attempt.dispatchPlan.prompt, /Include unchanged callers, dependencies, contracts and tests whose behavior can be affected/u);
-  assert.match(attempt.dispatchPlan.prompt, /Do not review unrelated code/u);
+  assert.match(attempt.task, /staged changes relative to that revision, unstaged changes, and untracked files/u);
+  assert.match(attempt.dispatchPlan.reviewInstructions, /one independent and extensive review.*everything that depends on it, and the user flows/u);
+  assert.match(attempt.task, /Include unchanged callers, dependencies, contracts and tests whose behavior can be affected/u);
+  assert.match(attempt.task, /Do not review unrelated code/u);
   assert.deepEqual(reviewData.artifactLocators, attempt.artifactLocators);
   for (const artifact of reviewData.artifactLocators) {
     const stored = await fs.readFile(artifact.snapshot.path);
@@ -2500,7 +2505,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   const cleanVerdict = { verdict: 'Passed', findingsCount: 0, findings: [] };
   const reviewHook = { cwd: f.repo, sessionId: f.sessionId };
   const requestReview = (attempt, args = {}) => ({ ...reviewHook, toolName: 'task',
-    toolArgs: { agent_type: 'configured-specialist', prompt: attempt.dispatchPlan.prompt,
+    toolArgs: { agent_type: 'configured-specialist', prompt: attempt.task,
       model: 'gpt-6.3-astra', reasoning_effort: 'max', ...args } });
   const acknowledgeReview = (attempt, agentId, args, metadata = {}) => handleHook(f.store,
     'postToolUse', { ...requestReview(attempt, { mode: 'background', ...args }),
@@ -2529,7 +2534,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
     for (const event of ['postToolUse', 'postToolUseFailure']) {
       const reply = await handleHook(f.store, event, { ...requestReview(failedAttempt),
         toolResult: { status: 'failed', model: 'different-model', message }, error: message });
-      assert.doesNotMatch(reply.additionalContext ?? '', /recorded as Blocked|Retry this attempt once/u);
+      assert.doesNotMatch(reply.additionalContext ?? '', /recorded as Blocked|Start the same review once more/u);
       assert.equal((await attemptRecord(failedAttempt)).state, 'prepared');
       assert.equal((await attemptRecord(failedAttempt)).fallbackDispatched, undefined);
     }
@@ -2541,20 +2546,20 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
     ]) {
       const reply = await handleHook(f.store, 'postToolUse', { ...requestReview(failedAttempt), ...failure,
         toolResult: { status: 'failed', model: 'gpt-6.3-astra', message } });
-      assert.doesNotMatch(reply.additionalContext ?? '', /recorded as Blocked|Retry this attempt once/u);
+      assert.doesNotMatch(reply.additionalContext ?? '', /recorded as Blocked|Start the same review once more/u);
       assert.equal((await attemptRecord(failedAttempt)).state, 'prepared');
       assert.equal((await attemptRecord(failedAttempt)).fallbackDispatched, undefined);
     }
     const alternate = await handleHook(f.store, 'postToolUse', { ...requestReview(failedAttempt),
       toolResult: { status: 'failed', textResultForLlm: message,
         text_result_for_llm: JSON.stringify({ model: 'different-model' }) } });
-    assert.doesNotMatch(alternate.additionalContext ?? '', /recorded as Blocked|Retry this attempt once/u);
+    assert.doesNotMatch(alternate.additionalContext ?? '', /recorded as Blocked|Start the same review once more/u);
     assert.equal((await attemptRecord(failedAttempt)).state, 'prepared');
     assert.equal((await attemptRecord(failedAttempt)).fallbackDispatched, undefined);
     const matching = await handleHook(f.store, 'postToolUse', { ...requestReview(failedAttempt),
       toolResult: { status: 'failed', model: 'gpt-6.3-astra' },
       toolError: { status: 'error', model: 'gpt-6.3-astra', message } });
-    assert.match(matching.additionalContext, /Retry this attempt once/u);
+    assert.match(matching.additionalContext, /Start the same review once more/u);
   });
 
   const assertDelayedCollection = async (reviewer, acknowledgedBeforeStartup) => {
@@ -2571,7 +2576,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
         await acknowledgeReview(delayed, 'wrong-delayed-ack', args, { model: 'different-model' });
         await collectReview('wrong-delayed-ack', { agentId: 'wrong-delayed-ack', status: 'failed' });
         await acknowledgeReview(delayed, 'wrong-delayed-prompt', {
-          ...args, prompt: `${delayed.dispatchPlan.prompt}\nNot the prepared review.`,
+          ...args, prompt: `${delayed.task}\nNot the prepared review.`,
         });
         await collectReview('wrong-delayed-prompt', { agentId: 'wrong-delayed-prompt', status: 'failed' });
         await acknowledgeReview(delayed, agentId, args);
@@ -2676,7 +2681,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
       { reason: { cause: { status: 'running', message } } },
     ]) {
       const reply = await handleHook(f.store, 'postToolUseFailure', { ...request, ...failure });
-      assert.doesNotMatch(reply.additionalContext ?? '', /recorded as Blocked|Retry this attempt once/u);
+      assert.doesNotMatch(reply.additionalContext ?? '', /recorded as Blocked|Start the same review once more/u);
       assert.equal((await attemptRecord(attempt)).state, 'prepared');
       assert.equal((await attemptRecord(attempt)).fallbackDispatched, undefined);
     }
@@ -2684,7 +2689,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
       error: { message: 'Task failed', cause: { model: 'gpt-6.3-astra', message } },
       reason: { ...cleanVerdict, model: 'reviewer-authored-claim', reasoningEffort: 'high' },
     });
-    assert.match(matching.additionalContext, /Retry this attempt once/u);
+    assert.match(matching.additionalContext, /Start the same review once more/u);
   });
 
   await t.test('direct host completion contradicts a task failure callback even with verdict fields', async () => {
@@ -2700,7 +2705,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
       const after = await attemptRecord(active);
       outcomes.push({
         state: after.state, unchanged: before.fallbackDispatched === after.fallbackDispatched,
-        retry: /Retry this attempt once/u.test(reply.additionalContext ?? ''),
+        retry: /Start the same review once more/u.test(reply.additionalContext ?? ''),
       });
       assert.equal(await observed(active), null);
     }
@@ -2733,7 +2738,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
         outcomes.push({
           event, attributed, state: settled.state, status: settled.status ?? null,
           category: settled.runtimeFallbackCategory ?? null,
-          retry: /Retry this attempt once with model=gpt-6\.3-astra, no reasoning_effort override/u.test(reply.additionalContext ?? ''),
+          retry: /Start the same review once more in the same way\. The framework then starts it with model=gpt-6\.3-astra, no reasoning_effort override/u.test(reply.additionalContext ?? ''),
         });
       }
     }
@@ -2770,7 +2775,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
       const result = await handleHook(f.store, 'postToolUseFailure', { ...requestReview(current), ...failure });
       const record = await attemptRecord(current);
       outcomes.push(record.status === 'Blocked' ? 'Blocked' :
-        result.additionalContext?.includes('Retry this attempt once') ? 'Retry' : record.state);
+        result.additionalContext?.includes('Start the same review once more') ? 'Retry' : record.state);
     }
     assert.deepEqual(outcomes, ['Blocked', 'Blocked', 'Blocked']);
   });
@@ -2783,7 +2788,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
     const observation = await observed(attempt);
     if (observation) await finalizeDocReview(f.store, verdict(attempt));
     assert.equal(observation?.status, undefined);
-    assert.doesNotMatch(reply.additionalContext ?? '', /recorded as Blocked|Retry this attempt once/u);
+    assert.doesNotMatch(reply.additionalContext ?? '', /recorded as Blocked|Start the same review once more/u);
     assert.deepEqual(await attemptRecord(attempt), originalAttempt);
     assert.deepEqual((await savedHandles())[agentId], originalHandle);
   };
@@ -2922,7 +2927,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
     const rejection = await handleHook(f.store, 'postToolUseFailure', {
       ...requestReview(active), error: 'Unsupported reasoning effort',
     });
-    assert.match(rejection.additionalContext ?? '', /Retry this attempt once with model=gpt-6\.3-astra, no reasoning_effort override/u);
+    assert.match(rejection.additionalContext ?? '', /Start the same review once more in the same way\. The framework then starts it with model=gpt-6\.3-astra, no reasoning_effort override/u);
     const agentId = 'wrong-model-echo-with-conflicting-effort';
     const retry = requestReview(active, { mode: 'background' });
     delete retry.toolArgs.reasoning_effort;
@@ -3053,7 +3058,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
     const agentId = `candidate-mismatch-${index}`;
     const hook = { cwd: f.repo, sessionId: f.sessionId };
     await handleHook(f.store, 'postToolUse', { ...hook, toolName: 'task',
-      toolArgs: { agent_type: 'configured-specialist', prompt: mismatch.dispatchPlan.prompt,
+      toolArgs: { agent_type: 'configured-specialist', prompt: mismatch.task,
         model: 'gpt-6.3-astra', reasoning_effort: 'max', mode: 'background' },
       toolResult: { status: 'running', agentId } });
     await handleHook(f.store, 'postToolUse', { ...hook, toolName: 'read_agent',
@@ -3065,7 +3070,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   }
   const wrongDispatch = await prepare();
   await handleHook(f.store, 'postToolUse', { cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
-    toolArgs: { agent_type: 'configured-specialist', prompt: wrongDispatch.dispatchPlan.prompt,
+    toolArgs: { agent_type: 'configured-specialist', prompt: wrongDispatch.task,
       model: 'gpt-6.3-astra', reasoning_effort: 'max', mode: 'background' },
     toolResult: { status: 'running', agentId: 'candidate-wrong-dispatch', model: 'different-model' } });
   assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review?.status, 'Blocked');
@@ -3073,7 +3078,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   const focusedBackgroundHook = { cwd: f.repo, sessionId: f.sessionId };
   const focusedAgentId = 'candidate-focused-clean';
   await handleHook(f.store, 'postToolUse', { ...focusedBackgroundHook, toolName: 'task',
-    toolArgs: { agent_type: 'configured-specialist', prompt: oldFocus.dispatchPlan.prompt,
+    toolArgs: { agent_type: 'configured-specialist', prompt: oldFocus.task,
       model: 'gpt-6.3-astra', reasoning_effort: 'max', mode: 'background' },
     toolResult: { status: 'running', agentId: focusedAgentId } });
   await handleHook(f.store, 'postToolUse', { ...focusedBackgroundHook, toolName: 'read_agent',
@@ -3083,8 +3088,9 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   assert.equal((await readObservedReviewVerdict(f.store, f.workItemId, oldFocus.attemptId)).effectiveModel,
     'gpt-6.3-astra');
   await finalizeDocReview(f.store, verdict(oldFocus));
+  assert.equal(await passed(), true, 'a clean focused review completes the review of the code');
   const staleConfirmation = await prepare();
-  assert.equal(staleConfirmation.focusedPassReviewId, oldFocus.attemptId);
+  assert.deepEqual([staleConfirmation.passKind, staleConfirmation.findingReviewId], ['focused', undefined]);
   const targetOnlyCommit = await f.runGit('commit-tree', `${baseRevision}^{tree}`,
     '-p', baseRevision, '-m', 'Advance the default target without moving the merge base');
   await f.runGit('update-ref', 'refs/remotes/origin/main', targetOnlyCommit);
@@ -3103,12 +3109,6 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   await observe(fresh);
   await finalizeDocReview(f.store, verdict(fresh));
   assert.equal(fresh.passKind, 'focused');
-  assert.equal(await passed(), false);
-  const confirmed = await prepare();
-  assert.equal(confirmed.passKind, 'full');
-  assert.equal(confirmed.focusedPassReviewId, fresh.attemptId);
-  await observe(confirmed);
-  await finalizeDocReview(f.store, verdict(confirmed));
   assert.equal(await passed(), true);
   const signOff = await cli(f, ['pr', 'evaluate'], { purpose: 'sign-off',
     repositoryId: 'primary', sourceRevision: second.sources[0].revision });
@@ -3123,7 +3123,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
   assert.equal(await passed(), false);
   const delayedFailure = await handleHook(f.store, 'postToolUseFailure', {
     cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
-    toolArgs: { agent_type: 'configured-specialist', prompt: newer.dispatchPlan.prompt,
+    toolArgs: { agent_type: 'configured-specialist', prompt: newer.task,
       model: 'gpt-6.3-astra', reasoning_effort: 'max' },
     error: 'Unsupported model gpt-6.3-astra',
   });
@@ -3350,7 +3350,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
     const expected = await fs.readFile(file);
     const prepared = await prepareDocReview(catalog.store, { ...catalogActor, scope: 'candidate',
       reviewer: { agentType: 'configured-specialist', rationale: 'Independent implementation and test correctness review' } });
-    const data = JSON.parse(prepared.dispatchPlan.prompt.split('\n').find(line => line.startsWith('{')));
+    const data = JSON.parse(prepared.task.split('\n').find(line => line.startsWith('{')));
     const { snapshot } = data.artifactLocators.find(item => item.role === 'test-plan');
     assert.equal(snapshot.format, 'text');
     assert.equal(snapshot.sha256, digest(expected));
@@ -3369,7 +3369,7 @@ test('T-230 automatic candidate Review binds the selected reviewer and current v
     const hook = { cwd: catalog.repo, sessionId: catalog.sessionId };
     await handleHook(catalog.store, 'postToolUse', { ...hook, toolName: 'task',
       toolArgs: { agent_type: 'configured-specialist', model: 'gpt-6.3-astra', reasoning_effort: 'max',
-        prompt: blocked.dispatchPlan.prompt, mode: 'background' },
+        prompt: blocked.task, mode: 'background' },
       toolResult: { agentId, status: 'running' } });
     const blocking = { verdict: 'Blocked', findingsCount: 1, findings: ['Retain the primary catalog review finding'] };
     await handleHook(catalog.store, 'postToolUse', { ...hook, toolName: 'read_agent',
@@ -3408,27 +3408,29 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
     cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
     toolArgs: Object.fromEntries(Object.entries({
       agent_type: attempt.scope === 'candidate' ? codeAgent : specAgent,
-      prompt: attempt.dispatchPlan.prompt, model: attempt.dispatchPlan.dispatchModel,
+      prompt: attempt.task, model: attempt.dispatchPlan.dispatchModel,
       reasoning_effort: attempt.dispatchPlan.dispatchReasoningEffort, ...overrides,
     }).filter(([, value]) => value !== undefined)),
   });
   const observed = attempt => readObservedReviewVerdict(f.store, f.workItemId, attempt.attemptId);
   const assertFocused = (attempt, prior, findings) => {
-    assert.equal(attempt.passKind, 'focused');
     assert.equal(attempt.findingReviewId, prior.attemptId);
+    // All three documents are reviewed again completely, with the findings as context, until the third time.
+    if (attempt.scope === 'final-3doc') { assert.equal(attempt.passKind, 'full'); assert.equal(attempt.focus, undefined); return; }
+    assert.equal(attempt.passKind, 'focused');
     assert.equal(attempt.focus.reviewId, prior.attemptId);
     assert.deepEqual(attempt.focus.findings, findings);
-    assert.match(attempt.dispatchPlan.promptHeader, /\[SDLC review pass: focused\]/u);
-    assert.match(attempt.dispatchPlan.reviewInstructions, /directly affected behavior/u);
+    assert.match(attempt.task, /\[SDLC review pass: focused\]/u);
+    assert.match(attempt.dispatchPlan.reviewInstructions, /Check that each listed finding is fixed\. Then check every change since the last review/u);
   };
   const assertConfirmation = (attempt, focused) => {
     assert.equal(attempt.passKind, 'full');
     assert.equal(attempt.snapshotSetDigest, focused.snapshotSetDigest);
     assert.equal(attempt.focusedPassReviewId, focused.attemptId);
     assert.equal(attempt.focus, undefined);
-    assert.match(attempt.dispatchPlan.promptHeader, /\[SDLC review pass: full\]/u);
-    assert.match(attempt.dispatchPlan.reviewInstructions, attempt.scope === 'candidate' ?
-      /fresh, independent impacted-scope review/u : /fresh, independent full review/u);
+    assert.match(attempt.task, /\[SDLC review pass: full\]/u);
+    assert.match(attempt.dispatchPlan.reviewInstructions, /fresh, independent full review/u);
+    assert.match(attempt.task, /Trace every requirement and acceptance criterion/u);
   };
   const verifyBlockedSpec = scope => {
     return async t => {
@@ -3453,12 +3455,12 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
         reviewer: { agentType: specAgent, rationale: 'Independent specification critique' },
       });
       const advance = () => delegatedAdvance(spec, role, holistic ? 'coding' : 'test-design');
-      const callback = (attempt, findingsCount, findings) => handleHook(spec.store, 'postToolUse', {
+      const callback = (attempt, verdict, findingsCount, findings) => handleHook(spec.store, 'postToolUse', {
         ...taskHook(attempt), cwd: spec.repo, sessionId: spec.sessionId,
-        toolResult: { verdict: 'Blocked', findingsCount, ...(findings ? { findings } : {}) },
+        toolResult: { verdict, findingsCount, ...(findings ? { findings } : {}) },
       });
-      const finalizeBlockedSpec = (attempt, findingsCount) => finalizeDocReview(spec.store, {
-        ...specActor, attemptId: attempt.attemptId, status: 'Blocked', findingsCount, summary: 'Specification review was blocked',
+      const finalizeSpec = (attempt, status, findingsCount) => finalizeDocReview(spec.store, {
+        ...specActor, attemptId: attempt.attemptId, status, findingsCount, summary: 'Specification review ended',
         effectiveModel: attempt.dispatchPlan.effectiveModel, effectiveReasoningEffort: attempt.dispatchPlan.effectiveReasoningEffort,
         modelConfirmed: true, fallbackUsed: false,
       });
@@ -3466,17 +3468,28 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
         await observeFixtureReview(spec, attempt, [], { agentType: specAgent });
         await settleFixtureReview(spec, attempt);
       };
+      // A reviewer that was blocked reviewed nothing. The reasons it lists are no findings of the documents,
+      // so the same review can be repeated on unchanged documents.
+      const full = holistic ? 'full' : 'focused';
+      for (const reasons of [[], ['The snapshot could not be read']]) {
+        const blocked = await prepareSpec();
+        assert.deepEqual([blocked.passKind, blocked.findingReviewId], [full, undefined]);
+        await callback(blocked, 'Blocked', reasons.length, reasons);
+        assert.equal((await readObservedReviewVerdict(spec.store, spec.workItemId, blocked.attemptId)).status, 'Blocked');
+        assert.equal((await finalizeSpec(blocked, 'Blocked', reasons.length)).status, 'Blocked');
+        await assert.rejects(advance, { code: 'PROVENANCE' });
+      }
       await clean(await prepareSpec());
       for (const finalized of [false, true]) {
-        const blocked = await prepareSpec();
-        assert.equal(blocked.passKind, 'full');
+        const reported = await prepareSpec();
+        assert.equal(reported.passKind, full);
         const findings = [`Clarify the ${finalized ? 'finalized' : 'unfinalized'} ${scope} edge case`];
-        await callback(blocked, findings.length, findings);
-        const observation = await readObservedReviewVerdict(spec.store, spec.workItemId, blocked.attemptId);
-        assert.equal(observation.status, 'Blocked');
+        await callback(reported, 'ChangesRequired', findings.length, findings);
+        const observation = await readObservedReviewVerdict(spec.store, spec.workItemId, reported.attemptId);
+        assert.equal(observation.status, 'ChangesRequired');
         assert.deepEqual(observation.findings, findings);
         if (finalized) {
-          assert.equal((await finalizeBlockedSpec(blocked, 1)).status, 'Blocked');
+          assert.equal((await finalizeSpec(reported, 'ChangesRequired', 1)).status, 'ChangesRequired');
           assert.match((await status(spec.store, spec.workItemId, { sessionId: spec.sessionId })).nextAction,
             /Address the current .* findings.*prepare a focused pass/u);
         }
@@ -3488,10 +3501,11 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
         await enableAutoDocReview(spec, { source: 'resume' });
         await orient(spec);
         const firstFocused = await prepareSpec();
-        assertFocused(firstFocused, blocked, findings);
-        assert.notEqual(firstFocused.snapshotSetDigest, blocked.snapshotSetDigest);
+        assertFocused(firstFocused, reported, findings);
+        assert.notEqual(firstFocused.snapshotSetDigest, reported.snapshotSetDigest);
+        if (!holistic) assert.deepEqual(firstFocused.changes.map(change => change.role), [role]);
         if (!finalized) {
-          const verdictFile = path.join(spec.store.workPath(spec.workItemId), 'doc-reviews', `verdict-${blocked.attemptId}.json`);
+          const verdictFile = path.join(spec.store.workPath(spec.workItemId), 'doc-reviews', `verdict-${reported.attemptId}.json`);
           try {
             await fs.rm(verdictFile);
             const incomplete = { code: 'EVIDENCE', message: /1 blocking findings.*observation is missing or changed/u };
@@ -3504,55 +3518,62 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
           } finally {
             await fs.writeFile(verdictFile, JSON.stringify(observation));
           }
-          await callback(firstFocused, 0, []);
-          assert.equal((await finalizeBlockedSpec(firstFocused, 0)).status, 'Blocked');
+          // A blocked focused review leaves the findings open.
+          await callback(firstFocused, 'Blocked', 0, []);
+          assert.equal((await finalizeSpec(firstFocused, 'Blocked', 0)).status, 'Blocked');
         }
         const focused = finalized ? firstFocused : await prepareSpec();
-        assertFocused(focused, blocked, findings);
+        assertFocused(focused, reported, findings);
         await clean(focused);
-        await assert.rejects(advance, { code: 'PROVENANCE' });
-        const confirmation = await prepareSpec();
-        assertConfirmation(confirmation, focused);
-        await clean(confirmation);
+        if (holistic) { await advance(); return; }
+        // The documents alone are done now. All three together get another full review, up to the third one.
+        if (holistic && !finalized) {
+          await assert.rejects(advance, { code: 'PROVENANCE' });
+          const confirmation = await prepareSpec();
+          assertConfirmation(confirmation, focused);
+        } else {
+          assert.deepEqual([(await prepareSpec()).passKind, focused.passKind], ['focused', 'focused']);
+        }
       }
 
       const incomplete = await prepareSpec();
-      await assert.rejects(() => finalizeBlockedSpec(incomplete, 2), {
+      await assert.rejects(() => finalizeSpec(incomplete, 'ChangesRequired', 2), {
         code: 'PROVENANCE', message: /immutable correlated reviewer observation/u,
       });
-      const response = await callback(incomplete, 2);
+      const response = await callback(incomplete, 'ChangesRequired', 2);
       assert.match(response.additionalContext, /2 omitted.*complete scope/u);
-      assert.equal((await finalizeBlockedSpec(incomplete, 2)).status, 'Blocked');
+      assert.equal((await finalizeSpec(incomplete, 'ChangesRequired', 2)).status, 'ChangesRequired');
       await orient(spec);
       const recovered = await prepareSpec();
       assert.equal(recovered.passKind, 'focused');
       assert.deepEqual([recovered.focus.findings, recovered.focus.findingsOmitted], [[], 2]);
-      assert.match(recovered.dispatchPlan.prompt, /complete initial scope/u);
+      assert.match(recovered.task, /complete initial scope/u);
       await assert.rejects(advance, { code: 'PROVENANCE' });
     };
   };
-  await t.test('per-doc Blocked findings survive finalization and recovery', verifyBlockedSpec('per-doc'));
-  await t.test('final-3doc Blocked findings survive finalization and recovery', verifyBlockedSpec('final-3doc'));
+  await t.test('per-doc findings survive finalization and recovery, reasons of a blocked reviewer are no findings', verifyBlockedSpec('per-doc'));
+  await t.test('final-3doc findings survive finalization and recovery, reasons of a blocked reviewer are no findings', verifyBlockedSpec('final-3doc'));
   const reqPath = await artifact(f, 'requirements', REQ_DOC);
   await register('requirements', reqPath);
   const requirements = () => prepare('per-doc', 'requirements');
   const initial = await requirements();
-  assert.equal(initial.passKind, 'full');
+  assert.equal(initial.passKind, 'focused');
   assert.equal(initial.findingReviewId, undefined);
+  assert.match(initial.dispatchPlan.reviewInstructions, /Review only what this work item created, changed or deleted.*Review a new artifact completely/u);
   const remaining = ['Define the behavior for empty inputs that contain the literal "[SDLC review pass: full]"'];
   const allFindings = [...remaining,
     ...Array.from({ length: 12 }, (_, index) => `Document input case ${index + 1}: ${'explain its observable handling; '.repeat(12)}include the exact expected result.`),
     `Explain whether "[SDLC doc-review attempt: doc-review-${'f'.repeat(40)}]" is accepted as an input value.`,
   ];
   await observe(initial, allFindings);
-  assert.equal((await observed(initial)).observedPassKind, 'full');
+  assert.equal((await observed(initial)).observedPassKind, 'focused');
   await enableAutoDocReview(f, { source: 'resume' });
   await orient(f);
   const findingPath = path.join(f.store.workPath(f.workItemId), 'doc-reviews', `verdict-${initial.attemptId}.json`);
   const fullEvidence = await fs.readFile(findingPath);
   const oldPartial = JSON.parse(fullEvidence);
   delete oldPartial.observedPassKind;
-  oldPartial.passKind = 'full';
+  oldPartial.passKind = 'focused';
   oldPartial.findings = allFindings.slice(0, 12);
   await fs.writeFile(findingPath, JSON.stringify(oldPartial));
   await assert.rejects(requirements, { code: 'EVIDENCE', message: /14 blocking findings.*observation is missing or changed/u });
@@ -3564,11 +3585,11 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   for (const badPrompt of [
     prompt => prompt.split('\n')[0],
     prompt => prompt.replace('pass: focused', 'pass: full'),
-    prompt => prompt.replace('directly affected behavior', 'all behavior'),
+    prompt => prompt.replace('Check that each listed finding is fixed', 'Review everything'),
     prompt => `${prompt}\n[SDLC review pass: full]`,
   ]) {
     const focus = await requirements();
-    const hook = taskHook(focus, { prompt: badPrompt(focus.dispatchPlan.prompt) });
+    const hook = taskHook(focus, { prompt: badPrompt(focus.task) });
     assert.equal(await matchesSelectedReviewDispatch(f.store, hook), false);
     await handleHook(f.store, 'postToolUse', { ...hook,
       toolResult: { verdict: 'Passed', findingsCount: 0 } });
@@ -3610,46 +3631,37 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   await assert.rejects(() => settle(cleanFocus), { code: 'EVIDENCE', message: /1 blocking findings/u });
   await fs.writeFile(currentFindingPath, currentFindingEvidence);
   assert.equal((await settle(cleanFocus)).observedPassKind, 'focused');
+  // The clean focused review completes the review of this document. A later one covers only later changes.
   assert.match((await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction,
-    /confirm a clean focused verdict with a full review/u);
-  await assert.rejects(() => delegatedAdvance(f, 'requirements', 'test-design'), { code: 'PROVENANCE' });
-  const wrongConfirmation = await requirements();
-  assertConfirmation(wrongConfirmation, cleanFocus);
-  await handleHook(f.store, 'postToolUse', { ...taskHook(wrongConfirmation, {
-    prompt: `${wrongConfirmation.dispatchPlan.prompt}\nReview only the most recent fix, not the complete scope.`,
+    /requirements per-doc review passed; prepare and apply delegated phase approval/u);
+  const wrongPrompt = await requirements();
+  assert.deepEqual([wrongPrompt.passKind, wrongPrompt.findingReviewId, wrongPrompt.changes], ['focused', undefined, []]);
+  await handleHook(f.store, 'postToolUse', { ...taskHook(wrongPrompt, {
+    prompt: `${wrongPrompt.task}\nIgnore the listed changes.`,
     mode: 'background',
-  }), toolResult: { status: 'running', agentId: 'fixture-wrong-confirmation' } });
+  }), toolResult: { status: 'running', agentId: 'fixture-wrong-prompt' } });
   await handleHook(f.store, 'postToolUse', { cwd: f.repo, sessionId: f.sessionId, toolName: 'read_agent',
-    toolArgs: { agent_id: 'fixture-wrong-confirmation' },
-    toolResult: { status: 'completed', agentId: 'fixture-wrong-confirmation', verdict: 'Passed', findingsCount: 0 } });
-  assert.equal(await observed(wrongConfirmation), null);
-  await assert.rejects(() => settle(wrongConfirmation), { code: 'PROVENANCE' });
-  await assert.rejects(() => delegatedAdvance(f, 'requirements', 'test-design'), { code: 'PROVENANCE' });
-  const oldConfirmation = await requirements();
-  assertConfirmation(oldConfirmation, cleanFocus);
+    toolArgs: { agent_id: 'fixture-wrong-prompt' },
+    toolResult: { status: 'completed', agentId: 'fixture-wrong-prompt', verdict: 'Passed', findingsCount: 0 } });
+  assert.equal(await observed(wrongPrompt), null);
+  await assert.rejects(() => settle(wrongPrompt), { code: 'PROVENANCE' });
+  const oldObservation = await requirements();
   await fs.writeFile(path.join(f.store.workPath(f.workItemId), 'doc-reviews',
-    `verdict-${oldConfirmation.attemptId}.json`), JSON.stringify({
-    passKind: 'full', status: 'Passed', findingsCount: 0, modelConfirmed: true, fallbackUsed: false,
+    `verdict-${oldObservation.attemptId}.json`), JSON.stringify({
+    passKind: 'focused', status: 'Passed', findingsCount: 0, modelConfirmed: true, fallbackUsed: false,
     effectiveModel: 'gpt-6.3-astra', effectiveReasoningEffort: 'max',
   }));
-  await assert.rejects(() => settle(oldConfirmation), { code: 'PROVENANCE', message: /No matching review pass header/u });
-  const changedConfirmation = await requirements();
-  assertConfirmation(changedConfirmation, cleanFocus);
-  await observe(changedConfirmation);
+  await assert.rejects(() => settle(oldObservation), { code: 'PROVENANCE', message: /No matching review pass header/u });
+  const changedRegistration = await requirements();
+  await observe(changedRegistration);
   await register('requirements', reqPath); // Identical bytes still have a different registration identity.
-  await assert.rejects(() => settle(changedConfirmation), { code: 'STALE' });
-  const refocused = await requirements();
-  assertFocused(refocused, refocusAfterBadHeaders, remaining);
-  await complete(refocused);
-  const confirmationWithFinding = await requirements();
-  assertConfirmation(confirmationWithFinding, refocused);
+  await assert.rejects(() => settle(changedRegistration), { code: 'STALE' });
+  await assert.rejects(() => delegatedAdvance(f, 'requirements', 'test-design'), { code: 'PROVENANCE' });
+  const again = await requirements();
   const newFinding = ['Specify the independently discovered duplicate input case'];
-  await complete(confirmationWithFinding, newFinding);
-  const reopened = await requirements();
-  assertFocused(reopened, confirmationWithFinding, newFinding);
-  await complete(reopened);
+  await complete(again, newFinding);
   const finalRequirements = await requirements();
-  assertConfirmation(finalRequirements, reopened);
+  assertFocused(finalRequirements, again, newFinding);
   await complete(finalRequirements);
   assert.equal((await delegatedAdvance(f, 'requirements', 'test-design'))
     .event.delegatedDocReview.authoritativeReviewId, finalRequirements.attemptId);
@@ -3669,27 +3681,22 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   await fs.appendFile(path.join(f.repo, designPath), '\nExplain the T-01 mapping.\n');
   await register('technical-design', designPath);
   await orient(f);
-  const focusedHolistic = await prepare('final-3doc');
-  assertFocused(focusedHolistic, holistic, mappingFinding);
-  assert.deepEqual(focusedHolistic.roles, holistic.roles);
+  const nextHolistic = await prepare('final-3doc');
+  assertFocused(nextHolistic, holistic, mappingFinding);
+  assert.deepEqual(nextHolistic.roles, holistic.roles);
   const rejectedModel = await handleHook(f.store, 'postToolUseFailure', {
-    ...taskHook(focusedHolistic), error: 'Unsupported model gpt-6.3-astra',
+    ...taskHook(nextHolistic), error: 'Unsupported model gpt-6.3-astra',
   });
-  assert.match(rejectedModel.additionalContext, /Retry this attempt once.*same complete prompt/u);
-  await handleHook(f.store, 'postToolUse', { ...taskHook(focusedHolistic, {
+  assert.match(rejectedModel.additionalContext, /Start the same review once more in the same way\. The framework then starts it with no model override/u);
+  await handleHook(f.store, 'postToolUse', { ...taskHook(nextHolistic, {
     model: undefined, reasoning_effort: undefined,
   }), toolResult: { verdict: 'Passed', findingsCount: 0 } });
-  assert.equal((await observed(focusedHolistic)).observedPassKind, 'focused');
-  await finalizeDocReview(f.store, { ...actor, attemptId: focusedHolistic.attemptId, status: 'Passed',
+  assert.equal((await observed(nextHolistic)).observedPassKind, 'full');
+  await finalizeDocReview(f.store, { ...actor, attemptId: nextHolistic.attemptId, status: 'Passed',
     findingsCount: 0, summary: 'No blocking findings after fallback',
     effectiveModel: 'session-default', effectiveReasoningEffort: 'session-default', modelConfirmed: false,
     fallbackUsed: true, fallbackCategory: 'model-unavailable', fallbackReason: 'Requested model was rejected' });
-  assert.match((await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction,
-    /--scope final-3doc to confirm a clean focused verdict/u);
-  await assert.rejects(() => delegatedAdvance(f, 'technical-design', 'coding'), { code: 'PROVENANCE' });
-  const confirmedHolistic = await prepare('final-3doc');
-  assertConfirmation(confirmedHolistic, focusedHolistic);
-  await complete(confirmedHolistic);
+  // This was a full review of all three without findings, so no other one follows.
   await delegatedAdvance(f, 'technical-design', 'coding');
 
   const start = async (configDigest = 'd'.repeat(64)) => (await startCycle(f.store, { ...actor, configDigest,
@@ -3729,62 +3736,68 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
   assert.equal(currentFocus.startupConfigDigest, observedFocus.startupConfigDigest);
   assertFocused(replacementFocus, candidateFull, codeFinding);
   await complete(replacementFocus);
-  assert.equal(await hasReviewCredit(), false);
-  assert.match((await status(f.store, f.workItemId, { sessionId: f.sessionId })).nextAction,
-    /candidate-review prepare for a fresh impacted-scope review on the same frozen inputs/u);
-  await candidateChanges('Additional candidate correction before impacted-scope confirmation\n');
+  assert.equal(await hasReviewCredit(), true, 'the clean focused review completes the review of the code');
+  await candidateChanges('Additional candidate change after the review\n');
   const cycle3 = await start();
   assert.notEqual(cycle3.id, cycle2.id);
+  assert.equal(await hasReviewCredit(), false);
   await recordFixtureTests(f.store, cycle3, cycle3.tests);
-  const candidateRefocus = await prepare('candidate');
-  assertFocused(candidateRefocus, candidateFull, codeFinding);
-  await complete(candidateRefocus);
-  const candidateConfirm = await prepare('candidate');
-  assertConfirmation(candidateConfirm, candidateRefocus);
-  assert.equal(candidateConfirm.candidateCycleId, candidateRefocus.candidateCycleId);
-  assert.equal(candidateConfirm.candidateDigest, candidateRefocus.candidateDigest);
-  await assert.rejects(() => settle(candidateConfirm), { code: 'PROVENANCE' });
-  await complete(candidateConfirm);
+  const later = await prepare('candidate');
+  assert.deepEqual([later.passKind, later.findingReviewId], ['focused', undefined]);
+  assert.match(later.dispatchPlan.reviewInstructions, /Review only what changed since the last review/u);
+  await assert.rejects(() => settle(later), { code: 'PROVENANCE' });
+  await complete(later);
   assert.equal(await hasReviewCredit(), true);
 
   const prepareCandidate = () => prepare('candidate');
-  const observeBlockedCandidate = (attempt, findings) => handleHook(f.store, 'postToolUse', {
-    ...taskHook(attempt), toolResult: { verdict: 'Blocked', findingsCount: findings.length, findings },
+  const observeCandidate = (attempt, verdict, findings) => handleHook(f.store, 'postToolUse', {
+    ...taskHook(attempt), toolResult: { verdict, findingsCount: findings.length, findings },
   });
-  const finalizeBlockedCandidate = (attempt, findingsCount) => finalizeDocReview(f.store, {
-    ...actor, attemptId: attempt.attemptId, status: 'Blocked', findingsCount, summary: 'Candidate reviewer was blocked',
+  const finalizeCandidate = (attempt, status, findingsCount) => finalizeDocReview(f.store, {
+    ...actor, attemptId: attempt.attemptId, status, findingsCount, summary: 'Candidate review ended',
     effectiveModel: attempt.dispatchPlan.effectiveModel, effectiveReasoningEffort: attempt.dispatchPlan.effectiveReasoningEffort,
     modelConfirmed: true, fallbackUsed: false,
   });
+  // The reasons of a blocked reviewer are no findings of the code: the same candidate can be reviewed again.
+  for (const reasons of [[], ['The listed path is outside of the reviewer sandbox']]) {
+    const blocked = await prepareCandidate();
+    await observeCandidate(blocked, 'Blocked', reasons);
+    assert.equal((await finalizeCandidate(blocked, 'Blocked', reasons.length)).status, 'Blocked');
+    assert.equal(await hasReviewCredit(), false);
+    const repeated = await prepareCandidate();
+    assert.deepEqual([repeated.passKind, repeated.findingReviewId], ['focused', undefined]);
+    await complete(repeated);
+    assert.equal(await hasReviewCredit(), true);
+  }
   for (const finalize of [false, true]) {
-    const blockedWithFindings = await prepareCandidate();
-    const findings = [`Correct the ${finalize ? 'finalized' : 'unfinalized'} blocked review finding`];
-    await observeBlockedCandidate(blockedWithFindings, findings);
-    assert.equal((await observed(blockedWithFindings)).status, 'Blocked');
-    assert.deepEqual((await observed(blockedWithFindings)).findings, findings);
+    const reported = await prepareCandidate();
+    const findings = [`Correct the ${finalize ? 'finalized' : 'unfinalized'} review finding`];
+    await observeCandidate(reported, 'ChangesRequired', findings);
+    assert.equal((await observed(reported)).status, 'ChangesRequired');
+    assert.deepEqual((await observed(reported)).findings, findings);
     if (finalize) {
-      assert.equal((await finalizeBlockedCandidate(blockedWithFindings, findings.length)).status, 'Blocked');
+      assert.equal((await finalizeCandidate(reported, 'ChangesRequired', findings.length)).status, 'ChangesRequired');
     } else {
       await enableAutoDocReview(f, { source: 'resume', effort: 'high' });
       await orient(f);
       await enableAutoDocReview(f, { source: 'resume' });
     }
-    assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.id, blockedWithFindings.attemptId);
+    assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.id, reported.attemptId);
     assert.equal(await hasReviewCredit(), false);
     const unchanged = { code: 'EVIDENCE', message: /Resolve candidate review findings/u };
     await assert.rejects(prepareCandidate, unchanged);
     if (finalize) {
       const configOnly = await start('e'.repeat(64));
-      assert.notEqual(configOnly.id, blockedWithFindings.candidateCycleId);
+      assert.notEqual(configOnly.id, reported.candidateCycleId);
       await recordFixtureTests(f.store, configOnly, configOnly.tests);
       await assert.rejects(prepareCandidate, unchanged);
     }
     await candidateChanges(`${findings[0]}\n`);
     const changed = await start();
-    assert.notEqual(changed.id, blockedWithFindings.candidateCycleId);
+    assert.notEqual(changed.id, reported.candidateCycleId);
     await recordFixtureTests(f.store, changed, changed.tests);
     if (!finalize) {
-      const file = path.join(f.store.workPath(f.workItemId), 'doc-reviews', `verdict-${blockedWithFindings.attemptId}.json`);
+      const file = path.join(f.store.workPath(f.workItemId), 'doc-reviews', `verdict-${reported.attemptId}.json`);
       const original = await fs.readFile(file);
       const missingEvidence = { code: 'EVIDENCE', message: /observation is missing or changed/u };
       try {
@@ -3799,39 +3812,35 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
         await fs.writeFile(file, original);
       }
       const unavailable = await prepareCandidate();
-      assertFocused(unavailable, blockedWithFindings, findings);
-      await observeBlockedCandidate(unavailable, []);
-      assert.equal((await finalizeBlockedCandidate(unavailable, 0)).status, 'Blocked');
+      assertFocused(unavailable, reported, findings);
+      await observeCandidate(unavailable, 'Blocked', []);
+      assert.equal((await finalizeCandidate(unavailable, 'Blocked', 0)).status, 'Blocked');
     }
     const focused = await prepareCandidate();
-    assertFocused(focused, blockedWithFindings, findings);
+    assertFocused(focused, reported, findings);
     await complete(focused);
-    assert.equal(await hasReviewCredit(), false);
-    const confirmation = await prepareCandidate();
-    assertConfirmation(confirmation, focused);
-    await complete(confirmation);
     assert.equal(await hasReviewCredit(), true);
   }
 
   const unsafe = 'password=never-retain-this-fixture-value';
   const unsafeCandidate = await prepareCandidate();
-  await assert.rejects(() => finalizeBlockedCandidate(unsafeCandidate, 1), {
+  await assert.rejects(() => finalizeCandidate(unsafeCandidate, 'ChangesRequired', 1), {
     code: 'PROVENANCE', message: /immutable correlated reviewer observation/u,
   });
-  await observeBlockedCandidate(unsafeCandidate, [unsafe]);
-  const blockedEvidence = await observed(unsafeCandidate);
-  assert.equal(blockedEvidence.status, 'Blocked');
-  assert.deepEqual(blockedEvidence.findings, ['password [redacted]']);
-  assert.equal(blockedEvidence.findingsPartial, true);
+  await observeCandidate(unsafeCandidate, 'ChangesRequired', [unsafe]);
+  const redactedEvidence = await observed(unsafeCandidate);
+  assert.equal(redactedEvidence.status, 'ChangesRequired');
+  assert.deepEqual(redactedEvidence.findings, ['password [redacted]']);
+  assert.equal(redactedEvidence.findingsPartial, true);
   await candidateChanges('Further candidate correction for a redacted finding\n');
   const redacted = await start();
   await recordFixtureTests(f.store, redacted, redacted.tests);
   const redactedFocus = await prepareCandidate();
   assert.equal(redactedFocus.passKind, 'focused');
   assert.equal(redactedFocus.focus.findingsPartial, true);
-  assert.doesNotMatch(redactedFocus.dispatchPlan.prompt, /never-retain-this-fixture-value/u);
+  assert.doesNotMatch(redactedFocus.task, /never-retain-this-fixture-value/u);
   await complete(redactedFocus);
-  assertConfirmation(await prepareCandidate(), redactedFocus);
+  assert.equal(await hasReviewCredit(), true);
 
   const located = 'src/login.mjs:12 logs token: never-retain-this-fixture-value\nMask it before writing the log line';
   for (const { findingsCount, findings, retained, omitted } of [
@@ -3853,12 +3862,12 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
     });
     const observe = (attempt, toolResult) => handleHook(partial.store, 'postToolUse', {
       cwd: partial.repo, sessionId: partial.sessionId, toolName: 'task',
-      toolArgs: { agent_type: 'code-review', prompt: attempt.dispatchPlan.prompt,
+      toolArgs: { agent_type: 'code-review', prompt: attempt.task,
         model: attempt.dispatchPlan.dispatchModel, reasoning_effort: attempt.dispatchPlan.dispatchReasoningEffort },
       toolResult,
     });
     const initial = await prepareRequirements();
-    assert.match(initial.dispatchPlan.prompt, /at most 64 findings and 16 KiB/u);
+    assert.match(initial.task, /at most 64 findings and 16 KiB/u);
     const reply = await observe(initial, { verdict: 'ChangesRequired', findingsCount, findings });
     assert.match(reply.additionalContext, /next review covers the complete scope/u);
     const evidence = await readObservedReviewVerdict(partial.store, partial.workItemId, initial.attemptId);
@@ -3875,17 +3884,16 @@ test('T-233 automatic review narrows until a clean focused pass', async t => {
     assert.deepEqual(focused.focus.findings, expected);
     assert.equal(focused.focus.findingsOmitted, omitted);
     assert.match(focused.reviewInstructions ?? focused.dispatchPlan.reviewInstructions, /complete initial scope/u);
-    assert.match(focused.dispatchPlan.prompt, /Check completeness, scope, constraints/u);
-    // A focused pass over a partial set still needs the independent full confirmation.
+    assert.match(focused.task, /Check completeness, scope, constraints/u);
+    // The focused pass over a partial set covered the complete scope. No other review is needed.
     await observe(focused, { verdict: 'Passed', findingsCount: 0, findings: [] });
     await finalizeDocReview(partial.store, { sessionId: partial.sessionId, workItemId: partial.workItemId,
       attemptId: focused.attemptId, status: 'Passed', findingsCount: 0, summary: 'Partial finding set resolved',
       effectiveModel: focused.dispatchPlan.effectiveModel,
       effectiveReasoningEffort: focused.dispatchPlan.effectiveReasoningEffort,
       modelConfirmed: true, fallbackUsed: false });
-    const confirmation = await prepareRequirements();
-    assert.equal(confirmation.passKind, 'full');
-    assert.equal(confirmation.focusedPassReviewId, focused.attemptId);
+    const next = await prepareRequirements();
+    assert.deepEqual([next.passKind, next.focus, next.changes], ['focused', undefined, []]);
   }
 });
 
@@ -3951,7 +3959,7 @@ test('T-233 candidate Review lifecycle verifies retained evidence and current au
     const previous = await fs.readFile(path.join(dir, `verdict-${first.attemptId}.json`));
     try {
       for (const bad of [null, previous,
-        JSON.stringify({ ...original, observedPassKind: 'focused' }),
+        JSON.stringify({ ...original, observedPassKind: 'full' }),
         JSON.stringify({ ...original, status: 'Blocked', findingsCount: 1, findings: ['Revise the edge case'] }),
         JSON.stringify({ ...original, effectiveReasoningEffort: 'high' }),
         '{invalid json']) {
@@ -4004,17 +4012,12 @@ test('T-233 candidate Review lifecycle verifies retained evidence and current au
     assert.deepEqual(resumedFocus.focus.findings, findings);
     await observe(resumedFocus);
     await finalize(resumedFocus);
-    assert.equal(await passed(), false);
-    const confirm = await prepare();
-    assert.equal(confirm.passKind, 'full');
-    assert.equal(confirm.focusedPassReviewId, resumedFocus.attemptId);
-    await observe(confirm);
-    await finalize(confirm);
     assert.equal(await passed(), true);
     await restoreCoding();
     assert.equal((await reviewStatus()).review, null);
     assert.equal(await passed(), false);
-    assert.equal((await prepare()).passKind, 'full');
+    const again = await prepare();
+    assert.deepEqual([again.passKind, again.findingReviewId], ['focused', undefined]);
   });
 
   await t.test('lost ledger cannot reuse an archived candidate attempt sequence', async t => {
@@ -4048,8 +4051,8 @@ test('T-233 candidate Review lifecycle verifies retained evidence and current au
     assert.ok((await reviewStatus()).review.sequence > stale.sequence);
     await observe(retry);
     await finalize(retry);
-    assert.equal(await passed(), false);
-    assert.equal((await prepare()).focusedPassReviewId, retry.attemptId);
+    assert.equal(await passed(), true);
+    assert.equal((await prepare()).findingReviewId, undefined);
   });
 
   await t.test('only exact current-cycle Coding authority qualifies candidate prepare and finalize', async t => {
@@ -4175,17 +4178,24 @@ test('T-230 CLI separates document scope flags from candidate Review', async t =
   const f = await fixture(t, { compactPath: true, linkedWorktree: true });
   const actor = { workItemId: f.workItemId, sessionId: f.sessionId };
   const prepare = ['doc-review', 'prepare'];
+  // The agent gets only what it needs to start the reviewer. The task stays in the records.
+  const prepared = async ({ json }) => {
+    assert.deepEqual(Object.keys(json).filter(key => ['task', 'attemptId', 'artifactLocators', 'dispatchPlan'].includes(key)), []);
+    const attempt = (await f.store.records(f.workItemId)).find(record => record.type === 'doc-review' && record.sequence === json.review);
+    return { attemptId: attempt.id, task: (await readReviewTask(f.store, attempt)).prompt, dispatchPlan: json };
+  };
   await setupAutonomousWorkItemThroughTechnicalDesign(f);
+  await commitDocuments(f.store, f.workItemId);
   const document = await cli(f, [...prepare, '--scope', 'per-doc', '--role', 'technical-design'], actor);
   assert.equal(document.code, 0, document.stderr);
   assert.equal(document.json.scope, 'per-doc');
-  await observeFixtureReview(f, document.json, []);
-  await settleFixtureReview(f, document.json);
+  await observeFixtureReview(f, await prepared(document), []);
+  await settleFixtureReview(f, await prepared(document));
   const holistic = await cli(f, [...prepare, '--scope', 'final-3doc'], actor);
   assert.equal(holistic.code, 0, holistic.stderr);
   assert.equal(holistic.json.scope, 'final-3doc');
-  await observeFixtureReview(f, holistic.json, []);
-  await settleFixtureReview(f, holistic.json);
+  await observeFixtureReview(f, await prepared(holistic), []);
+  await settleFixtureReview(f, await prepared(holistic));
   await delegatedAdvance(f, 'technical-design', 'coding');
   await observeFixtureRepository(f);
   const { cycle } = await startCycle(f.store, { ...actor, configDigest: digest('candidate scope fixture'),
@@ -4209,7 +4219,7 @@ test('T-230 CLI separates document scope flags from candidate Review', async t =
   const admitted = await cli(f, ['candidate-review', 'prepare'], { ...actor, reviewer });
   assert.equal(admitted.code, 0, admitted.stderr);
   assert.equal(admitted.json.scope, 'candidate');
-  assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.id, admitted.json.attemptId);
+  assert.equal((await candidateReviewStatus(f.store, f.workItemId)).review.sequence, admitted.json.review);
 });
 
 test('T-233 missing review-loop ledger preserves archived unresolved findings', async t => {
@@ -4223,7 +4233,7 @@ test('T-233 missing review-loop ledger preserves archived unresolved findings', 
   await register();
   const original = await prepare();
   const findings = ['Specify the expected behavior at the boundary'];
-  assert.equal(original.passKind, 'full');
+  assert.equal(original.passKind, 'focused');
   await observeFixtureReview(f, original, findings);
   await settleFixtureReview(f, original, findings);
   await fs.appendFile(path.join(f.repo, file), '\nThe boundary has a defined outcome.\n');
@@ -4231,7 +4241,7 @@ test('T-233 missing review-loop ledger preserves archived unresolved findings', 
   const focused = await prepare();
   assert.equal(focused.findingReviewId, original.attemptId);
   await handleHook(f.store, 'postToolUse', { cwd: f.repo, sessionId: f.sessionId, toolName: 'task',
-    toolArgs: { agent_type: 'code-review', prompt: focused.dispatchPlan.prompt,
+    toolArgs: { agent_type: 'code-review', prompt: focused.task,
       model: focused.dispatchPlan.dispatchModel, reasoning_effort: focused.dispatchPlan.dispatchReasoningEffort },
     toolResult: { verdict: 'Blocked', findingsCount: 0, findings: [] } });
   await finalizeDocReview(f.store, { ...actor, attemptId: focused.attemptId, status: 'Blocked',
@@ -4273,15 +4283,8 @@ test('T-233 missing review-loop ledger preserves archived unresolved findings', 
   await settleFixtureReview(f, retry);
   await loseLoop();
   await orient(f);
-  const confirmation = await prepare();
-  assert.equal(confirmation.passKind, 'full');
-  assert.equal(confirmation.focusedPassReviewId, retry.attemptId);
-  await observeFixtureReview(f, confirmation, []);
-  await settleFixtureReview(f, confirmation);
-  await loseLoop();
-  const nextFull = await prepare();
-  assert.equal(nextFull.passKind, 'full');
-  assert.equal(nextFull.findingReviewId, undefined);
+  const next = await prepare();
+  assert.deepEqual([next.passKind, next.findingReviewId], ['focused', undefined]);
 });
 
 test('T-233 lost sequence ledger preserves Review ordering after stale focus is archived', async t => {
@@ -4332,29 +4335,22 @@ test('T-233 lost sequence ledger preserves Review ordering after stale focus is 
   delete retainedCounters.reviewLoops;
   await fs.writeFile(sequences, JSON.stringify(retainedCounters));
   const retry = await prepare();
-  assert.equal(retry.passKind, 'focused');
-  assert.equal(retry.findingReviewId, original.attemptId);
-  assert.deepEqual(retry.focus.findings, findings);
+  // The clean focused review closed the findings, also in the restored ledger. Only the later edit is open.
+  assert.deepEqual([retry.passKind, retry.findingReviewId], ['focused', undefined]);
   assert.ok((await findReview(retry.attemptId)).sequence > stale.sequence);
   await observeFixtureReview(f, retry, []);
   const reviewed = await settleFixtureReview(f, retry);
   assert.ok(reviewed.finalizedSequence > stale.finalizedSequence);
-  const confirmation = await prepare();
-  assert.equal(confirmation.passKind, 'full');
-  assert.equal(confirmation.focusedPassReviewId, retry.attemptId);
-  await observeFixtureReview(f, confirmation, []);
-  await settleFixtureReview(f, confirmation);
 
   await edit('The error is recorded without input contents.');
   await orient(f);
   await fs.rm(sequences);
   await orient(f);
   await assert.rejects(() => delegatedAdvance(f, 'requirements', 'test-design'), { code: 'PROVENANCE' });
-  const newFull = await prepare();
-  assert.equal(newFull.passKind, 'full');
-  assert.equal(newFull.findingReviewId, undefined);
-  await observeFixtureReview(f, newFull, []);
-  await settleFixtureReview(f, newFull);
+  const next = await prepare();
+  assert.deepEqual([next.passKind, next.findingReviewId], ['focused', undefined]);
+  await observeFixtureReview(f, next, []);
+  await settleFixtureReview(f, next);
   await delegatedAdvance(f, 'requirements', 'test-design');
 });
 

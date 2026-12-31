@@ -7,10 +7,14 @@ import { activeEvents, applicableOverride, currentAutomaticReview, currentCycle,
 import { replayAudit } from './audit.mjs';
 import { verifyEvent } from './decisions.mjs';
 import { effectiveEnvironments } from './policy.mjs';
+import { DEFAULT_HOST } from './hosts.mjs';
+import { resumeGuides } from './guides.mjs';
 import { candidateContentDigest, candidateSnapshot, startCycle } from './validation.mjs';
 import { TERMINAL } from './operations.mjs';
 import { cycleTests } from './validation-catalog.mjs';
+import { reviewCall } from './review-task.mjs';
 import { resolveDefaultBranch } from './repository-observations.mjs';
+import { allTestsRanBeforeReview, runtimeAttemptEnded } from './runtime-validation.mjs';
 import { currentDeployment, ensureCurrentRepositoryIdentities,
   selectedRepositoryIdentity } from './current-evidence.mjs';
 import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, candidateFindingsOnInputs,
@@ -18,15 +22,15 @@ import { activeStartupGeneration, archiveDocReviewRecord, automaticReviewMode, c
   clearPendingDecisionOwners, clearPendingDocReviewFailures, completeRecoveryWithDocReviews, computeCurrentDocReviewSnapshots,
   computeDelegatedProvenanceMap, docReviewScopeKey, drainPendingDocReviewFailuresInTx,
   evaluateFinal3DocEligibility, hasReviewFindingObligation, inspectAutomaticCandidateReview, invalidateStaleDocReviewScope, isAutonomousDocReviewActive,
-  isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedFullDocReviewPass, isSnapshotStaleError,
+  isDocReviewAttemptSuperseded, isDocReviewLocalProvenanceVerified, isObservedReviewPass, isSnapshotStaleError,
   isStaleNonFindingCandidateObservation,
   latestAuthoritativeDocReview, pendingSpecificationReview, preserveLegacyReviewFindings, readDocReviewSequences, readDocReviewSession, readObservedReviewVerdict,
-  relevantOpenDocReview, runtimeFallbackDispatchModel, summarizeAutoDocReview, unattendedGuide } from './doc-review.mjs';
+  relevantOpenDocReview, reviewerTypes, runtimeFallbackDispatchModel, summarizeAutoDocReview } from './doc-review.mjs';
 
 async function computeDocReviewProvenanceFlags(store, records) {
   const flags = {};
   for (const record of records) {
-    if (record.type === 'doc-review' && isObservedFullDocReviewPass(record)) {
+    if (record.type === 'doc-review' && isObservedReviewPass(record)) {
       flags[record.id] = await isDocReviewLocalProvenanceVerified(store, record);
     }
   }
@@ -181,9 +185,11 @@ async function inspectSpecificationReview(store, state, session, cycle) {
 function openDocReviewAction(review, name) {
   if (review.fallbackDispatched) {
     const fallbackModel = runtimeFallbackDispatchModel(review);
-    return `Retry the prepared automatic review once (${review.runtimeFallbackCategory}); use ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, omit reasoning_effort, and keep the same attempt ID. If already completed, finalize the fallback verdict.`;
+    return `Start the prepared automatic review ${review.sequence} once more in the same way (${review.runtimeFallbackCategory}). The framework then starts it with ${fallbackModel ? `model=${fallbackModel}` : 'no model override'}, no reasoning_effort override. If it has already answered, finalize that verdict.`;
   }
-  return `Complete the prepared automatic ${name} review subagent and record its verdict with sdlc doc-review finalize.`;
+  return `Complete the prepared automatic ${name} review ${review.sequence}: start ${reviewerTypes(review).join(' and ') || 'its reviewer'}${
+    review.reviewers ? ', if it has not answered yet,' : ''} with the line "${
+    reviewCall(review.sequence)}", then record the verdict with sdlc doc-review finalize.`;
 }
 function docReviewLoopAction(latest, name, command) {
   if (hasReviewFindingObligation(latest)) {
@@ -192,8 +198,8 @@ function docReviewLoopAction(latest, name, command) {
   if (latest?.status === 'Blocked') {
     return `Automatic ${name} review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying ${command}.`;
   }
-  if (latest?.passKind === 'focused') {
-    return `Run ${command} to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.`;
+  if (latest?.scope === 'final-3doc' && latest.passKind === 'focused' && !isObservedReviewPass(latest)) {
+    return `Run ${command} for the next full review of all three documents.`;
   }
   return null;
 }
@@ -235,6 +241,7 @@ export function nextAction(state, clock = Date, {
   docReviewSequences = null,
   candidateReview = null,
   specificationReview = null,
+  host = DEFAULT_HOST,
 } = {}) {
   const { checkpoint, records } = state;
   const uncertain = records.filter(r => r.type === 'operation' && ['dispatching', 'uncertain'].includes(r.status));
@@ -283,7 +290,7 @@ export function nextAction(state, clock = Date, {
       }
       const latestPerDoc = latestAuthoritativeDocReview(
         records, 'per-doc', roleKey, phaseGen, docReviewSequences);
-      const perDocPassed = isObservedFullDocReviewPass(latestPerDoc);
+      const perDocPassed = isObservedReviewPass(latestPerDoc);
       const perDocSnapshotMatches = perDocPassed && snapshotMatches(latestPerDoc, roleKey);
       const perDocPassedEligible = perDocSnapshotMatches && provenanceVerified(latestPerDoc);
       if (checkpoint.phase === 'technical-design') {
@@ -291,7 +298,7 @@ export function nextAction(state, clock = Date, {
           records, checkpoint, currentSnapshots?.['technical-design'] ?? null, docReviewSequences);
         const latestFinal = finalEligibility.latestFinal;
         const finalEntryValid = perDocPassed && latestPerDoc.id === latestFinal?.entryPerDocReviewId;
-        const finalSnapshotMatches = isObservedFullDocReviewPass(latestFinal) &&
+        const finalSnapshotMatches = isObservedReviewPass(latestFinal) &&
           finalEntryValid &&
           snapshotMatches(latestFinal, 'final-3doc');
         const finalPassedEligible = finalSnapshotMatches &&
@@ -311,14 +318,14 @@ export function nextAction(state, clock = Date, {
         }
         if (finalEligibility.eligible && hasReviewFindingObligation(latestFinal) &&
             (!latestPerDoc || (latestFinal.finalizedSequence ?? 0) >= (latestPerDoc.finalizedSequence ?? 0))) {
-          return 'Address the current final 3-doc findings, refresh orientation after registration, then prepare a focused pass with sdlc doc-review prepare --scope final-3doc.';
+          return 'Address the current final 3-doc findings, refresh orientation after registration, then prepare the next review with sdlc doc-review prepare --scope final-3doc.';
         }
         if (finalEligibility.eligible && latestFinal?.status === 'Blocked' &&
             (!latestPerDoc || (latestFinal.finalizedSequence ?? 0) >= (latestPerDoc.finalizedSequence ?? 0))) {
           return 'Automatic final 3-doc review is Blocked; inspect and resolve the reviewer capability/runtime failure before retrying sdlc doc-review prepare --scope final-3doc.';
         }
-        if (finalEligibility.eligible && latestFinal?.passKind === 'focused') {
-          return 'Run sdlc doc-review prepare --scope final-3doc to confirm a clean focused verdict with a full review on the same inputs, or repeat focus if the inputs changed.';
+        if (finalEligibility.eligible && latestFinal?.passKind === 'focused' && !isObservedReviewPass(latestFinal)) {
+          return 'Run sdlc doc-review prepare --scope final-3doc for the next full review of all three documents.';
         }
         if (finalEligibility.eligible) {
           return 'Technical-design per-doc review passed; run holistic final-3doc review with sdlc doc-review prepare --scope final-3doc.';
@@ -340,31 +347,30 @@ export function nextAction(state, clock = Date, {
   if (specificationReview) return specificationReview.message;
   const cycle = currentCycle(records, checkpoint);
   if (!cycle) return isAutonomousDocReviewActive(session) ?
-    'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit needs a new candidate Review.' :
+    'Implement the authorized design. If the captured request authorizes commits, commit the candidate before starting a unit-first local validation cycle; a later commit of code, tests or a changed specification needs a new candidate Review.' :
     'Implement the authorized design, then start a unit-first local validation cycle.';
   if (isAutonomousDocReviewActive(session) && !cycle.automaticReview)
     return 'Start an automatic validation cycle for this session before candidate Review.';
   if (cycle.automaticReview && failedTest(cycle, records, clock, ['pre-review']))
     return 'A required local test failed. Fix the cause, commit the fix if the captured request authorizes commits, then start a new unit-first validation cycle.';
-  if (!stagePassed(cycle, records, 'local', clock)) return 'Run the full pre-Review local unit suite first, then all other required pre-Review local tests. `sdlc test run` runs the planned commands in that order and records the results.';
+  if (!stagePassed(cycle, records, 'local', clock)) return 'Run the full pre-Review local unit suite first, then all other required pre-Review local tests. Run each command with `sdlc test run --kind unit --command "COMMAND"`, then without `--kind`. A Test Plan that names its commands needs only `sdlc test run`. Set a test that needs the reviewed application while it runs apart with `sdlc test later` before the Review.';
   if (cycle.automaticReview && (!reviewPassed(cycle, records, clock) ||
       (candidateReview && !candidateReview.review))) {
     const reviewed = candidateReview ? candidateReview.review : currentAutomaticReview(cycle, records, clock);
     if (!cycle.reviewSpecDigest) return 'Restore current specification registrations before automatic candidate Review.';
     const loop = candidateReviewLoop(docReviewSequences);
     if (hasReviewFindingObligation(reviewed) || candidateFindingsOnInputs(loop, cycle))
-      return 'Resolve the current candidate findings, then restart unit-first validation and prepare a focused independent review.';
-    if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. Check sdlc candidate-review status and prepare a fresh impacted-scope review.';
-    if (reviewed?.state === 'prepared') return 'Recover the existing candidate review dispatch and finalize its correlated verdict before starting another.';
+      return 'Resolve all current candidate findings together and commit once. The commit message has one line for each finding: "Finding 1: what was wrong. Fix: what you changed and why." Then restart unit-first validation and prepare the next independent review.';
+    if (candidateReview?.reason) return 'Automatic candidate Review inputs are unverified. If a commit was just made, run this command again by itself, because the framework notes a commit only after its command has ended. Otherwise check sdlc candidate-review status and prepare a fresh impacted-scope review.';
+    if (reviewed?.state === 'prepared') return 'Finalize the open code review if this session prepared it. If an earlier session did, prepare the review again.';
     if (reviewed?.status === 'Blocked') return 'Resolve the blocked code-review capability or evidence before preparing another candidate review.';
-    if (reviewed?.passKind === 'focused') return 'Run sdlc candidate-review prepare for a fresh impacted-scope review on the same frozen inputs, or repeat focus if the inputs changed.';
-    return 'Select an available independent reviewer for changed code and its blast radius; run sdlc candidate-review prepare and finalize its correlated verdict.';
+    return 'Select an available independent reviewer for changed code and its blast radius, including at least callers, callees, configuration, code that shares the same data, files or settings, and the user flows that run through them; run sdlc candidate-review prepare and finalize its correlated verdict.';
   }
   const review = records.find(record => record.id === cycle.reviewRef && record.type === 'event' && record.kind === 'review-result');
   if (!reviewPassed(cycle, records, clock)) {
-    if (review?.effect.status === 'ChangesRequired') return 'Resolve the blocking /review findings, then restart unit-first local validation.';
-    if (review?.effect.status === 'Blocked') return 'Resolve the reported /review capability or evidence blocker.';
-    return 'Run GitHub Copilot CLI /review for the current locally validated candidate, then capture the user-confirmed result.';
+    if (review?.effect.status === 'ChangesRequired') return `Resolve the blocking ${host.words.REVIEW_COMMAND} findings, then restart unit-first local validation.`;
+    if (review?.effect.status === 'Blocked') return `Resolve the reported ${host.words.REVIEW_COMMAND} capability or evidence blocker.`;
+    return `Run ${host.reviewCommand} for the current locally validated candidate, then capture the user-confirmed result.`;
   }
   const hasDev = cycleTests(cycle).some(test => testCheckpoint(test) === 'DEV');
   const devAuthorized = hasDev && activeEvents(records, { cycleId: cycle.id, clock })
@@ -372,10 +378,11 @@ export function nextAction(state, clock = Date, {
   if (cycle.automaticReview) {
     if (failedRuntimeAttempt(cycle, records, clock))
       return 'Testing the running candidate failed. Verify cleanup and diagnose the failure. If the candidate is at fault, fix the affected code, design and Test Plan before the draft, commit if authorized, then repeat unit-first local tests, candidate Review and this test. If it cannot be fixed in this run or the candidate is not at fault, create or update the authorized draft with the failure and its reason, then stop.';
-    const dev = !hasDev || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
-      'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests. ' :
-      'The Test Plan has a DEV test: if the captured request authorizes that DEV target, record dev-authorization for this candidate and run it, otherwise report it as Blocked. ';
-    return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --test ID --artifact PATH\` for a local case), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
+    const dev = !hasDev || runtimeAttemptEnded(cycle, records) || stagePassed(cycle, records, 'DEV') ? '' : devAuthorized ?
+      'Within the authorized DEV attempt, obtain the matching artifact, deploy it directly from this computer without a pipeline unless the captured request orders one, and execute planned DEV tests. ' :
+      'A planned test is set to run in DEV: unless the captured request forbids it, record dev-authorization for this candidate with that request, deploy directly from this computer without a pipeline unless that request orders one, and run the test. Run and commit the planned local cases before it. If nothing can run here, report the attempt as Blocked and continue. ';
+    if (allTestsRanBeforeReview(cycle)) return 'All planned tests passed before the review. Run no test again. Report the runtime attempt as Completed with a reason that names the tests that ran the real program, commit recorded test results if commits are authorized (this keeps the Review), then create or update the authorized draft with the body from `sdlc pr description-prepare`.';
+    return `${dev}Recover or attempt runtime testing and verified cleanup (\`sdlc test run --kind runtime --artifact PATH --command "COMMAND"\` for a local case), commit recorded local results if commits are authorized (this keeps the Review), then create or update the authorized draft with the outcome and reason even if testing failed or was blocked. Take its body from \`sdlc pr description-prepare\`, and push and open it with your own authorized Git and provider tools. If the captured request does not authorize the push and draft PR, stop here and report what is missing. Stop after the draft; sign-off, promotion and merge are separate.`;
   }
   const hasStaging = cycleTests(cycle).some(test => testCheckpoint(test) === 'STAGING');
   const stagingDeployment = records.find(record => record.id === cycle.deployments.STAGING);
@@ -438,7 +445,8 @@ export function nextAction(state, clock = Date, {
   if (!hasDev && !hasStaging) return laterCheckpointAction(cycle, records, clock) ??
     'Request user confirmation that the reviewed local-only work is complete.';
   if (hasDev) {
-    if (!devAuthorized) return 'Await DEV authorization. Local success does not queue any remote work.';
+    if (!devAuthorized) return 'Local tests and Review passed: commit, push and open a PR if the user asked for it. ' +
+      'Await DEV authorization for the DEV tests of the Test Plan. Local success does not queue any remote work.';
     if (!stagePassed(cycle, records, 'DEV')) return 'Within the authorized DEV attempt, obtain the matching artifact, deploy, and execute planned DEV tests.';
     if (!hasStageCompletion(records, cycle, 'DEV', clock)) return 'Request current DEV completion confirmation before recommending STAGING.';
   }
@@ -543,6 +551,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
       ...currentHostedPullRequests(state.records),
     ],
     nextAction: nextAction(state, store.clock, {
+      host: store.host,
       session,
       delegatedProvenance,
       currentSnapshots,
@@ -608,8 +617,7 @@ export async function status(store, workItemId, pageOptions = undefined) {
     activeTask: boundedActiveTask,
     ...(session ? { autoDocReview: summarizeAutoDocReview(session) } : {}),
     cycle: full.cycle ? { id: full.cycle.id, candidateDigest: full.cycle.candidateDigest,
-      review: full.cycle.review?.passKind === 'focused' && full.cycle.review.status === 'Passed' ?
-        null : full.cycle.review?.status ?? null } : null,
+      review: full.cycle.review?.status ?? null } : null,
     revision: full.revision, inventory: Object.fromEntries(Object.entries(sections)
       .map(([kind, records]) => [kind, { count: records.length, digest: digest(records) }])),
     phaseAuthorityDigest: digest(full.phaseAuthority),
@@ -623,6 +631,12 @@ export async function resume(store, input) {
   const { workItemId, member } = resolved;
   await store.indexBinding(workItemId, member, input.sessionId);
   if (!resolved.session || resolved.session.workItemId !== workItemId || resolved.session.bindingKey !== bindingKey(member)) await store.bindSession(input.sessionId, workItemId, member);
+  // A hook that still runs settles its own recheck, so this one neither does it nor reports it as open.
+  const loadSettled = async () => {
+    const loaded = await store.load(workItemId);
+    return !loaded.assurancePending || (loaded.assuranceMarker.obligations ?? [{}]).some(entry => !store.isRecheckRunning(entry)) ?
+      loaded : { ...loaded, assurancePending: false, records: loaded.records.filter(record => record.type !== 'assurance-marker') };
+  };
   const recoveryToken = await store.beginRecovery(workItemId);
   await store.transaction(workItemId, () => {}, { recoverCheckpoint: true });
   const replay = await replayAudit(store, workItemId, { persist: true, recovery: true });
@@ -648,7 +662,7 @@ export async function resume(store, input) {
     const resumePhaseGen = currentPhaseGeneration(tx.all(), tx.checkpoint);
     const latestTdReview = tx.checkpoint.phase === 'technical-design' ?
       latestAuthoritativeDocReview(tx.all(), 'per-doc', 'technical-design', resumePhaseGen, docReviewSequences) : null;
-    const activeTdEntryId = isObservedFullDocReviewPass(latestTdReview) ? latestTdReview.id : null;
+    const activeTdEntryId = isObservedReviewPass(latestTdReview) ? latestTdReview.id : null;
     const preparedByKey = new Map();
     const ownerSessionCache = new Map();
     const loadOwnerSession = async ownerSessionId => {
@@ -822,14 +836,14 @@ export async function resume(store, input) {
   }, { allowRecoveryRequired: true });
   await clearPendingDocReviewFailures(store, workItemId, drainedPendingFailureIds);
   await clearPendingDecisionOwners(store, clearedPendingBySession);
-  let state = await store.load(workItemId);
+  let state = await loadSettled();
   await updateJson(store.sessionPath(input.sessionId), {}, session => {
     if (session.pendingDecisionId &&
         !state.records.some(r => r.type === 'pending-decision' && r.id === session.pendingDecisionId)) {
       session.pendingDecisionId = null;
     }
     return session;
-  });
+  }, store.lockOptions);
   const cycle = currentCycle(state.records, state.checkpoint);
   const pendingTestPlans = state.manifest.artifacts.some(artifact =>
     artifact.role === 'test-plan' &&
@@ -844,7 +858,7 @@ export async function resume(store, input) {
         current.cause = 'A registered Test Plan is planned but not materialized';
         tx.put(current);
       }, { allowRecoveryRequired: true });
-      state = await store.load(workItemId);
+      state = await loadSettled();
     } else {
       const sources = await candidateSnapshot(state.metadata, state.manifest);
       const contentChanged = candidateContentDigest(sources) !== cycle.candidateDigest;
@@ -879,7 +893,7 @@ export async function resume(store, input) {
             }
           }, { allowRecoveryRequired: true });
         }
-        state = await store.load(workItemId);
+        state = await loadSettled();
       }
     }
   } else if (state.assurancePending) {
@@ -888,7 +902,7 @@ export async function resume(store, input) {
   if (!pendingTestPlans) {
     await synchronizeTestPlan(store, workItemId, { allowRecoveryRequired: true });
   }
-  state = await store.load(workItemId);
+  state = await loadSettled();
   const preSession = await readDocReviewSession(store, input.sessionId);
   const preAutoMode = isAutonomousDocReviewActive(preSession);
   if (state.checkpoint.phase !== 'coding') {
@@ -899,7 +913,7 @@ export async function resume(store, input) {
       await store.transaction(workItemId, tx => {
         tx.checkpoint.activeTask = modeProjected.activeTask;
       }, { allowRecoveryRequired: true, skipUnchanged: false });
-      state = await store.load(workItemId);
+      state = await loadSettled();
     }
   }
   const delegatedProvenance = await computeDelegatedProvenanceMap(store, state.records, state.records);
@@ -909,7 +923,7 @@ export async function resume(store, input) {
     token = await orientationToken(store, workItemId, member, session, state);
     session.resumeToken = token;
     return session;
-  });
+  }, store.lockOptions);
   const currentSession = await readDocReviewSession(store, input.sessionId);
   const reconciliation = state.records.filter(r => r.type === 'operation' && !TERMINAL.includes(r.status)).map(r => ({
     operationId: r.id, status: r.status, target: r.target, correlationKey: r.correlationKey,
@@ -925,6 +939,7 @@ export async function resume(store, input) {
   const resumeDetailCommand = `${detailCommand('status', workItemId, store.home)}${autoDocSummary && input.sessionId ? ` --session ${input.sessionId}` : ''}`;
   const summary = { workItemId, phase: state.checkpoint.phase,
     nextAction: nextAction(state, store.clock, {
+      host: store.host,
       session: currentSession,
       delegatedProvenance,
       currentSnapshots,
@@ -932,9 +947,10 @@ export async function resume(store, input) {
       docReviewSequences: await readDocReviewSequences(store, workItemId),
       candidateReview, specificationReview,
     }),
+    guides: resumeGuides(currentSession,
+      candidateReview?.review && reviewPassed(activeCycle, state.records, store.clock) ? 'publishing' : state.checkpoint.phase),
     ...(autoDocSummary ? { autoDocReview: {
       enabled: true,
-      guide: unattendedGuide(store),
       generationId: autoDocSummary.generationId,
       effectiveModel: autoDocSummary.effectiveModel,
       effectiveReasoningEffort: autoDocSummary.effectiveReasoningEffort,
@@ -963,6 +979,10 @@ export async function resume(store, input) {
   };
   const outputBytes = () => Math.max(Buffer.byteLength(`${JSON.stringify(result)}\n`, 'utf8'), humanBytes());
   if (outputBytes() > LIMITS.context) {
+    if (result.reconciliation.count === 0) delete result.reconciliation;
+    result.limits = 'Recorded authority only; missing evidence does not prove no dispatch.';
+  }
+  if (outputBytes() > LIMITS.context) {
     result.repositories = safeSummary(repositories.visible.map(repository => ({
       repositoryId: repository.repositoryId,
       localRepositoryPath: repository.localRepositoryPath,
@@ -976,13 +996,17 @@ export async function resume(store, input) {
       state: artifact.digest === 'pending' ? 'pending' : 'materialized',
       ...(artifact.planned ? { planned: true } : {}),
     })));
-    if (result.reconciliation.count === 0) delete result.reconciliation;
-    result.limits = 'Recorded authority only; missing evidence does not prove no dispatch.';
     result.detailNotice = 'Use detailCommand for locators, digests and operations.';
   }
   if (outputBytes() > LIMITS.context) {
     delete result.repositories;
-    result.repositoryDetailNotice = 'Use detailCommand --offset 0 --limit 100 for repository identities.';
+    delete result.repositoryDetailNotice;
+    result.detailNotice = 'Use detailCommand --offset 0 --limit 100 for locators, digests, operations and repositories.';
+  }
+  // The state of each document and the names of the guides say more than these.
+  if (outputBytes() > LIMITS.context) {
+    delete result.limits;
+    for (const count of ['pendingOperations', 'historyGaps']) if (result[count] === 0) delete result[count];
   }
   if (outputBytes() > LIMITS.context) {
     const inventory = state.manifest.artifacts.map(artifact => ({
@@ -1010,7 +1034,6 @@ export async function resume(store, input) {
     };
     const compactAuto = autoDocSummary ? {
       enabled: autoDocSummary.enabled,
-      guide: unattendedGuide(store),
       generationId: autoDocSummary.generationId,
       effectiveModel: autoDocSummary.effectiveModel,
       effectiveReasoningEffort: autoDocSummary.effectiveReasoningEffort,
@@ -1025,6 +1048,7 @@ export async function resume(store, input) {
       orientationToken: token,
       nextAction: boundedNextAction(result.nextAction),
       counts,
+      guides: summary.guides,
       ...(compactAuto ? { autoDocReview: compactAuto } : {}),
       detailCommand: resumeDetailCommand,
       detailNotice: 'Orientation truncated to context budget; use detailCommand for full status.',
@@ -1035,8 +1059,7 @@ export async function resume(store, input) {
       delete result.detailCommand;
       result.detailNotice = 'Use sdlc status for full orientation details.';
     }
-    // The always-loaded instructions name the guide as well.
-    if (outputBytes() > LIMITS.context) delete result.autoDocReview?.guide;
+    if (outputBytes() > LIMITS.context) delete result.guides;
     if (outputBytes() > LIMITS.context) {
       result.nextAction = 'Run sdlc status for details.';
     }

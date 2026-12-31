@@ -14,6 +14,14 @@ The following language does not skip a stage by itself:
 - Ambiguous wording that could mean either continue the lifecycle or skip it.
 - Negated override language such as “do not skip Requirements.”
 - Non-lifecycle uses such as “skip this generated file” or “bypass the cache.”
+- A small fix, or documents that already cover it. The stage is then short: name the
+  requirement or the tests that cover the change, and ask the user to approve them for it.
+- An override of another stage. Only the stage that the user named is skipped.
+- Records or approvals that this home does not have. Start the work item again with
+  `sdlc init` and ask for the approvals again.
+
+In a session in which the user approves each step, change no program or test file before the
+user has approved Requirements and the Test Plan for this change, or has skipped them.
 
 Follow the current lifecycle stage. If invoked out of sequence, make one concise,
 task-specific attempt to return to the applicable stage and immediately begin
@@ -33,7 +41,7 @@ framework flow. Examples include:
 - Go directly to Coding instead of following the framework stages.
 
 Explain the identified stage's value and consequence once, then honor the
-instruction through normal Copilot and host permissions. Keep skipped work
+instruction through normal {{HOST}} and host permissions. Keep skipped work
 truthfully incomplete or unmanaged. Do not repeat the warning or require
 framework-specific vocabulary.
 

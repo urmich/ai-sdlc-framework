@@ -2,7 +2,7 @@
 
 For maintainers. WinGet installs the same `ai-sdlc-framework-<version>-windows-x64.zip` as the
 [standalone installer](../standalone/README.md). The simplest way to install is still
-[npm](../../docs/installation/README.md).
+[npm](../../docs/installation/README.md). The package is for GitHub Copilot CLI only.
 
 ## Build the launcher
 

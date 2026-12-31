@@ -28,13 +28,16 @@ Do not test against other people's systems. Please agree on a publication date w
 
 ## What the framework protects, and what it does not
 
-- **The hooks guide, they do not block.** An agent that may run a command can run it. Use Copilot's
-  permissions, your operating system and your Git host to limit it.
-- **The records are ordinary files.** A program with your permissions can change them.
+- **The hooks are no access control.** They guide the agent, and in an unattended run they also
+  refuse steps that come too early. They cannot stop an agent that goes around them. Use the
+  permissions of your agent CLI, your operating system and your Git host to limit it.
+- **The records are ordinary files.** A program with your permissions can change them. They also
+  contain [the messages that you type](docs/usage/README.md#your-messages) as text, on your computer
+  only.
 - **A field that says `Passed` or `verified` is not proof.** Evidence is verified against its
   source.
 - **The CLI makes no network calls** and has no runtime dependencies. You still depend on Node.js,
-  npm, Copilot and your other tools.
+  npm, your agent CLI and your other tools.
 - **An unattended run** acts with your credentials while nobody watches.
   [Prepare it](docs/usage/unattended.md#before-you-start).
 

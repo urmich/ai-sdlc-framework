@@ -208,6 +208,29 @@ async function filesUnder(root, prefix = '') {
   return files.sort((left, right) => left.path.localeCompare(right.path));
 }
 
+// The same package holds the integration for Claude Code.
+async function verifyClaudeInstallation({ entry, root, options }) {
+  const home = path.join(root, 'isolated claude home');
+  const settings = path.join(home, 'settings.json');
+  const contents = `${JSON.stringify({ model: 'opus' }, null, 2)}\n`;
+  await fs.mkdir(home, { recursive: true });
+  await fs.writeFile(settings, contents);
+  const sdlc = (file, ...args) => jsonCommand(process.execPath, [file, ...args], options);
+  const installedEntry = path.join(home, 'sdlc', 'bin', 'sdlc.mjs');
+  const installed = await sdlc(entry, 'install', '--host', 'claude', '--home', home);
+  const doctor = await sdlc(installedEntry, 'doctor');
+  if (!installed.changedFiles.length || !doctor.installed || doctor.findings.length ||
+      !(await fs.readFile(settings, 'utf8')).includes('"PreToolUse"')) {
+    throw new Error('The package does not install a healthy Claude Code integration');
+  }
+  const updated = await sdlc(entry, 'update', '--home', home, '--source-root', options.cwd);
+  if (updated.changedFiles.length) throw new Error('Updating Claude Code from the same package must be idempotent');
+  const removed = await sdlc(installedEntry, 'uninstall');
+  if (!removed.uninstalled || removed.preserved.length || await fs.readFile(settings, 'utf8') !== contents) {
+    throw new Error('Uninstalling Claude Code did not restore the settings of the user');
+  }
+}
+
 export async function verifyPackage({ artifact, environment = process.env } = {}) {
   const pkg = JSON.parse(await fs.readFile(path.join(ROOT, 'package.json'), 'utf8'));
   const filename = `${pkg.name}-${pkg.version}.tgz`;
@@ -350,6 +373,7 @@ export async function verifyPackage({ artifact, environment = process.env } = {}
     if (await fs.readFile(runtimeFile, 'utf8') !== runtimeContents) {
       throw new Error('Package uninstall changed isolated runtime state');
     }
+    await verifyClaudeInstallation({ entry, root, options: { cwd: packageRoot, env: environment } });
     return { verified: true, filename, sha256: digest,
       packageFiles: expected.files.length, isolatedHome: true, github: publicGitHub,
       evidence: publicSmoke.evidence };

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import {
   assurancePending, currentCycle, currentTestEvidence, hasEnvironmentGrant, latestCandidateReviewAttempt,
-  reviewPassed, testCheckpoint,
+  reviewPassed, sameCandidateRevision, testCheckpoint,
 } from './authority.mjs';
 import { LIMITS, choice, digest, id, newId, now, object, requireThat, safeRecord, text, unsafeSummaryContent } from './core.mjs';
 import { currentDeployment } from './current-evidence.mjs';
@@ -92,18 +92,30 @@ function runtimeOutcome(cycle, records, test, review, clock, preparation) {
   return { testId, evidenceId: evidence.id };
 }
 
+// Every planned test ran before the review of the same candidate, and not only unit tests.
+export function allTestsRanBeforeReview(cycle) {
+  const tests = cycle?.automaticReview ? cycleTests(cycle) ?? [] : [];
+  return tests.some(test => test.level !== 'unit') && tests.every(test => testCheckpoint(test) === 'pre-review');
+}
+
 export function evaluateRuntimeValidation(cycle, records, clock = Date, preparation) {
   if (!cycle) return { ready: false, gaps: [{
     code: 'RUNTIME_CYCLE_MISSING', message: 'Runtime validation requires a current candidate validation cycle',
   }] };
-  const tests = (cycleTests(cycle) ?? []).filter(test => test.level === 'runtime');
+  // In unattended mode a runtime test that the plan sets before the code review counts like every other test there.
+  const tests = (cycleTests(cycle) ?? []).filter(test => test.level === 'runtime' &&
+    !(cycle.automaticReview && testCheckpoint(test) === 'pre-review'));
+  if (!tests.length && allTestsRanBeforeReview(cycle)) {
+    return { ready: true, gaps: [], evidenceDigest: digest({ review: qualifyingRuntimeReview(cycle, records, clock)?.id ?? null, outcomes: [] }) };
+  }
   if (!tests.length) return { ready: false, gaps: [{
-    code: 'RUNTIME_CONTEXT_MISSING', message: 'Declare a representative runtime scenario and accessible runtime in the current Test Plan',
+    code: 'RUNTIME_CONTEXT_MISSING', message: 'No planned test runs against the actual application: before the code review, choose one with `sdlc test later --kind runtime --test ID`',
   }] };
   const review = qualifyingRuntimeReview(cycle, records, clock);
   const outcomes = tests.map(test => runtimeOutcome(cycle, records, test, review, clock, preparation));
   const gaps = outcomes.filter(outcome => outcome.code);
-  return gaps.length ? { ready: false, gaps } : {
+  const passed = outcomes.filter(outcome => outcome.evidenceId).map(outcome => outcome.testId);
+  return gaps.length ? { ready: false, gaps, ...(passed.length ? { passed } : {}) } : {
     ready: true, gaps, evidenceDigest: digest({ review: review?.id ?? null, outcomes }),
   };
 }
@@ -227,6 +239,15 @@ export function latestRuntimeDraftReport(records, repositoryId) {
   return latest ? { ...latest, id: latest.runtimeReport.id } : null;
 }
 
+/** A finished or blocked attempt never sends an unattended run back to DEV, because without an adapter the DEV case itself
+ * cannot pass. Each repository reports its own attempt, and another attempt starts with a new preparation. */
+export function runtimeAttemptEnded(cycle, records) {
+  return cycle.sources.every(({ repositoryId }) => {
+    const report = latestRuntimeDraftReport(records, repositoryId);
+    return report?.cycleId === cycle.id && ['Completed', 'Blocked'].includes(report.runtimeReport.attempt.status);
+  });
+}
+
 export function runtimeDraftReviewMatches(report, review) {
   return Boolean(review && report?.runtimeReport.reviewId === review.id &&
     Date.parse(report.observedAt) >= Date.parse(review.finalizedAt));
@@ -252,15 +273,15 @@ async function readRuntimePreparation(store, report) {
   return preparation;
 }
 
-function settlementMatchesPreparation(report, preparation) {
-  return Boolean(preparation && report.sourceRevision === preparation.sourceRevision &&
+function settlementMatchesPreparation(report, preparation, cycle) {
+  return Boolean(preparation && sameCandidateRevision(cycle, report.repositoryId, report.sourceRevision, preparation.sourceRevision) &&
     report.cycleId === preparation.cycleId && report.runtimeReport.reviewId === preparation.runtimeReport.reviewId);
 }
 
 export async function runtimeDraftPreparationCurrent(store, report, cycle, records) {
   if (executionPreparationId(report?.runtimeReport) === undefined) return true;
   const preparation = await readRuntimePreparation(store, report);
-  return settlementMatchesPreparation(report, preparation) &&
+  return settlementMatchesPreparation(report, preparation, cycle) &&
     (report.runtimeReport.runtimeEvidenceDigest === undefined ||
       evaluateRuntimeValidation(cycle, records, store.clock, preparation).evidenceDigest ===
         report.runtimeReport.runtimeEvidenceDigest);
@@ -394,6 +415,7 @@ export function runtimeDraftReadinessGaps(report, {
 
 export function renderRuntimeDraftReport(cycle, records, {
   repositoryId, sourceRevision, candidateCurrent, attempt, cleanup, priorCleanup, cleanupRef, stalePreparation, preparation,
+  openReview,
 }, clock = Date) {
   requireThat(typeof sourceRevision === 'string' && fullRevision.test(sourceRevision),
     'INPUT', 'A runtime draft report requires the exact committed source revision');
@@ -407,8 +429,8 @@ export function renderRuntimeDraftReport(cycle, records, {
     testingStatus = validation?.ready ? 'Passed' :
       validation?.gaps.some(gap => gap.code === 'RUNTIME_FAILED') ? 'Failed' : 'Unverified';
     const proofDetail = validation?.ready ? 'Current runtime evidence passed for this candidate.' :
-      validation ? validation.gaps.slice(0, 3).map(gap =>
-        `${gap.testId ? `${gap.testId}: ` : ''}${gap.message}`).join('; ') :
+      validation ? [...(validation.passed ? [`Passed: ${validation.passed.slice(0, 3).join(', ')}`] : []),
+        ...validation.gaps.slice(0, 3).map(gap => `${gap.testId ? `${gap.testId}: ` : ''}${gap.message}`)].join('; ') :
         'No matching verified runtime evidence for this committed candidate.';
     testingReason = [proofDetail, reportedAttempt].filter(Boolean).join(' ');
   }
@@ -454,6 +476,7 @@ export function renderRuntimeDraftReport(cycle, records, {
     ...peerCleanupSummary(peers),
     '',
     `Candidate: \`${sourceRevision}\``,
+    ...(openReview ? ['', `**Document reviews:** ${openReview}`] : []),
     ...(disposition ? ['', disposition] : []),
   ].join('\n') };
 }
@@ -513,8 +536,8 @@ export async function recordRuntimeDraftReport(store, input) {
   const cleanupReason = cleanupOnly ? cleanupOnlyReason(cleanup) : undefined;
   if (!cleanupOnly) draftReasons(attempt, cleanup);
   const preparing = attempt?.status === 'Preparing';
-  const { automaticReviewMode, readDocReviewSession, validateAutomaticCandidateInputs, withSessionStartupLock } =
-    await import('./doc-review.mjs');
+  const { automaticReviewMode, openSpecificationReview, readDocReviewSession, validateAutomaticCandidateInputs,
+    withSessionStartupLock } = await import('./doc-review.mjs');
   const { committedSourceSnapshot } = await import('./validation.mjs');
   const persist = () => store.transaction(workItemId, async tx => {
     const records = tx.all();
@@ -554,10 +577,11 @@ export async function recordRuntimeDraftReport(store, input) {
     const automatic = cycle?.automaticReview && automaticReviewMode(records, tx.checkpoint, cycle, session);
     requireThat(settling || automatic, 'PROVENANCE',
       'Runtime draft reporting requires the current automatic validation cycle');
-    const preparationCurrent = !settling || (automatic && preparation.sourceRevision === sourceRevision &&
+    const preparationCurrent = !settling || (automatic &&
+      sameCandidateRevision(cycle, repositoryId, preparation.sourceRevision, sourceRevision) &&
       preparation.cycleId === cycle.id && runtimeDraftReviewMatches(preparation,
         qualifyingRuntimeReview(cycle, records, store.clock)) &&
-      (!replaySettlement || settlementMatchesPreparation(previous, preparation)));
+      (!replaySettlement || settlementMatchesPreparation(previous, preparation, cycle)));
     const source = cycle?.sources.find(candidate => candidate.repositoryId === repositoryId);
     const committedCandidate = preparationCurrent && source?.revision === sourceRevision &&
       (await committedSourceSnapshot(member, tx.manifest, sourceRevision)).contentDigest === source.contentDigest;
@@ -576,13 +600,14 @@ export async function recordRuntimeDraftReport(store, input) {
       requireThat(inherited, 'EVIDENCE', 'The originating runtime preparation is missing or inconsistent');
       // A diagnostic at another revision in the same cycle must not erase the original Review's execution floor.
       if (inherited.cycleId === cycle.id && (!review ||
-          (inherited.sourceRevision === sourceRevision && runtimeDraftReviewMatches(inherited, review)))) {
+          (sameCandidateRevision(cycle, repositoryId, inherited.sourceRevision, sourceRevision) && runtimeDraftReviewMatches(inherited, review)))) {
         executionPreparation = inherited;
       }
     }
+    const openReview = await openSpecificationReview(store, workItemId);
     const render = (priorCleanup, cleanupRef, current = candidateCurrent && headUnchanged) => renderRuntimeDraftReport(cycle, records, {
-      repositoryId, sourceRevision: preparation?.sourceRevision ?? sourceRevision,
-      candidateCurrent: current, attempt, cleanup, priorCleanup, cleanupRef,
+      repositoryId, sourceRevision: preparationCurrent ? sourceRevision : preparation.sourceRevision,
+      candidateCurrent: current, attempt, cleanup, priorCleanup, cleanupRef, openReview,
       stalePreparation: current ? undefined : preparation, preparation: executionPreparation,
     }, store.clock);
     let rendered;
@@ -596,10 +621,14 @@ export async function recordRuntimeDraftReport(store, input) {
           return runtimeDraftResult(store, tx, repositoryId, retry, previous.runtimeReport);
         // A description refresh isn't a new local failure or cleanup attestation.
         rendered = cleanupVerified(cleanup) ? retry : render(previousLocal.priorCleanup, outstanding.reportId);
-      } else if (replaySettlement) {
+      } else if (replaySettlement && !(candidateCurrent && previousLocal.sourceRevision !== sourceRevision &&
+          digest(previousLocal) === digest({ ...retryLocal, id: previous.id, sourceRevision: previousLocal.sourceRevision }))) {
         // A replay may report lost applicability, but cannot replace a terminal result with new credit.
         return runtimeDraftResult(store, tx, repositoryId,
           render(previousLocal.priorCleanup, previousLocal.cleanupRef, false), previous.runtimeReport);
+      } else if (replaySettlement) {
+        // Only the commit is new, and it holds the same candidate: the report names it now.
+        rendered = retry;
       }
     }
     if (!rendered) {

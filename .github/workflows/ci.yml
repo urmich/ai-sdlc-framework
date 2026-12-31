@@ -1,6 +1,6 @@
 name: CI
 
-# minimum-node, copilot-cli ──────────────────────────────────┐
+# minimum-node, copilot-cli, claude-cli ──────────────────────┐
 # source ── units on each system ── tests on the same system ──┴── All tests passed
 #
 # "All tests passed" is the only check that the branch rules of main need to know.
@@ -58,6 +58,10 @@ jobs:
   copilot-cli:
     name: Copilot CLI
     uses: ./.github/workflows/copilot-cli.yml
+
+  claude-cli:
+    name: Claude Code
+    uses: ./.github/workflows/claude-cli.yml
 
   source:
     name: Freeze source candidate
@@ -292,6 +296,7 @@ jobs:
     needs:
       - minimum-node
       - copilot-cli
+      - claude-cli
       - source
       - linux-x64-units
       - linux-x64-tests

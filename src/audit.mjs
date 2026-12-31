@@ -28,6 +28,8 @@ export function parseEvents(message, workItemId) {
   const events = [];
   const encodedEventLimit = Math.ceil(LIMITS.decision * 4 / 3) + 16;
   for (const match of message.matchAll(/^SDLC-Event:\s*(\S+)\s*$/gmu)) {
+    // Agents sometimes write only the ID of the event. This restores nothing, so it is no audit line.
+    if (/^(?:event-)?decision-[a-f0-9]{40}$/u.test(match[1])) continue;
     requireThat(/^[A-Za-z0-9_-]+$/u.test(match[1]) &&
       match[1].length <= encodedEventLimit,
     'AUDIT', 'Malformed or oversized audit payload');
@@ -36,7 +38,8 @@ export function parseEvents(message, workItemId) {
       'Decoded audit event exceeds the decision limit');
     let event;
     try { event = JSON.parse(decoded.toString('utf8')); }
-    catch { requireThat(false, 'AUDIT', 'Malformed audit event JSON'); }
+    catch { requireThat(false, 'AUDIT',
+      'Malformed audit event JSON. An SDLC-Event line in a commit message needs the whole text that `sdlc audit format` returns'); }
     verifyEvent(event);
     if (event.workItemId !== workItemId) continue;
     requireThat(workItems.includes(workItemId) && applied.has(`${event.id} ${event.digest}`), 'AUDIT', 'Complete work-item/event/applied trailers are required');
@@ -47,6 +50,11 @@ export function parseEvents(message, workItemId) {
   }
   return events;
 }
+/** The highest number of a decision that the Git history holds for this work item. */
+export async function lastAuditSequence(member, workItemId) {
+  const commits = await history(member);
+  return Math.max(0, ...commits.flatMap(({ message }) => parseEvents(message, workItemId)).map(event => event.sequence));
+}
 export async function formatAudit(store, workItemId, eventIds = []) {
   const state = await store.load(workItemId);
   const events = state.records.filter(r => r.type === 'event' && (!eventIds.length || eventIds.includes(r.id)));
@@ -54,9 +62,12 @@ export async function formatAudit(store, workItemId, eventIds = []) {
   return { trailers: formatEvents(events), eventIds: events.map(event => event.id), note: 'Review the sanitized trailers and write a meaningful commit subject/body. This command does not commit.' };
 }
 export async function recordAudit(store, input) {
-  object(input, ['workItemId', 'repositoryId', 'commit'], ['workItemId', 'repositoryId', 'commit']);
+  object(input, ['workItemId', 'repositoryId', 'commit'], ['workItemId', 'commit']);
   return store.transaction(input.workItemId, async tx => {
-    const member = tx.metadata.members.find(m => m.repositoryId === input.repositoryId);
+    const { members } = tx.metadata;
+    requireThat(input.repositoryId !== undefined || members.length === 1, 'INPUT',
+      `This work item has several repositories. Name the one with the commit: --repository ${members.map(m => m.repositoryId).join('|')}`);
+    const member = input.repositoryId === undefined ? members[0] : members.find(m => m.repositoryId === input.repositoryId);
     requireThat(member, 'BINDING', 'Audit repository is not a member');
     const message = await commitMessage(member, input.commit);
     const events = parseEvents(message, input.workItemId);

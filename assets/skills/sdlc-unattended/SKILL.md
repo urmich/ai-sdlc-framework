@@ -11,8 +11,7 @@ mode is off. Never decide it yourself.
 
 - **If the framework says on,** read `{{UNATTENDED_INSTRUCTIONS}}` before any other
   step and follow it. If the user has not named a task yet, do not start work or make
-  one up. Ask for the task in one sentence and end your turn, in autopilot with
-  `task_complete`.
+  one up. Ask for the task in one sentence and {{END_TURN}}.
 - **If the mode is off,** the command was not at the beginning of the session's first
   message. Do what the user asks, and ask for each approval as usual. If they want an
   unattended run, tell them to start a new session with `/sdlc-unattended` and the
