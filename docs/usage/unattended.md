@@ -116,8 +116,8 @@ terminal. Shift+Tab offers `bypass permissions` only in a session that you start
 `--dangerously-skip-permissions` or `--allow-dangerously-skip-permissions`.
 
 **Take the permissions back afterwards,** or open a new window. `/clear` keeps the mode, so the
-next session in this window would have it too. Press Shift+Tab until the line shows
-`manual mode on`.
+next session in this window would have it too. Press Shift+Tab until the line shows the mode
+that you had before, for example `manual mode on`.
 <!-- end -->
 
 ## What is reviewed, and when

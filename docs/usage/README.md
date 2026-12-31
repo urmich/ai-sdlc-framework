@@ -85,7 +85,8 @@ skipped step stays visible as skipped.
 ### Skills
 
 You do not have to type the names of the phases. Describe the task, and the agent uses the right
-skill. You can also type one yourself, for example to begin with a certain phase.
+skill. You can also type one yourself. Each phase still needs your approval of the one before it,
+unless you say that you want to skip it.
 
 | Skill | What it does |
 | --- | --- |
