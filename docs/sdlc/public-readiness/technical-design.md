@@ -280,6 +280,12 @@ Reader pages are arranged by topic under `docs/`. The development records are un
 `scripts/check-docs.mjs` checks the structure, all links and anchors, and statements that must agree
 with the product, such as package names and versions. It cannot judge whether a page is clear.
 
+T-PRD090 compares the guides with the product, so that nothing stays undocumented. It takes the
+agent CLIs from the adapters, the skills from `assets/skills` and the settings from `loadConfig`,
+and reads each guide as the user of one CLI gets it. The commands to start a session are in a
+table for each CLI, because an installed page must not mention another one. Only the table at
+the top of the README shows the CLIs side by side, for readers who have not chosen one.
+
 Three older work items still name the earlier paths of their nine documents. Their
 owner registers the new paths with `sdlc artifact register`; see
 [moved documents](../../contributing/documentation.md#moved-documents).

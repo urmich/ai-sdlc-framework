@@ -63,8 +63,8 @@
   <text x="93" y="497" class="step">2</text>
   <text x="320" y="513" class="box-title">Test Plan</text>
   <text x="320" y="548" class="box-copy">
-    <tspan x="320">Map every acceptance criterion to evidence</tspan>
-    <tspan x="320" dy="24">Define positive and negative outcomes</tspan>
+    <tspan x="320">Say what is tested for each requirement</tspan>
+    <tspan x="320" dy="24">and which result is correct</tspan>
   </text>
 
   <rect x="220" y="662" width="200" height="34" rx="17" class="decision"/>

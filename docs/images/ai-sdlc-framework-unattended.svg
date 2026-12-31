@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1804" viewBox="0 0 1800 1804" role="img" aria-labelledby="title desc">
   <title id="title">AI SDLC Framework unattended mode</title>
-  <desc id="desc">An agent runs in unattended mode, in a session started with /sdlc-unattended and a launch prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. The code is implemented, committed, tested locally with unit tests first and then as a running program, and independently reviewed. Only if no local test equals the remote environment, the agent then deploys the code to a development, test or staging environment and tests it there. Test data is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys to production. The documents alone get only focused reviews of what changed and what it affects. All three together get at most three full reviews, one after the other, until one has no findings. After the third, a clean focused review of the last changes is enough. The code gets one extensive review and then only focused ones. In the code path, a failed local test, a code review finding or a failed remote test each lead back to a fix, a commit, local tests and a new code review. If the work changes one or more of the three documents, all three are reviewed together, once for all changes, before the code review can start.</desc>
+  <desc id="desc">An agent runs in unattended mode, in a session started with /sdlc-unattended and a launch prompt that states the outcome and the permissions. Requirements, the Test Plan and the Technical Design are each written and independently reviewed, then reviewed together before Coding. After findings the agent fixes the document, commits it and asks for the next review. The code is implemented, committed, tested locally with unit tests first and then as a running program, and independently reviewed. Only if no local test equals the remote environment, the agent then deploys the code to a development, test or staging environment and tests it there. Test data is removed. The run opens a draft PR that reports the result, if the launch prompt allows it, and ends there: a person signs off, merges and deploys to production. The documents alone get only focused reviews of what changed and what it affects. All three together get at most three full reviews, one after the other, until one has no findings. After the third, a clean focused review of the last changes is enough. The code gets one extensive review and then only focused ones. In the code path, a failed local test, a code review finding or a failed remote test each lead back to a fix, a commit, local tests and a new code review. If the work changes one or more of the three documents, all three are reviewed together, once for all changes, before the code review can start.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#f8f9fa"/>
@@ -52,11 +52,14 @@
   <rect x="70" y="1068" width="1660" height="226" rx="26" class="neutral"/>
   <rect x="70" y="1312" width="1660" height="354" rx="26" class="neutral"/>
   <path d="M250 222 L250 304" class="connector c-orange" marker-end="url(#arrow-orange)"/>
-  <path d="M430 366 L496 366" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M430 352 L496 352" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M500 384 L435 384" class="connector c-pink dashed" marker-end="url(#arrow-pink)"/>
   <path d="M685 428 L685 461 L250 461 L250 490" class="connector c-blue" marker-end="url(#arrow-blue)"/>
-  <path d="M430 556 L496 556" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M430 542 L496 542" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M500 574 L435 574" class="connector c-pink dashed" marker-end="url(#arrow-pink)"/>
   <path d="M685 618 L685 651 L250 651 L250 680" class="connector c-blue" marker-end="url(#arrow-blue)"/>
-  <path d="M430 746 L496 746" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M430 732 L496 732" class="connector c-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M500 764 L435 764" class="connector c-pink dashed" marker-end="url(#arrow-pink)"/>
   <path d="M685 808 L685 870" class="connector c-blue" marker-end="url(#arrow-blue)"/>
   <path d="M470 986 L470 1020 L904 1020 L904 366 L936 366" class="connector c-green" marker-end="url(#arrow-green)"/>
   <path d="M1125 428 L1125 490" class="connector c-green" marker-end="url(#arrow-green)"/>
@@ -93,6 +96,8 @@
   <text x="900" y="186" class="box-copy">Started with /sdlc-unattended, it works in its own worktree from requirement to draft PR.</text>
   <text x="900" y="209" class="box-copy">The launch prompt states the outcome. It alone can allow a commit, a push and a draft PR.</text>
   <text x="70" y="260" class="section">1  SPECIFY</text>
+  <text x="685" y="266" class="edge">Findings: the agent fixes them all, commits</text>
+  <text x="685" y="284" class="edge">and asks for the next review</text>
   <text x="940" y="260" class="section">2  IMPLEMENT AND VERIFY</text>
   <text x="1390" y="260" class="section">3  HAND OVER</text>
   <rect x="70" y="304" width="360" height="124" rx="20" class="define"/>
@@ -113,14 +118,14 @@
   <rect x="82" y="506" width="30" height="28" rx="14" fill="#7048e8"/>
   <text x="97" y="525" class="step">2</text>
   <text x="250" y="541" class="box-title">Test Plan</text>
-  <text x="250" y="569" class="box-copy">Evidence planned for every</text>
-  <text x="250" y="592" class="box-copy">acceptance criterion</text>
+  <text x="250" y="569" class="box-copy">Says what is tested, and</text>
+  <text x="250" y="592" class="box-copy">which result is correct</text>
   <rect x="500" y="494" width="370" height="124" rx="20" class="review"/>
   <rect x="512" y="506" width="40" height="28" rx="14" fill="#c2255c"/>
   <text x="532" y="525" class="step">R2</text>
   <text x="685" y="541" class="box-title">Test Plan review</text>
-  <text x="685" y="569" class="box-copy">Covers each criterion with</text>
-  <text x="685" y="592" class="box-copy">positive and negative cases</text>
+  <text x="685" y="569" class="box-copy">Checked against the Requirements: every</text>
+  <text x="685" y="592" class="box-copy">criterion, limit and failure has a test</text>
   <rect x="353" y="635" width="230" height="32" rx="16" class="person"/>
   <text x="468" y="656" class="gate">DELEGATED APPROVAL</text>
   <rect x="70" y="684" width="360" height="124" rx="20" class="define"/>

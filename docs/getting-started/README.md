@@ -84,7 +84,8 @@ what you expected and saw. Leave out private conversations and logs.
 
 ## Work on your own project
 
-Start your agent CLI in your repository and describe the change you want. The normal path is:
+Start your agent CLI in your repository and describe the change you want. There are also
+[other ways to start a session](../usage/README.md#start-a-session). The normal path is:
 
 **Requirements → Test Plan → Technical Design → Coding → local tests → review**
 

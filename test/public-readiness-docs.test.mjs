@@ -11,6 +11,7 @@ export const validationDeclarations = {
   }],
   "groups": [
     {"root": "T-PRD088 RC66 DOC01 rendered Windows workspace preserves existing content and refuses collisions", "minimumSlots": 1, "exclusiveResources": []},
+    {"root": "T-PRD090 the guides name every way to start, every skill and every setting", "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-PRD088 RC66 DOC02 current runtime guidance matches actual validation and publishing inputs", "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-PRD088 RC66 DOC03 integration readers use the finite unit-first local gate", "minimumSlots": 1, "exclusiveResources": []},
     {"root": "T-PRD088 RC66 DOC04 canonical core definitions pass catalog and cycle definition admission", "minimumSlots": 1, "exclusiveResources": []},
@@ -34,6 +35,7 @@ import { runCli } from '../src/cli.mjs';
 import { checkDocumentationLinks, checkPackagedDocumentation, rebaseDocumentationLinks } from '../src/documentation-links.mjs';
 import { inspectGovernanceDispositions, inspectReaderContracts,
   inspectRepositoryGuidanceBoundary, documentedRecipe } from '../scripts/check-docs.mjs';
+import { guideFor, HOSTS } from '../src/hosts.mjs';
 import { Store } from '../src/store.mjs';
 import { fixture as frameworkFixture } from './helpers.mjs';
 import { retainTestEvidence } from '../src/validation-evidence.mjs';
@@ -704,6 +706,52 @@ test('T-PRD088 RC66 DOC01 rendered Windows workspace preserves existing content 
       'Exclusive creation must refuse an existing destination instead of reusing or deleting it');
     assert.equal(await fs.readFile(path.join(collision, 'sentinel.txt'), 'utf8'), 'collision evidence');
   });
+
+test('T-PRD090 the guides name every way to start, every skill and every setting', async () => {
+  const read = async file => (await fs.readFile(path.join(source, file), 'utf8')).replaceAll('\r', '');
+  const [readme, usage, unattended, reference, code] = await Promise.all(['README.md', 'docs/usage/README.md',
+    'docs/usage/unattended.md', 'docs/reference/cli.md', 'src/artifacts.mjs'].map(read));
+  const names = (text, wanted, where) => {
+    for (const words of wanted) assert.ok(text.includes(words), `${where} does not name: ${words}`);
+  };
+  const commands = {
+    copilot: { cli: 'GitHub Copilot CLI', install: 'npx ai-sdlc-framework@latest install`', attended: 'copilot -i "<task>"',
+      unattended: 'copilot --autopilot --yolo -i "/sdlc-unattended"', window: ['`/new`', '`/allow-all`', 'Shift+Tab', '`/sdlc-unattended`'],
+      afterwards: ['`/reset-allowed-tools`'] },
+    claude: { cli: 'Claude Code CLI', install: 'npx ai-sdlc-framework@latest install --host claude`', attended: 'claude "<task>"',
+      unattended: 'claude --dangerously-skip-permissions "/sdlc-unattended"', window: ['`/clear`', 'Shift+Tab', '`/sdlc-unattended`'],
+      afterwards: ['`manual mode on`'] },
+  };
+  assert.deepEqual(Object.keys(commands), Object.keys(HOSTS), 'An agent CLI has no commands to start it');
+  const top = readme.slice(0, readme.indexOf('\n## '));
+  for (const [id, { cli, install, attended, unattended: command, window, afterwards }] of Object.entries(commands)) {
+    names(top, [cli, install, `\`${attended}\``, `\`${command}\``], 'The top of the README');
+    for (const [where, text] of [['README', readme], ['usage guide', usage]]) {
+      const own = guideFor(HOSTS[id], text);
+      const section = /^## Start a session\n([\s\S]*?)(?=^## )/mu.exec(own)?.[1] ?? '';
+      names(section, [`| Attended | \`${attended}\` | Type the task, or \`/sdlc <task>\` |`,
+        `| Unattended | \`${command}\` |`, ...window], `The ${where} for ${id}`);
+    }
+    const own = guideFor(HOSTS[id], unattended);
+    const section = /^### Start in an open window\n([\s\S]*?)(?=^##+ )/mu.exec(own)?.[1] ?? '';
+    names(section, [...window, ...afterwards], `"Start in an open window" for ${id}`);
+  }
+  names(usage, (await fs.readdir(path.join(source, 'assets/skills'))).map(skill => `| \`/${skill}\` |`), 'The usage guide');
+
+  // The settings that `loadConfig` accepts, for the file, a command and an environment.
+  const loader = code.slice(code.indexOf('export async function loadConfig('));
+  const accepted = ['config', 'command', 'policy'].map(name => {
+    const list = new RegExp(`object\\(${name}, \\[([^\\]]+)\\]`, 'u').exec(loader)?.[1];
+    assert.ok(list, `loadConfig no longer lists the settings of ${name}`);
+    return [...list.matchAll(/'([^']+)'/gu)].map(match => match[1]);
+  });
+  assert.deepEqual(accepted.map(list => list.length), [8, 4, 9], 'A setting is new or gone, so check its description');
+  const configuration = /^## Configuration\n([\s\S]*?)(?=^## )/mu.exec(reference)[1];
+  for (const setting of accepted.flat()) {
+    assert.ok(configuration.includes(`\`${setting}\``) || configuration.includes(`"${setting}":`),
+      `The CLI reference does not name the setting ${setting}`);
+  }
+});
 
 test('T-PRD088 RC66 DOC02 current runtime guidance matches actual validation and publishing inputs', async () => {
   const read = relative => fs.readFile(path.join(source, relative), 'utf8');

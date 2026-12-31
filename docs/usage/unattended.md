@@ -72,24 +72,53 @@ session asks for your approval at each step, even one that runs at the same time
 | `Add CSV export …` | You approve each step |
 | `Explain what /sdlc-unattended does` | You approve each step |
 
-- **It works in an open window too.** Start a new conversation there, then type
-  `/sdlc-unattended` with or without the task.
+- **It works in an open window too,** if the agent has the permissions there. See
+  [Start in an open window](#start-in-an-open-window).
 - **The mode stays for the whole session,** also after a long conversation was
   compacted. If you type the command later in a session, nothing changes.
-- **Nothing is saved for other sessions.** There is nothing to switch off. A session
+- **The framework saves nothing for other sessions.** You do not have to switch the mode off.
+  Only the [permissions in an open window](#start-in-an-open-window) stay. A session
   that you [resume](#resume-or-take-over) asks for approvals again, unless you resume it
   with the command.
 
+The framework reads the first message itself when the session starts. The AI model does
+not decide the mode, and nothing that happens later in the session changes it.
+
+### Start in an open window
+
+The mode replaces your approvals, but not the permissions of your agent CLI. Without them the
+agent stops at the first question and waits for you. So give them first:
+
 <!-- for copilot -->
-In GitHub Copilot CLI, `/new` starts a new conversation.
+**In GitHub Copilot CLI**
+
+1. Type `/new` to start a new conversation.
+2. Type `/allow-all`. The agent can then run every command that your account can run.
+3. Press Shift+Tab until the line at the bottom shows `Autopilot`.
+4. Type `/sdlc-unattended`, with or without the task.
+
+**Take the permissions back afterwards,** or open a new window. `/new` keeps Autopilot and all
+permissions, so the next session in this window would have them too. Type
+`/reset-allowed-tools`, then press Shift+Tab until the line shows `Interactive`. The command
+also removes the approvals that you saved for this folder.
 <!-- end -->
 
 <!-- for claude -->
-In the Claude Code CLI, `/clear` starts a new conversation.
-<!-- end -->
+**In the Claude Code CLI**
 
-The framework reads the first message itself when the session starts. The AI model does
-not decide the mode, and nothing that happens later in the session changes it.
+1. Type `/clear` to start a new conversation.
+2. Press Shift+Tab until the line at the bottom shows `auto mode on`.
+3. Type `/sdlc-unattended`, with or without the task.
+
+In auto mode, Claude Code checks each action itself and refuses risky ones. After several
+refusals it asks you, and the run waits. For a run without these checks, start it from the
+terminal. Shift+Tab offers `bypass permissions` only in a session that you started with
+`--dangerously-skip-permissions` or `--allow-dangerously-skip-permissions`.
+
+**Take the permissions back afterwards,** or open a new window. `/clear` keeps the mode, so the
+next session in this window would have it too. Press Shift+Tab until the line shows
+`manual mode on`.
+<!-- end -->
 
 ## What is reviewed, and when
 

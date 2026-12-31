@@ -416,6 +416,11 @@ of one agent CLI need is marked, so that an installation contains no text for an
   documentation. Explain historical implementation records as such.
 - AC-209.6: Automated checks reject broken local links/anchors and invalid
   canonical layout. Documentation-only PRs still execute relevant checks.
+- AC-209.7: The README names every supported agent CLI at its top, with the commands
+  to install the framework and to start a session. The README and the usage guide say for each
+  CLI how to start an attended and an unattended session, from the terminal and in an
+  open window. The guides name every installed skill and every setting of
+  `.sdlc/config.json`, and say so if a setting has no effect.
 
 ### FR-210: Present a professional contributor and maintainer experience
 

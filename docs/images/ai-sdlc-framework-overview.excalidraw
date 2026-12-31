@@ -122,7 +122,7 @@
       "y": 425,
       "width": 460,
       "height": 100,
-      "text": "Test Plan\nMap every acceptance criterion to proof and failure conditions",
+      "text": "Test Plan\nSay what is tested for each requirement and which result is correct",
       "fontSize": 20,
       "fontFamily": 2,
       "strokeColor": "#000000",

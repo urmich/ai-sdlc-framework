@@ -17,6 +17,33 @@ Requirements, Test Plan, Technical Design, Coding, local tests and review.
 Work attended when you want to shape the result as it develops. Work unattended when
 the task is small, clear and can wait for your review.
 
+## Start a session
+
+Start your agent CLI in your repository. *Attended* means that you approve each step.
+*Unattended* means that independent reviews replace your approvals. The agent then asks for the task.
+
+<!-- for copilot -->
+**With GitHub Copilot CLI**
+
+| | From the terminal | In an open window |
+| --- | --- | --- |
+| Attended | `copilot -i "<task>"` | Type the task, or `/sdlc <task>` |
+| Unattended | `copilot --autopilot --yolo -i "/sdlc-unattended"` | `/new`, then `/allow-all`, then Shift+Tab until it shows Autopilot, then `/sdlc-unattended` |
+<!-- end -->
+
+<!-- for claude -->
+**With the Claude Code CLI**
+
+| | From the terminal | In an open window |
+| --- | --- | --- |
+| Attended | `claude "<task>"` | Type the task, or `/sdlc <task>` |
+| Unattended | `claude --dangerously-skip-permissions "/sdlc-unattended"` | `/clear`, then Shift+Tab until it shows auto mode, then `/sdlc-unattended` |
+<!-- end -->
+
+Unattended, the agent can run any command that your account can, so read first
+[how to prepare](unattended.md#before-you-start). In an open window, also
+[take the permissions back](unattended.md#start-in-an-open-window) afterwards.
+
 ## A normal task
 
 1. **Requirements.** The agent asks what is unclear and writes what must be true when
@@ -54,6 +81,20 @@ agent.
 
 The agent warns once when a skipped step matters, and then does what you said. A
 skipped step stays visible as skipped.
+
+### Skills
+
+You do not have to type the names of the phases. Describe the task, and the agent uses the right
+skill. You can also type one yourself, for example to begin with a certain phase.
+
+| Skill | What it does |
+| --- | --- |
+| `/sdlc` | Leads a task through all phases, finds saved work again, and follows a pipeline run that you name |
+| `/sdlc-requirements` | Clarifies the task and writes the Requirements |
+| `/sdlc-test-design` | Writes the Test Plan |
+| `/sdlc-technical-design` | Writes the Technical Design |
+| `/sdlc-coding` | Writes the code and its tests, runs the local tests and prepares the review |
+| `/sdlc-unattended` | Starts [unattended mode](unattended.md). Only you can start it, with the first message of a session. |
 
 ## Tests
 

@@ -14,6 +14,8 @@ Linux: install, check, update, uninstall and start over.
 You need Node.js 22 or later with npm, and Git.
 
 <!-- for repository -->
+The framework supports only these two command line tools, and is tested only with them.
+
 ## What differs
 
 The workflow, the commands of the framework and the documents that it writes are the same.

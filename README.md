@@ -1,5 +1,9 @@
 # AI SDLC Framework
 
+<!-- for repository -->
+For **Claude Code CLI** and **GitHub Copilot CLI**
+<!-- end -->
+
 **Catch shaky assumptions and missing context before your agent turns them into code.**
 
 AI coding agents can anchor on an early solution, fill knowledge gaps with
@@ -11,8 +15,14 @@ review, so you can check whether the result solves the right problem and keep
 control of delivery decisions.
 
 <!-- for repository -->
-It works with **GitHub Copilot CLI** and with the **Claude Code CLI**: with one of them, or
-with [both on one computer](docs/installation/README.md#use-both-on-one-computer).
+| | GitHub Copilot CLI | Claude Code CLI |
+| --- | --- | --- |
+| Install | `npx ai-sdlc-framework@latest install` | `npx ai-sdlc-framework@latest install --host claude` |
+| Start | `copilot -i "<task>"` | `claude "<task>"` |
+| [Run unattended](#run-it-unattended) | `copilot --autopilot --yolo -i "/sdlc-unattended"` | `claude --dangerously-skip-permissions "/sdlc-unattended"` |
+
+Use one of them, or [both on one computer](docs/installation/README.md#use-both-on-one-computer).
+The framework supports only these two command line tools, and is tested only with them.
 <!-- end -->
 
 Keep your existing CI/CD workflow, with integration support for
@@ -79,23 +89,7 @@ then tested and reviewed again.
 
 ![Unattended mode: the five reviews between a requirement and a draft PR](docs/images/ai-sdlc-framework-unattended.svg)
 
-Start a session with `/sdlc-unattended`, then type your task.
-
-<!-- for copilot -->
-With GitHub Copilot CLI:
-
-```sh
-copilot --autopilot --yolo -i "/sdlc-unattended"
-```
-<!-- end -->
-
-<!-- for claude -->
-With the Claude Code CLI:
-
-```sh
-claude --dangerously-skip-permissions "/sdlc-unattended"
-```
-<!-- end -->
+[Start a session](#start-a-session) with `/sdlc-unattended`, then type your task.
 
 Only that session runs unattended. In every other session you still approve each step.
 The agent works in its own branch and worktree, tests the running code, and stops at
@@ -157,6 +151,33 @@ This page describes the source, which can be newer than the published version. S
 [Releases](https://github.com/urmich/ai-sdlc-framework/releases) and the
 [change history](CHANGELOG.md) for what each version contains.
 
+## Start a session
+
+Start your agent CLI in your repository. *Attended* means that you approve each step.
+*Unattended* means that independent reviews replace your approvals. The agent then asks for the task.
+
+<!-- for copilot -->
+**With GitHub Copilot CLI**
+
+| | From the terminal | In an open window |
+| --- | --- | --- |
+| Attended | `copilot -i "<task>"` | Type the task, or `/sdlc <task>` |
+| Unattended | `copilot --autopilot --yolo -i "/sdlc-unattended"` | `/new`, then `/allow-all`, then Shift+Tab until it shows Autopilot, then `/sdlc-unattended` |
+<!-- end -->
+
+<!-- for claude -->
+**With the Claude Code CLI**
+
+| | From the terminal | In an open window |
+| --- | --- | --- |
+| Attended | `claude "<task>"` | Type the task, or `/sdlc <task>` |
+| Unattended | `claude --dangerously-skip-permissions "/sdlc-unattended"` | `/clear`, then Shift+Tab until it shows auto mode, then `/sdlc-unattended` |
+<!-- end -->
+
+Unattended, the agent can run any command that your account can, so read first
+[how to prepare](docs/usage/unattended.md#before-you-start). In an open window, also
+[take the permissions back](docs/usage/unattended.md#start-in-an-open-window) afterwards.
+
 ## Explore the source
 
 Explore the source and bundled example:
@@ -210,3 +231,7 @@ CLAUDE_CONFIG_DIR="<folder>" claude
 
 An independent open-source project under the [MIT license](LICENSE), maintained in free
 time.
+
+<!-- for repository -->
+Not affiliated with or endorsed by GitHub or Anthropic.
+<!-- end -->

@@ -896,11 +896,15 @@ unless a provider adapter supplies it. The agent writes it when it is missing.
 | Key | Meaning |
 | --- | --- |
 | `defaultBranch` | Branch that pull requests target, as a full ref |
-| `commands` | What a command does. The whole command must match. |
+| `remote` | Name of the Git remote to use. Set it if the repository has several, or if its only one is not called `origin`. |
+| `commands` | What a command does. The whole command must match. An entry can also have `platforms`, a list of `darwin`, `win32` and `linux`, and `shell`: `bash`, `powershell` or `cmd`. It then counts only on these systems or in this shell. |
 | `environments` | Target, configuration, allowed pipeline stages and pull request rules of DEV, STAGING and PROD |
 | `environments.STAGING.execution` | The STAGING execution contract: the owner (`user`, `agent`, `provider` or `external-system`) and the locations of the tests. A different owner or location needs a changed contract or a `staging-execution-contract` override for the cycle. |
 | `environmentMappings` | Which environment a provider's label means |
 | `toolAdapters` | What a tool call does, by exact tool name and fields |
+
+Some settings have no effect: `artifactLocations`, and `buildPipeline`, `deployPipeline`, `tests`
+and `artifact` of an environment. The framework accepts them but does not use them.
 
 Take tool names and fields from the provider's documentation. A command or label that
 is not listed or is ambiguous stays unmanaged: it runs, but earns no credit.

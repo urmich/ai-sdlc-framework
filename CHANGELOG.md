@@ -107,7 +107,8 @@ in progress is kept and continues in its phase.
   wrong branch and reported its differences. Now it compares with the branch that you name. See
   [Describe the task](docs/usage/unattended.md#describe-the-task).
 - In a session in which you approve each step, the agent often fixed a small defect without asking,
-  because the documents already covered it. It now asks for both approvals, also for a small fix.
+  because the documents already covered it. It now asks for each approval, one at a time,
+  also for a small fix.
 - A commit message with only the ID of an event in its `SDLC-Event:` line stopped `sdlc resume` and
   other commands with "Malformed audit event JSON". Such a line is now ignored. For any other broken
   line the message says what belongs there.
