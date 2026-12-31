@@ -30,10 +30,10 @@ never changed. A mistake is fixed with a new version.
 5. **Publish** to npm and GitHub.
 6. **After publishing,** Windows and both Macs download the public files like a user, and
    install, upgrade and remove them.
-7. **Complete:** the release gets a `release-completion-…` file as proof.
+7. **Complete:** the release gets a `release-completion-…` file with the result of these tests.
 
-A release without that file was published, but its last check did not finish successfully. Do
-not announce it as fully verified.
+If no such file says `"status": "Passed"` in its `completion.json`, the version was published, but its
+last check did not finish successfully. Do not announce it as fully verified.
 
 [Release workflow](release-ci.md) explains the inputs, the settings and how to recover from a
 failure.

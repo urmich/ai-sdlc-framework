@@ -101,18 +101,24 @@ Windows and both Macs start clean and download the public files without a login.
 files with the sealed ones, install them, upgrade from the previous version, and check that a
 user's other files stay as they were.
 
-If every test passed, `release-completion-…` is added to the release. A test that failed stays in
-the evidence, even if a repetition passes.
+The result is added to the release as `release-completion-…`, also if a test failed or did not run.
+Only a file whose `completion.json` says `"status": "Passed"` shows that every test passed. A test that
+failed stays in the evidence, even if a repetition passes.
 
 ## Repeat a failed release
 
 First look at what happened. The *Release* run shows the last successful job, and npm and GitHub
-show what is public. Then start the workflow again with the same four inputs and **one** of these
-sets:
+show what is public.
+
+**One of the four systems gave no result before publishing,** for example because GitHub had no machine
+("The job was not acquired by Runner"): when the run has ended, choose **Re-run failed jobs**. The results
+of the other systems stay valid, and the release continues by itself.
+
+**In every other case,** start the workflow again with the same four inputs and **one** of these sets:
 
 | Situation | Extra inputs | What runs |
 | --- | --- | --- |
-| The files were sealed, and publishing failed or stopped halfway | `saved_run_id`, `saved_bundle_artifact_id`, `saved_bundle_sha256`, `saved_evidence_artifact_id` | The same files continue. The tests before publishing are not repeated if they are less than 24 hours old. |
+| The files were sealed, and publishing or a test of the public files failed, stopped or did not run | `saved_run_id`, `saved_bundle_artifact_id`, `saved_bundle_sha256`, `saved_evidence_artifact_id` | The same files continue. What is already public is only compared. The tests of the public files run again. The tests before publishing are not repeated if they are less than 24 hours old. |
 | Failed before the files were sealed, or the tests are older than 24 hours | `saved_run_id`, `saved_candidate_artifact_id`, `saved_candidate_identity` | The same files are tested again on all four systems, then published. |
 
 `saved_candidate_identity` is JSON with `descriptorSha256` and `checksumsSha256`.

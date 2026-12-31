@@ -355,6 +355,13 @@ misreporting success or duplicating irreversible effects.
   origin/protocol/method context. Classified transient request acquisition may
   retry twice within its original deadline and binding, never a mutation,
   unknown error, denied/limited HTTP response, cancellation or proof gap.
+- AC-207.6: A release in which a job gave no result, for example because no
+  machine was available, continues with the same files. Before publication it is
+  enough to restart the failed jobs: the results of the other systems stay valid,
+  and a job that ran again replaces its earlier result. After publication, a
+  repetition with the sealed files tests the public files again and publishes
+  nothing twice. A publishing step never runs after a required step that failed,
+  was skipped or was cancelled.
 
 ### FR-208: Verify published installation on supported platforms
 

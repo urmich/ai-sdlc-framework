@@ -426,7 +426,10 @@ jobs:
             --evidence-dir .test-data/prepublication --run-id "$SAVED_RUN_ID" \
             --bundle-artifact-id "$SAVED_BUNDLE_ARTIFACT_ID" --evidence-artifact-id "$SAVED_EVIDENCE_ARTIFACT_ID"
 
+  # A repetition with sealed files skips `candidate` and `release-gates`. GitHub then also skips every
+  # later job without a condition of its own, so each of these jobs names what must have succeeded.
   draft-assets:
+    if: ${{ !cancelled() && needs.release-bundle.result == 'success' }}
     needs: release-bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -483,6 +486,7 @@ jobs:
           retention-days: 90
 
   npm-readiness:
+    if: ${{ !cancelled() && needs.release-bundle.result == 'success' && needs.draft-assets.result == 'success' }}
     needs: [release-bundle, draft-assets]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -543,6 +547,7 @@ jobs:
           retention-days: 90
 
   npm-handoff:
+    if: ${{ !cancelled() && needs.release-bundle.result == 'success' && needs.npm-readiness.result == 'success' }}
     needs: [release-bundle, npm-readiness]
     permissions:
       contents: read
@@ -558,6 +563,7 @@ jobs:
       evidence_artifact_id: ${{ needs.release-bundle.outputs.evidence_artifact_id }}
 
   promote:
+    if: ${{ !cancelled() && needs.release-bundle.result == 'success' && needs.npm-handoff.result == 'success' }}
     needs: [release-bundle, npm-handoff]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -613,6 +619,7 @@ jobs:
           retention-days: 90
 
   acceptance:
+    if: ${{ !cancelled() && needs.release-bundle.result == 'success' && needs.promote.result == 'success' }}
     needs: [release-bundle, promote]
     permissions:
       contents: read

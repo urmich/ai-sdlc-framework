@@ -254,6 +254,13 @@ failed release. The decisions behind it:
 - **Repeat, never replace.** A retry with the same `release_intent_id` continues with the same files.
   Test results are reused for at most 24 hours. Existing files must be identical. A failed or
   uncertain attempt stays visible.
+- **A copied job is not a new result.** When only the failed jobs are restarted, GitHub lists the
+  other jobs again under the new attempt. The copy has a new ID, but the same result, times, machine
+  and steps. The history therefore counts a job only in the attempt in which it ran. If one of these
+  facts differs, or is missing, the job counts as a new execution and replaces the older result.
+- **Every job after the seal names what must have succeeded.** A repetition with sealed files skips the
+  build and the tests before publishing on purpose. GitHub then also skips every later job that has no
+  condition of its own, even if the jobs directly before it succeeded.
 - **Two kinds of proof.** The tests before publishing permit the release. The tests of the public files
   permit the statement that it works for users.
 
